@@ -179,6 +179,25 @@ impl Lab {
         files::directory(&self.root, &format!("instances/{}", key(s)?))
     }
 
+    // Recovery must still work after a save is lost. Only the component
+    // walk's NotFound result means absence. Links, unreadable entries and
+    // changes between inspection and opening must block the identity check.
+    pub(super) fn live_identity(
+        &self,
+        server: &str,
+        save: &Blob,
+    ) -> Check<Option<same_file::Handle>> {
+        let relative = format!("instances/{}/{}.zip", key(server)?, key(&save.key)?);
+        let Some(path) = files::resolve(&self.root, &relative)? else {
+            return Ok(None);
+        };
+        if !path.is_file() {
+            return Err("expected regular live save");
+        }
+        let file = File::open(path).map_err(|_| "cannot inspect live save")?;
+        same_file::Handle::from_file(file).map(Some).disk()
+    }
+
     pub fn stopped(&self, s: &str) -> Check<()> {
         self.server(s)?;
         if files::resolve(&self.dir(s)?, ".runtime-owner")?.is_some()

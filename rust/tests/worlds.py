@@ -96,9 +96,12 @@ class Worlds(unittest.TestCase):
         write_json(self.index, state)
         return self.call("tick", server=self.a, fail=fail)
 
-    def alias_live_save(self, backup):
-        key = self.call("status", server=self.a)["saves"]["Factory.zip"]["key"]
-        original = self.lab / "instances" / self.a / (key + ".zip")
+    def live_path(self, server, name):
+        key = self.call("status", server=server)["saves"][name]["key"]
+        return self.lab / "instances" / server / (key + ".zip")
+
+    def alias_live_save(self, backup, server=None, name="Factory.zip"):
+        original = self.live_path(server or self.a, name)
         recovery = self.lab / "vault" / (backup + ".zip")
         recovery.unlink()
         recovery.hardlink_to(original)
@@ -296,6 +299,105 @@ class Worlds(unittest.TestCase):
             self.assertIn("index full", self.call("tick", server=self.a, fail=True))
         self.assertEqual(self.index.read_bytes(), before)
         self.assertEqual(list((self.lab / "vault").iterdir()), [])
+
+    def test_peer_alias_cannot_authorize_backup_deletion(self):
+        safe, alias = self.backup(), self.backup()
+        self.verify(safe)
+        self.verify(alias)
+        self.apply(self.restore(alias))
+        delete = dict(kind="delete_backup", source=self.a, backup=safe)
+        plan = self.call("plan", action=delete)
+        peer, _ = self.alias_live_save(alias, self.b, "Restored.zip")
+        self.call("apply", action=delete, confirmation=plan["confirmation"], fail=True)
+        self.call("plan", action=delete, fail=True)
+        peer.write_bytes(b"corrupt peer")
+        self.call("export", source=self.a, backup=safe)
+
+    def test_peer_alias_blocks_wipe_even_with_stale_peer_hash(self):
+        backup = self.backup()
+        self.verify(backup)
+        peer = self.add("modded")
+        other = self.root / "other.zip"
+        archive(other, b"different bytes at registration")
+        self.call("upload", server=peer, name="Elsewhere.zip", file=str(other))
+        wipe = dict(kind="wipe", server=self.a)
+        plan = self.call("plan", action=wipe)
+        # The live bytes changed outside the manager. Neither name, pack nor
+        # indexed digest matches the original save.
+        shutil.copyfile(self.source, self.live_path(peer, "Elsewhere.zip"))
+        self.alias_live_save(backup, peer, "Elsewhere.zip")
+        self.call("apply", action=wipe, confirmation=plan["confirmation"], fail=True)
+        self.call("rehearse", source=self.a, destination=self.b,
+                  backup=backup, trust=True, fail=True)
+        self.call("download", **self.world)
+
+    def test_retention_ignores_pinned_proof_linked_to_peer(self):
+        self.call("schedule", server=self.a, interval_seconds=60, keep=1)
+        safe, alias = self.due()["backup"], self.due()["backup"]
+        self.verify(safe)
+        self.verify(alias)
+        self.apply(self.restore(alias))
+        self.call("metadata", source=self.a, backup=alias, pinned=True)
+        self.alias_live_save(alias, self.b, "Restored.zip")
+        result = self.due()
+        self.assertIn(safe, self.call("backups")["backups"])
+        self.assertIn(alias, result["retention"]["damaged"])
+        self.assertEqual(result["pruned"], 0)
+
+    def test_rehearsal_after_loss_of_original(self):
+        backup = self.backup()
+        original = self.live_path(self.a, "Factory.zip")
+        original.unlink()
+        self.apply(self.restore(backup))
+        self.verify(backup)
+        self.assertFalse(original.exists())
+        self.call("download", server=self.b, name="Restored.zip")
+        self.call("download", **self.world, fail=True)
+
+    def test_missing_duplicate_does_not_block_retention(self):
+        self.verify(self.backup())
+        self.call("upload", server=self.a, name="Duplicate.zip", file=str(self.source))
+        self.call("select", **self.world)
+        self.call("schedule", server=self.a, interval_seconds=60, keep=1)
+        old = self.due()["backup"]
+        self.live_path(self.a, "Duplicate.zip").unlink()
+        result = self.due()
+        self.assertEqual(result["pruned"], 1)
+        self.assertNotIn(old, self.call("backups")["backups"])
+        self.assertIsNone(result["retention"]["error"])
+
+    def test_uninspectable_peer_is_not_treated_as_missing(self):
+        backup = self.backup()
+        self.verify(backup)
+        self.apply(self.restore(backup))
+        peer = self.live_path(self.b, "Restored.zip")
+        if SUFFIX == ".exe":
+            import _winapi
+            handle = _winapi.CreateFile(str(peer), _winapi.GENERIC_READ, 0, 0,
+                                        _winapi.OPEN_EXISTING, 0, 0)
+            try:
+                self.call("plan", action=dict(kind="wipe", server=self.a), fail=True)
+                self.call("rehearse", source=self.a, destination=self.b,
+                          backup=backup, trust=True, fail=True)
+            finally:
+                _winapi.CloseHandle(handle)
+            self.call("plan", action=dict(kind="wipe", server=self.a))
+        peer.unlink()
+        outside = self.root / "outside"
+        outside.mkdir()
+        link_directory(peer, outside)
+        self.call("plan", action=dict(kind="wipe", server=self.a), fail=True)
+        self.call("rehearse", source=self.a, destination=self.b,
+                  backup=backup, trust=True, fail=True)
+
+    def test_invalid_schedule_preserves_active_job(self):
+        self.call("schedule", server=self.a, interval_seconds=60, keep=5)
+        active = self.index.read_bytes()
+        for seconds, keep in [(0, 5), (60, 0), (59, 1), (60, 1001)]:
+            self.call("schedule", server=self.a, interval_seconds=seconds, keep=keep, fail=True)
+            self.assertEqual(self.index.read_bytes(), active)
+        self.call("schedule", server=self.a, interval_seconds=0, keep=0)
+        self.assertTrue(self.call("tick", server=self.a)["disabled"])
 
     def test_damaged_archive_does_not_block_healthy_retention(self):
         proof = self.backup()

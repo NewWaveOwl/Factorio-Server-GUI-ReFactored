@@ -1,5 +1,6 @@
 use super::store::*;
 use crate::inspect::Check;
+use same_file::Handle;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -96,15 +97,15 @@ pub struct Schedule {
 }
 
 impl Lab {
-    // A valid hash alone cannot distinguish a recovery copy from a second
-    // directory entry for the live save. Retired sources can still have backups.
+    // A peer may have replaced a save since it was indexed. Neither the
+    // recorded digest nor the world name can rule out a physical alias.
     pub(super) fn independent_copy(&self, backup: &Backup, vault: &Path) -> Check<PathBuf> {
         let path = backup.archive.verify(vault)?;
-        if let Some(server) = self.index.servers.get(&backup.source) {
-            for (name, live) in &server.saves {
-                if (name == &backup.world || live.sha256 == backup.archive.sha256)
-                    && same_file::is_same_file(&path, live.path(&self.dir(&backup.source)?)?)
-                        .disk()?
+        let archive = Handle::from_path(&path).disk()?;
+        for (id, server) in &self.index.servers {
+            for save in server.saves.values() {
+                if let Some(live) = self.live_identity(id, save)?
+                    && live == archive
                 {
                     return Err("backup aliases live save");
                 }
@@ -144,19 +145,20 @@ impl Lab {
     }
 
     pub fn schedule(&mut self, s: &str, interval: u64, keep: usize) -> Check<Value> {
-        if interval != 0 && (!(60..=31_536_000).contains(&interval) || !(1..=1000).contains(&keep))
-        {
-            return Err("schedule requires 60–31536000 seconds and 1–1000 unpinned backups");
-        }
-        self.edit(s)?.schedule = if interval == 0 {
-            None
-        } else {
-            Some(Schedule {
+        let schedule = match (interval, keep) {
+            (0, 0) => None,
+            (60..=31_536_000, 1..=1000) => Some(Schedule {
                 interval_seconds: interval,
                 keep,
                 next: now()? + interval,
-            })
+            }),
+            _ => {
+                return Err(
+                    "use 60–31536000 seconds and 1–1000 unpinned backups, or set both to zero",
+                );
+            }
         };
+        self.edit(s)?.schedule = schedule;
         self.commit()?;
         Ok(json!({"schedule":self.server(s)?.schedule}))
     }

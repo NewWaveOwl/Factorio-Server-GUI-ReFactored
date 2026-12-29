@@ -89,7 +89,9 @@ Use zero for infinite dimensions or 64–2000000 tiles. Starting area ranges fro
 
 Save deletion, wipe and retirement require a verified independent backup that passed rehearsal for every affected save. Empty scopes are refused. The manager checks stopped state and recovery again at execution. Scheduled retention runs only after publication. It groups identical content by source, name and configuration, excludes pins and manual copies from the count, and protects a rehearsed copy even when that exceeds the requested count.
 
-The manager prepares the full index, including the next due time, before copying a new backup. If the 8 MiB index limit is reached, retries leave the vault and schedule unchanged. Stop the watcher and review existing records before retrying. A hard link to the source save never qualifies as an independent recovery point.
+The manager prepares the full index, including the next due time, before copying a new backup. If the 8 MiB index limit is reached, retries leave the vault and schedule unchanged. Stop the watcher and review existing records before retrying.
+
+Rehearsal, deletion and retention compare each recovery copy with the physical files of all registered saves across the lab. A hard link to any live save disqualifies that copy, even when names or recorded hashes differ. A confirmed missing save has no file to compare, so a surviving backup can still be rehearsed after losing the original. Unreadable paths, unexpected file types and unsafe links block verification until resolved.
 
 A successful scheduled capture returns a backup ID and a separate `retention` report. `damaged` lists unverifiable or linked copies left for inspection. They do not count toward the healthy retention limit. `pruned` counts removed records, `orphans` identifies their ZIPs that could not be removed, and `error` reports a cleanup failure. Inspect these warnings before manual cleanup. The new backup stays committed.
 
