@@ -313,6 +313,38 @@ class Dashboard(unittest.TestCase):
                     finally:
                         browser.close()
 
+    def test_public_session_id(self):
+        self.imported()
+        client = self.client()
+        seen = set()
+        for action in ["view", "view", "login", "login"]:
+            fields = dict(username="owner", password=SECRET) if action == "login" else {}
+            self.post(client, action, **fields)
+            public_id = self.post(client, "snapshot")["session_id"]
+            self.assertTrue(public_id and public_id not in seen)
+            seen.add(public_id)
+            self.assertEqual(self.post(client, "snapshot")["session_id"], public_id)
+            self.assertFalse(public_id == client.cookies["refactored"])
+            anonymous = self.client()
+            anonymous.cookies.set("refactored", public_id)
+            self.post(anonymous, "snapshot", 403)
+
+    def test_session_replacement(self):
+        self.imported()
+        with sync_playwright() as runtime:
+            for engine in [runtime.chromium, runtime.webkit]:
+                browser = engine.launch()
+                try:
+                    for scenario in [dashboard_recovery.reconnect_switch,
+                                     dashboard_recovery.replace_guest,
+                                     dashboard_recovery.denied_status]:
+                        with self.subTest(engine=engine.name, scenario=scenario.__name__):
+                            with browser.new_context() as context:
+                                context.set_default_timeout(10000)
+                                scenario(self, context)
+                finally:
+                    browser.close()
+
     def test_browser_recovery(self):
         self.imported()
         with sync_playwright() as runtime:
@@ -360,7 +392,9 @@ class Dashboard(unittest.TestCase):
         page.get_by_role("heading", name="Saves & Backups", exact=True).wait_for()
         page.locator("li").filter(has_text="A.zip").wait_for()
         page.get_by_label("Server", exact=True).select_option(self.b)
-        button("Open viewer").click()
+        with page.expect_response(f"**/{self.b}/snapshot") as snapshot:
+            button("Open viewer").click()
+        session_id = snapshot.value.json()["session_id"]
         page.locator("li").filter(has_text="B.zip").wait_for()
         page.get_by_role("link", name="Overview").click()
         frame = dict(schema=1, instance=self.b, generation=width, sequence=1, source="go-preview",
@@ -368,7 +402,9 @@ class Dashboard(unittest.TestCase):
         (self.feed / f"{self.b}.json").write_text(json.dumps(frame))
         page.get_by_text("running", exact=True).wait_for()
         page.get_by_text("stale", exact=True).wait_for()
-        self.assertTrue(events)
+        frames = [json.loads(event) for event in events]
+        ids = {frame["session_id"] for frame in frames if frame["instance"] == self.b}
+        self.assertEqual(ids, {session_id})
         self.assertNotIn(SECRET, str(events))
         self.assertNotIn(SECRET, page.content())
         self.assertEqual(page.evaluate("document.cookie"), "")

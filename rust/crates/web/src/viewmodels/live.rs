@@ -141,6 +141,7 @@ impl LiveVm {
     fn accept(self, id: &str, mut value: Value) -> bool {
         if value["schema"] != 1
             || value["instance"] != id
+            || value["session_id"].as_str().is_none_or(str::is_empty)
             || !value["user"].is_string()
             || !matches!(value["role"].as_str(), Some("admin" | "owner" | "viewer"))
             || !value["server"].is_object()
@@ -151,7 +152,10 @@ impl LiveVm {
         // Another tab can replace the shared cookie. Retire the previous
         // identity and its outstanding requests before publishing the new one.
         let changed = self.snapshot.with_untracked(|old| {
-            !old.is_null() && (old["user"] != value["user"] || old["role"] != value["role"])
+            !old.is_null()
+                && (old["session_id"] != value["session_id"]
+                    || old["user"] != value["user"]
+                    || old["role"] != value["role"])
         });
         if changed {
             self.clear();
@@ -170,10 +174,22 @@ impl LiveVm {
 
     async fn listen(self, id: String, epoch: u64) {
         while self.current(epoch) {
-            backend::stream(&id, |status| {
-                if self.current(epoch) {
-                    self.status.set(status)
+            backend::stream(&id, |session_id, status| {
+                if !self.current(epoch) {
+                    return false;
                 }
+                // The handshake may have used a cookie issued after the last
+                // snapshot. Clear private state even if the next read fails.
+                if self
+                    .snapshot
+                    .with_untracked(|s| s["session_id"] != session_id)
+                {
+                    self.clear();
+                    self.refresh_now();
+                    return false;
+                }
+                self.status.set(status);
+                true
             })
             .await;
             if !self.current(epoch) {
@@ -320,6 +336,12 @@ impl LiveVm {
                     }
                 }
                 Ok(value) => self.panel.set(value),
+                Err(401 | 403) if action == "track" => {
+                    self.show(Screen::Dashboard);
+                    self.notice
+                        .set("No request available for this session.".into());
+                    self.refresh_now();
+                }
                 Err(401 | 403) if matches!(action, "admin" | "logout") => self.denied(),
                 Err(status) => self.notice.set(
                     match status {

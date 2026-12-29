@@ -111,16 +111,16 @@ async fn perform(
     };
     let actor = server.profile.actor(&ctx);
     if action == "snapshot" {
-        let (name, role) = actor?;
+        let actor = actor?;
         let mut snapshot = json!({"schema":1,"instance":id,"server":server.summary,
-            "role":role,"user":name,"status":shared.status(&id).await,
+            "session_id":actor.session_id,"role":actor.role,"user":actor.name,"status":shared.status(&id).await,
             "network":server.profile.policy.adapter});
-        if peer.local() && matches!(role.as_str(), "admin" | "owner") {
+        if peer.local() && matches!(actor.role.as_str(), "admin" | "owner") {
             snapshot["interfaces"] = crate::dashboard::network::interfaces();
         }
         return Ok(Json(snapshot).into_response());
     }
-    let actor = actor.map(|(name, _)| name).unwrap_or_default();
+    let actor = actor.map(|actor| actor.name).unwrap_or_default();
     let mut next = server.profile.clone();
     // The manager serializes decisions and the audit commit. Expensive password
     // checking leaves the async runtime free to service unrelated connections.

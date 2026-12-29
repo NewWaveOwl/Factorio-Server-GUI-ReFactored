@@ -32,8 +32,9 @@ pub async fn call(instance: &str, action: &str, input: &Value) -> Response {
     }
 }
 
-// A missed sequence or three absent heartbeats requires a complete HTTP snapshot.
-pub async fn stream(id: &str, mut receive: impl FnMut(Value)) {
+// Stop when the receiver rejects the session, a sequence is missed or three
+// heartbeats are absent. Only a full HTTP read can establish a new identity.
+pub async fn stream(id: &str, mut receive: impl FnMut(&str, Value) -> bool) {
     let location = leptos::prelude::window().location();
     let scheme = if location.protocol().as_deref() == Ok("https:") {
         "wss"
@@ -53,13 +54,16 @@ pub async fn stream(id: &str, mut receive: impl FnMut(Value)) {
         let Some(Ok(Message::Text(text))) = message else {
             return;
         };
-        let Ok(event) = serde_json::from_str::<Value>(&text) else {
+        let Ok(mut event) = serde_json::from_str::<Value>(&text) else {
             return;
         };
         sequence += 1;
         if event["schema"] != 1 || event["instance"] != id || event["sequence"] != json!(sequence) {
             return;
         }
-        receive(event["status"].clone());
+        let status = event["status"].take();
+        if !receive(event["session_id"].as_str().unwrap_or_default(), status) {
+            return;
+        }
     }
 }

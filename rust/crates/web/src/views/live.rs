@@ -165,11 +165,18 @@ fn signed_in(vm: LiveVm, route: ReadSignal<Route>, role: &str) -> impl IntoView 
 pub fn dashboard() -> impl IntoView {
     let vm = LiveVm::new();
     let route = Route::observe();
-    // Only identity changes should remount the form subtree. A snapshot may
-    // contain different interface or catalog data on every reconnect.
+    // Remount forms even when a new session has the same role and username.
+    // Catalog and interface updates within one session keep existing drafts.
     let identity = Memo::new(move |_| {
         vm.snapshot.with(|v| {
-            (!v.is_null()).then(|| (text(v, "instance"), text(v, "user"), text(v, "role")))
+            (!v.is_null()).then(|| {
+                (
+                    text(v, "instance"),
+                    text(v, "session_id"),
+                    text(v, "user"),
+                    text(v, "role"),
+                )
+            })
         })
     });
     view! {
@@ -194,8 +201,12 @@ pub fn dashboard() -> impl IntoView {
                 }}</span>
             </div>
             <main>{move ||match identity.get(){
-                Some((_,_,role))=>signed_in(vm,route,&role).into_any(),
-                None=>view!{<div class="panels">{move ||forms::login(vm)}</div>}.into_any()
+                Some((_,_,_,role))=>signed_in(vm,route,&role).into_any(),
+                None=>view!{<div class="panels">{move ||if vm.refresh.get()==Refresh::Idle {
+                    forms::login(vm).into_any()
+                } else {
+                    view!{<p>"Checking session…"</p>}.into_any()
+                }}</div>}.into_any()
             }}</main>
         </div>
     }

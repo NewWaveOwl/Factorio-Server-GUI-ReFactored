@@ -52,6 +52,82 @@ def shared_session(case, browser):
     context.close()
 
 
+def reconnect_switch(case, context):
+    first, second = context.new_page(), context.new_page()
+    first.add_init_script("""
+        window.WebSocket = class extends WebSocket {
+            constructor(url) {
+                super(url);
+                window.currentSocket = this;
+                this.addEventListener("message", () => window.lastSocket = this);
+            }
+        };
+    """)
+    first.goto(case.base)
+    sign_in(first)
+    button(first, "Users & access").click()
+    button(first, "Save access policy").wait_for()
+    first.wait_for_function("!!window.lastSocket")
+    second.goto(case.base)
+
+    # Pause the completed admin read. The following handshake will carry the
+    # new viewer cookie even though the previous snapshot still says admin.
+    pending = []
+    first.route("**/snapshot", lambda route: pending.append((route, route.fetch())), times=1)
+    first.evaluate("window.currentSocket.close()")
+    for _ in range(100):
+        if pending:
+            break
+        first.wait_for_timeout(50)
+    case.assertEqual(len(pending), 1, "Expected a reconnect snapshot")
+    route, response = pending.pop()
+    case.assertEqual(response.json()["role"], "admin")
+    button(second, "Open viewer").click()
+    button(second, "Request admin access").wait_for()
+    # A mismatched frame must clear privileged controls before the new read succeeds.
+    first.route("**/snapshot", lambda route: route.fulfill(status=503), times=1)
+    route.fulfill(response=response)
+    first.get_by_role("status").filter(has_text="Stale").wait_for()
+    case.assertEqual(first.locator('select[name="mode"]').count(), 0)
+    case.assertEqual(first.locator("li").filter(has_text="owner").count(), 0)
+    button(first, "Request admin access").wait_for()
+
+
+def guest_request(case, context, name):
+    first, second = context.new_page(), context.new_page()
+    first.goto(case.base)
+    button(first, "Open viewer").click()
+    button(first, "Request admin access").click()
+    first.locator('[name="username"]').fill(name)
+    for field in ["new_password", "confirm"]:
+        first.locator(f'[name="{field}"]').fill(SECRET)
+    button(first, "Send request").click()
+    first.locator("code").wait_for()
+    second.goto(case.base)
+    return first, second
+
+
+def replace_guest(case, context):
+    first, second = guest_request(case, context, "guest-" + context.browser.browser_type.name)
+    button(second, "Open viewer").click()
+    button(second, "Request admin access").wait_for()
+    first.locator("code").wait_for(state="detached")
+    first.get_by_role("link", name="Overview", exact=True).wait_for()
+    case.assertEqual(button(first, "Send request").count(), 0)
+
+
+def denied_status(case, context):
+    first, second = guest_request(case, context, "denied-" + context.browser.browser_type.name)
+    # Keep snapshot recovery unavailable while the new cookie is in use.
+    first.route("**/snapshot", lambda route: route.fulfill(status=503))
+    button(second, "Open viewer").click()
+    button(second, "Request admin access").wait_for()
+    with first.expect_response("**/track") as lookup:
+        button(first, "Check status").click()
+    case.assertEqual(lookup.value.status, 403)
+    first.locator("code").wait_for(state="detached")
+
+
 def fallback(case, browser):
     page = browser.new_page()
     page.set_default_timeout(12000)

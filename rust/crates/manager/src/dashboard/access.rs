@@ -32,9 +32,17 @@ impl Account {
 
 #[derive(Clone)]
 struct Session {
+    // Independent of the cookie and its digest. Used only to identify changes.
+    public_id: String,
     name: Option<String>,
     expires: u64,
     peer: Peer,
+}
+
+pub struct Actor {
+    pub name: String,
+    pub role: String,
+    pub session_id: String,
 }
 
 #[derive(Clone)]
@@ -96,23 +104,28 @@ impl Profile {
             ..Self::default()
         }
     }
-    pub fn actor(&self, ctx: &Context) -> Result<(String, String)> {
+    pub fn actor(&self, ctx: &Context) -> Result<Actor> {
         let session = self
             .sessions
             .get(ctx.session)
             .filter(|s| s.expires > ctx.now && s.peer == *ctx.peer)
             .ok_or(Error::DENIED)?;
-        match &session.name {
-            None => Ok((String::new(), "viewer".into())),
+        let (name, role) = match &session.name {
+            None => (String::new(), "viewer".into()),
             Some(name) => {
                 let account = self
                     .accounts
                     .get(name)
                     .filter(|a| !a.banned && !a.temporary)
                     .ok_or(Error::DENIED)?;
-                Ok((name.clone(), account.role.clone()))
+                (name.clone(), account.role.clone())
             }
-        }
+        };
+        Ok(Actor {
+            name,
+            role,
+            session_id: session.public_id.clone(),
+        })
     }
 
     fn issue(&mut self, ctx: &mut Context, name: Option<String>) -> Result<Value> {
@@ -121,6 +134,7 @@ impl Profile {
         self.sessions.insert(
             crypto::digest(&token),
             Session {
+                public_id: crypto::token(),
                 peer: ctx.peer.clone(),
                 name,
                 expires: ctx.now + 3600,
@@ -170,7 +184,9 @@ impl Profile {
             }
             _ => {}
         }
-        let (actor, role) = self.actor(ctx)?;
+        let Actor {
+            name: actor, role, ..
+        } = self.actor(ctx)?;
         match action {
             "request" if actor.is_empty() => return self.submit(ctx),
             "track" => return self.track(ctx),

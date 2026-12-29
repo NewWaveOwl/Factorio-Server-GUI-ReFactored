@@ -13,14 +13,14 @@ struct Subscription {
     id: String,
 }
 impl Subscription {
-    async fn check(&self) -> Result<()> {
+    async fn check(&self) -> Result<String> {
         let store = self.shared.store.lock().await;
         let server = store
             .instances
             .get(&self.id)
             .filter(|s| s.profile.policy.allows(&self.peer))
             .ok_or(Error::DENIED)?;
-        server.profile.actor(&Context {
+        let actor = server.profile.actor(&Context {
             id: &self.id,
             key: &store.key,
             session: &self.session,
@@ -30,7 +30,7 @@ impl Subscription {
             cookie: None,
             tls: self.shared.tls,
         })?;
-        Ok(())
+        Ok(actor.session_id)
     }
 
     async fn stream(self, mut socket: WebSocket) {
@@ -47,12 +47,12 @@ impl Subscription {
                     _=>break,
                 }
             }
-            if self.check().await.is_err() {
+            let Ok(session_id) = self.check().await else {
                 let _ = socket.send(Message::Close(None)).await;
                 break;
-            }
+            };
             sequence += 1;
-            let event = json!({"schema":1,"instance":self.id,"sequence":sequence,
+            let event = json!({"schema":1,"instance":self.id,"session_id":session_id,"sequence":sequence,
                 "status":self.shared.status(&self.id).await});
             let sent = tokio::time::timeout(
                 Duration::from_secs(2),
