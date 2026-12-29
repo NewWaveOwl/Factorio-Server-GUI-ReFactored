@@ -13,7 +13,7 @@ pub enum Selection {
     Named(String),
 }
 
-fn allowed(name: &str) -> bool {
+pub fn allowed(name: &str) -> bool {
     !name.is_empty()
         && !name.starts_with('.')
         && !name.starts_with("Load Latest")

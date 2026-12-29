@@ -117,13 +117,66 @@ impl Instance {
     }
 
     pub fn generate(&self) -> io::Result<()> {
-        if self.world().try_exists()? {
-            return Err(io::ErrorKind::AlreadyExists.into());
+        self.generate_map(None, None)
+    }
+
+    /// Fresh, disposable generation jobs use the same capped launcher as the game.
+    pub fn generate_map(&self, settings: Option<&[u8]>, preview: Option<&str>) -> io::Result<()> {
+        let lease = Lease::reserve(self, "generate")?;
+        let result = self.map_command(settings, preview);
+        let mut cmd = match result {
+            Ok(cmd) => cmd,
+            Err(e) => {
+                lease.release()?;
+                return Err(e);
+            }
+        };
+        self.run_generator(lease, &mut cmd)?;
+        if preview.is_none() {
+            save_archive::validate_publication(&self.world()).map_err(io::Error::other)?;
         }
-        let (mut lease, mut process) = Lease::reserve(self, "generate")?.spawn(
-            self.command().arg("--create").arg(self.world()),
-            self.cap_mib,
-        )?;
+        Ok(())
+    }
+
+    fn map_command(&self, settings: Option<&[u8]>, preview: Option<&str>) -> io::Result<Command> {
+        let output = if preview.is_some() {
+            self.root.join("preview.png")
+        } else {
+            self.world()
+        };
+        match fs::symlink_metadata(&output) {
+            Ok(_) => return Err(io::ErrorKind::AlreadyExists.into()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        let mut cmd = self.command();
+        if let Some(data) = settings {
+            let path = self.root.join("map-gen-settings.json");
+            File::create_new(&path)?.write_all(data)?;
+            cmd.arg("--map-gen-settings").arg(path);
+        }
+        if let Some(planet) = preview {
+            cmd.arg("--generate-map-preview").arg(output).args([
+                "--map-preview-size",
+                "512",
+                "--map-preview-planet",
+                planet,
+            ]);
+        } else {
+            cmd.arg("--create").arg(output);
+        }
+        Ok(cmd)
+    }
+
+    pub fn dump_prototypes(&self) -> io::Result<()> {
+        self.run_generator(
+            Lease::reserve(self, "discover")?,
+            self.command().arg("--dump-data"),
+        )
+    }
+
+    fn run_generator(&self, lease: Lease, cmd: &mut Command) -> io::Result<()> {
+        let (mut lease, mut process) = lease.spawn(cmd, self.cap_mib)?;
         lease.record("generating", process.child.id())?;
         let deadline = Instant::now() + Duration::from_secs(240);
         loop {
@@ -132,7 +185,7 @@ impl Instance {
                 if !exit.success() {
                     return Err(io::Error::other("generation failed"));
                 }
-                return save_archive::validate_publication(&self.world()).map_err(io::Error::other);
+                return Ok(());
             }
             if Instant::now() >= deadline {
                 return Err(io::Error::other("generator still owned, inspect the lease"));

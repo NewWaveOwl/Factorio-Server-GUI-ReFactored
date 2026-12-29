@@ -134,7 +134,26 @@ fn serve(mut s: TcpStream) -> io::Result<bool> {
 }
 
 fn main() -> io::Result<()> {
-    assert!(Path::new("lab-fixture").is_file());
+    if env::args().any(|a| a == "--version") {
+        println!("Version: 2.1.28 (scripted engine)");
+        return Ok(());
+    }
+    if Path::new("mods/lab-fixture").is_file() {
+        if env::args().any(|a| a == "--dump-data") {
+            fs::create_dir("script-output")?;
+            fs::copy("mods/catalog.json", "script-output/data-raw-dump.json")?;
+            return Ok(());
+        }
+        if env::args().any(|a| a == "--generate-map-preview") {
+            assert!(Path::new(&argument("--map-gen-settings")).is_file());
+            fs::copy("mods/preview.png", argument("--generate-map-preview"))?;
+            return Ok(());
+        }
+        fs::copy("mods/world.bin", "seed.zip")?;
+        fs::copy("mods/world.bin", "next.zip")?;
+    } else {
+        assert!(Path::new("lab-fixture").is_file());
+    }
     if env::args().any(|a| a == "--create") {
         fs::copy("seed.zip", argument("--create"))?;
         return Ok(());
