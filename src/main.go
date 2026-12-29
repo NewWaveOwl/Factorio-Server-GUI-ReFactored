@@ -2,6 +2,7 @@ package main
 
 import (
 	"log"
+	"net"
 	"net/http"
 	"os"
 
@@ -12,6 +13,22 @@ import (
 
 var Version = "dev"
 
+// Restrict every route, including upgrades, using the TCP peer address.
+func dashboardAccess(next http.Handler, allowed net.IP) http.Handler {
+	if allowed == nil {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host, _, err := net.SplitHostPort(r.RemoteAddr)
+		peer := net.ParseIP(host)
+		if err != nil || (!peer.IsLoopback() && !peer.Equal(allowed)) {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func main() {
 	log.SetFlags(log.Ldate | log.Ltime)
 	log.SetPrefix("[FSM] ")
@@ -19,6 +36,13 @@ func main() {
 	api.AppVersion = Version
 	// get the all configs based on the flags
 	config := bootstrap.NewConfig(os.Args[1:])
+	var allowed net.IP
+	if addr, set := os.LookupEnv("FSM_ADMIN_IP"); set {
+		allowed = net.ParseIP(addr)
+		if allowed == nil {
+			log.Fatal("FSM_ADMIN_IP must be a single IP address")
+		}
+	}
 
 	fsmLogFile, err := bootstrap.ConfigureFSMLogging()
 	if err != nil {
@@ -57,6 +81,6 @@ func main() {
 	}
 	log.Printf("FSM starting on: %s:%s", displayIP, displayPort)
 	printReadyBanner(config.ServerIP, config.ServerPort, config.FsmDataDir, manager.ListServers())
-	log.Fatal(http.ListenAndServe("0.0.0.0:"+config.ServerPort, router))
+	log.Fatal(http.ListenAndServe("0.0.0.0:"+config.ServerPort, dashboardAccess(router, allowed)))
 
 }

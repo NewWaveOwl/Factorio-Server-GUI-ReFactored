@@ -134,7 +134,7 @@ func (server *Server) Run() error {
 		"--bind", server.BindIP,
 		"--port", strconv.Itoa(server.Port),
 		"--server-settings", settingsFile,
-		"--rcon-port", strconv.Itoa(rconPort),
+		"--rcon-bind", "127.0.0.1:"+strconv.Itoa(rconPort),
 		"--rcon-password", rconPass)
 
 	if (server.Version.Greater(Version{0, 17, 0})) {

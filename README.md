@@ -1,5 +1,9 @@
 # Factorio Server Manager (fork)
 
+This fork binds Factorio RCON to IPv4 loopback using `--rcon-bind` and requires a game version supporting that flag.
+Set `FSM_ADMIN_IP` to a single trusted client IP before starting the manager to restrict all dashboard, API and WebSocket requests to that client and localhost.
+The check uses the direct TCP peer. Leave the variable unset to retain the upstream dashboard access behavior. A local reverse proxy must enforce its own client restrictions.
+
 Web UI for running several Factorio servers on one machine: Linux (Docker) or Windows (native exe, or Docker Desktop).
 
 Fork of [OpenFactorioServerManager/factorio-server-manager](https://github.com/OpenFactorioServerManager/factorio-server-manager), reworked into a multi-server manager with a mod library, backups and a Windows build. History: [CHANGELOG.md](CHANGELOG.md) and [ROADMAP.md](ROADMAP.md). The original changelog is kept in [CHANGELOG-upstream.md](CHANGELOG-upstream.md).
