@@ -88,6 +88,14 @@ Factorio Server ReFactored must adapt to each server's actual game content. Buil
 - Require password login for management, expire sessions server-side, validate request origin and protect writes against CSRF. Check permissions on each command and subscription, including after a role or policy change. Follow [OWASP WebSocket guidance](https://cheatsheetseries.owasp.org/cheatsheets/WebSocket_Security_Cheat_Sheet.html). Restrict management traffic to a protected connection.
 - Publish explicit viewer data types. Omit secrets, raw command output, filesystem paths, credentials, provider keys and unrelated host interfaces. Add tests using distinctive dummy secrets and check responses, error messages, events and logs.
 
+### Sign-in policy per server
+
+- Store one two-factor authentication (2FA) switch per server. Default to **Off** for new servers and imports without a policy. Only admins may change it. Show the effective setting in Users without individual overrides.
+- When on, require a verified second factor for every manager account accessing that server. Guide unenrolled users through setup before granting access. Recheck the target server's policy on session reuse, server switches and WebSocket connections. Keep manager sign-in separate from Factorio game access.
+- When off, omit the second-factor challenge. Keep password checks and role restrictions in effect. Require admin verification for policy changes and record them in the audit log.
+- Require at least **8 characters** for new, changed and temporary account passwords. Apply the same minimum to a game password if one is set. Validate in the UI and backend. Preserve existing credentials on import.
+- Test both policy states, including an account that switches between two differently configured servers. Verify a 7-character password fails and an 8-character password passes the length check. Cover password resets and direct API requests.
+
 ## Migration contracts
 
 The [CSV](rust-route-inventory.csv) has one row per Go `apiRoutes` entry. `Go ServerOff` records the existing middleware flag. Recheck running-state requirements in each Rust operation. The target columns describe proposed behavior. `Viewer summary` means a filtered response. `App metadata` is limited to the admitted dashboard. `Own session` only affects the caller.
