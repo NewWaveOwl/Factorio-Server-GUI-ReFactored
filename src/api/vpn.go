@@ -200,9 +200,9 @@ func (room *playRoom) handler(legacy http.Handler, controls func(http.ResponseWr
 				http.Redirect(w, r, "/play", http.StatusSeeOther)
 				return
 			case "/play":
-				http.ServeFile(w, r, "./app/index.html")
+				http.ServeFile(w, r, "./app/play.html")
 				return
-			case "/bundle.js", "/style.css", "/favicon.ico":
+			case "/play.js", "/play.css", "/favicon.ico":
 				http.ServeFile(w, r, "./app"+path)
 				return
 			}

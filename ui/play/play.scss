@@ -1,0 +1,100 @@
+$gold:#ffcf78;
+$cream:#ffe6be;
+$edge:inset 0 2px 0 #ffffff29,inset 2px 0 #ffffff15,inset -2px -2px 0 #0007,0 2px 3px #0007;
+$well:inset 0 2px 4px #080808,0 1px #ffffff1c;
+* {box-sizing:border-box}
+body {margin:0; color:#f4f2ed;font:16px/1.4 "Segoe UI",sans-serif;min-height:100vh;
+    background:radial-gradient(ellipse at top,#41434366,transparent 75%),repeating-linear-gradient(135deg,#18191a 0 5px,#1c1d1e 5px 8px)}
+main {width:min(1140px,96%);margin:clamp(14px,5vh,64px) auto;background:#303031;padding:16px;box-shadow:$edge,0 14px 42px #0009;border:2px solid #111}
+header,.row,.tabs,.seed,.fleet,.line {display:flex;align-items:center;gap:10px}
+header,.row {justify-content:space-between;flex-wrap:wrap}
+h1,h2,h3,b,label,small {overflow-wrap:anywhere}
+h1,h2,h3 {color:$cream;line-height:1.2;margin:0}
+h1 {font-size:24px;letter-spacing:.2px} h1 span,a {color:$gold}
+h2 {font-size:22px} h3 {font-size:17px}
+.top {margin-bottom:15px;padding:0 4px}
+.grooves {flex:1;height:24px;background:repeating-linear-gradient(90deg,#232324 0 2px,#3c3c3e 3px 5px);box-shadow:$well}
+p {color:#d9d8d5;font-size:14px}
+small {display:block;font-size:13px;font-weight:400;color:#cbc9c4}
+button,input,select {font:inherit;font-weight:650;color:#1a1919;min-width:0}
+button,select {border:1px solid #191919;border-radius:4px;background:linear-gradient(#acadae,#8a8b8d);box-shadow:$edge;cursor:pointer;padding:8px 15px}
+button.good {background:linear-gradient(#89d77b,#5eb865)}
+button.danger {background:linear-gradient(#ff9485,#ee6556)}
+button[aria-pressed=true],button:hover:not(:disabled),select:hover,.presets select {background:linear-gradient(#ffd37e,#efab40);color:#231b10}
+button:active:not(:disabled) {box-shadow:$well}
+:focus-visible {outline:2px solid $gold;outline-offset:2px}
+button:disabled {cursor:default;opacity:.55}
+fieldset {border:0;min-width:0;padding:0;margin:0}
+.console {display:grid;grid-template-columns:minmax(210px,26%) minmax(0,1fr);gap:14px}
+aside,section {background:#242425;box-shadow:$well;padding:15px;min-width:0}
+.adapter,.inset {background:#343435;padding:14px;box-shadow:$edge;margin:0 0 20px}
+.adapter b {color:$cream}
+.adapter small {margin-top:6px}
+.adapter button,nav button,.login button {width:100%;margin-top:12px}
+.lamp {display:inline-block;border-radius:50%;width:12px;height:12px;flex:none;box-shadow:inset 0 2px 3px #000b,0 1px #fff3;background:#575758}
+.on {background:#8de969;box-shadow:inset 0 2px 3px #0008,0 0 7px #7fee6b80}
+.pending {background:$gold}
+nav {margin:10px 0;background:#171718;padding:5px;box-shadow:$well}
+nav button {display:flex;align-items:center;gap:9px;margin:0;text-align:left;overflow-wrap:anywhere}
+nav button+button {margin-top:4px}
+.fleet {gap:4px}.fleet button {flex:1;padding-inline:4px}
+section header {padding:3px 1px 16px}
+.status {background:#19191a;color:#c4c4c4;padding:4px 11px;box-shadow:$well;font-size:14px}
+.online {color:#a5e387}
+.tabs {gap:1px;align-items:stretch}
+.tabs button {border-radius:5px 5px 0 0;border-bottom:0}
+.tabs button[aria-pressed=true] {color:$cream;background:#414143;box-shadow:inset 0 2px #ffffff30;border-color:transparent}
+.surface {background:#414143;box-shadow:$edge;padding:18px}
+.line {flex-wrap:wrap;align-items:start;margin-bottom:15px}
+label {font-weight:600;display:block;color:$cream}
+.line label {flex:1 1 42%;min-width:0}
+input:not([type=range],[type=checkbox]),select {display:block;width:100%;padding:8px;margin:5px 0}
+input:not([type=range],[type=checkbox]) {color:#fff;background:#202022;box-shadow:$well;border:1px solid #18181a}
+input[type=checkbox] {width:18px;height:18px;vertical-align:middle}
+input {accent-color:#ffad22}
+.seed button {font-size:25px;line-height:1;padding:6px 12px}
+.presets {margin-bottom:12px;flex-wrap:nowrap}
+.presets select {flex:1}
+.presets button {white-space:nowrap}
+.sub button {flex:1;font-size:14px;padding-inline:4px}
+.matrix {display:grid;grid-template-columns:1.25fr repeat(var(--columns),minmax(0,1fr));gap:2px;background:#222;padding:3px;box-shadow:$well}
+.matrix>* {display:flex;align-items:center;justify-content:center;text-transform:capitalize;padding:10px 6px;background:#353537;box-shadow:inset 0 1px #ffffff1a}
+.matrix b {justify-content:start;color:$cream;font-size:14px;gap:7px}
+.matrix small {font-size:14px}
+.ore {width:13px;height:13px;flex:none;background:#9db3ca;clip-path:polygon(25% 0,85% 15%,100% 72%,45% 100%,0 75%,5% 24%);box-shadow:inset 3px 3px #fff3,inset -4px -3px #0003}
+.ore-copper-ore {background:#d78558}.ore-stone {background:#d4be96}.ore-coal {background:#151519}.ore-uranium-ore,.ore-trees {background:#8acb58}.ore-crude-oil {background:#9466b5}.ore-water {background:#459ed5}.ore-enemy-base {background:#dc644d}
+.scale {display:flex;gap:3px;min-width:0;align-items:center}
+.scale input {width:100%;min-width:25px;cursor:pointer}
+output {color:#f6ca7a;min-width:38px;text-align:right;font:600 13px monospace}
+.worlds {background:#1d1d1e;box-shadow:$well;min-height:165px;max-height:320px;overflow:auto;padding:5px;margin:8px 0 18px}
+.worlds button {width:100%;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;align-items:center;text-align:left;background:#363637;color:$cream;overflow-wrap:anywhere}
+.worlds button:disabled {opacity:.9}
+.worlds button[aria-pressed=true] {background:#f4bc5f;color:#231b10}
+.worlds button:hover:not(:disabled) small,.worlds button[aria-pressed=true] small {color:#352918}
+.end {justify-content:end}
+.inset {margin:15px 0 0}.inset h3,.inset .row {margin-bottom:10px}
+figure {text-align:center;margin:15px auto;color:$cream}
+figure img {max-width:100%;border:3px solid #181818}
+.notice,.warn,.caution {padding:10px;background:#202022;box-shadow:$well;color:#a5e387}
+.warn,.caution {color:#ffbb91}
+.login {max-width:380px;margin:auto}.login label {margin-top:15px}
+@media(max-width:850px){
+    .console {grid-template-columns:100%}
+    .adapter {margin-bottom:10px}
+    .adapter button {width:auto}
+    nav {display:flex;gap:4px;flex-wrap:wrap}
+    nav button {flex:1 1 160px;margin:0!important}
+}
+@media(max-width:590px){
+    main {width:100%;padding:6px;margin:0}
+    .top {padding-top:8px;gap:8px}.grooves {display:none}
+    h1 {font-size:19px}h2 {font-size:18px}
+    button,select {padding:8px;font-size:14px}
+    aside,section,.surface {padding:9px}
+    .line label {flex-basis:100%}
+    .sub button {font-size:12px;padding:9px 2px}
+    .matrix>* {padding:6px 2px}
+    .matrix small,.matrix b {font-size:11px}
+    .scale {flex-direction:column}
+    .ore {display:none}
+}

@@ -25,6 +25,7 @@ type gameView struct {
 	Name      string          `json:"name"`
 	Version   string          `json:"version"`
 	Port      int             `json:"port"`
+	BindIP    string          `json:"bind_ip"`
 	Running   bool            `json:"running"`
 	Ready     bool            `json:"ready"`
 	MemoryMiB int             `json:"memory_mib"`
@@ -43,6 +44,7 @@ type playAction struct {
 
 func viewOf(s *factorio.Server) gameView {
 	view := gameView{ID: s.ID, Name: s.Name, Version: s.VersionLabel, Port: s.Port, Running: s.GetRunning(), Ready: s.RconConnected, MemoryMiB: s.MemoryMiB, Selected: s.Savefile}
+	view.BindIP = s.BindIP
 	view.Saves, _ = factorio.ListSavesInDir(s.Paths.SavesDir)
 	if raw, err := os.ReadFile(s.Paths.SettingsFile); err == nil {
 		var rules gameRules
