@@ -1,0 +1,251 @@
+use crate::services::backend;
+use gloo_timers::future::TimeoutFuture;
+use leptos::{
+    prelude::*,
+    task::{spawn_local, spawn_local_scoped_with_cancellation},
+};
+use serde_json::{Value, json};
+
+#[derive(Clone, Copy, Default, PartialEq)]
+pub enum Screen {
+    #[default]
+    Dashboard,
+    Users,
+    Request,
+    Password,
+}
+
+#[derive(Clone, Copy)]
+pub struct LiveVm {
+    pub list: RwSignal<Value>,
+    pub instance: RwSignal<String>,
+    pub snapshot: RwSignal<Value>,
+    pub status: RwSignal<Value>,
+    pub panel: RwSignal<Value>,
+    pub screen: RwSignal<Screen>,
+    pub notice: RwSignal<String>,
+    pub busy: RwSignal<bool>,
+    pub challenge: RwSignal<Value>,
+    pub monitor: RwSignal<String>,
+    epoch: RwSignal<u64>,
+    subscription: RwSignal<Option<(String, u64)>>,
+}
+
+impl LiveVm {
+    pub fn new() -> Self {
+        let vm = Self {
+            list: RwSignal::new(Value::Null),
+            instance: RwSignal::new(String::new()),
+            snapshot: RwSignal::new(Value::Null),
+            status: RwSignal::new(Value::Null),
+            panel: RwSignal::new(Value::Null),
+            screen: RwSignal::new(Screen::Dashboard),
+            notice: RwSignal::new(String::new()),
+            busy: RwSignal::new(false),
+            challenge: RwSignal::new(Value::Null),
+            monitor: RwSignal::new(String::new()),
+            epoch: RwSignal::new(0),
+            subscription: RwSignal::new(None),
+        };
+        Effect::new(move |_| {
+            if let Some((id, generation)) = vm.subscription.get() {
+                spawn_local_scoped_with_cancellation(
+                    async move { vm.listen(id, generation).await },
+                );
+            }
+        });
+        vm.directory();
+        vm
+    }
+
+    pub fn directory(self) {
+        let epoch = self.epoch.get_untracked();
+        spawn_local(async move {
+            loop {
+                let response = backend::call("", "servers", &Value::Null).await;
+                if !self.current(epoch) {
+                    return;
+                }
+                if let Ok(data) = response
+                    && data["schema"] == 1
+                    && data["servers"].is_array()
+                {
+                    if self
+                        .notice
+                        .get_untracked()
+                        .starts_with("Server list unavailable")
+                    {
+                        self.notice.set(String::new())
+                    }
+                    let selected = self.instance.get_untracked();
+                    let servers = data["servers"].as_array().cloned().unwrap_or_default();
+                    let next = servers
+                        .iter()
+                        .find(|s| s["id"] == selected)
+                        .or(servers.first())
+                        .and_then(|s| s["id"].as_str())
+                        .unwrap_or_default()
+                        .to_owned();
+                    self.list.set(data);
+                    self.instance.set(next);
+                    break;
+                }
+                self.notice
+                    .set("Server list unavailable. Retrying in five seconds.".into());
+                TimeoutFuture::new(5000).await;
+            }
+        });
+    }
+
+    fn current(self, epoch: u64) -> bool {
+        self.epoch.try_get_untracked() == Some(epoch)
+    }
+
+    fn clear(self) {
+        self.epoch.update(|n| *n += 1);
+        self.subscription.set(None);
+        self.snapshot.set(Value::Null);
+        self.status.set(Value::Null);
+        self.challenge.set(Value::Null);
+        self.monitor.set(String::new());
+        self.busy.set(false);
+        self.show(Screen::Dashboard);
+    }
+
+    pub fn show(self, screen: Screen) {
+        self.notice.set(String::new());
+        self.panel.set(Value::Null);
+        self.screen.set(screen);
+    }
+
+    pub fn select(self, id: String) {
+        let previous = self.instance.get_untracked();
+        self.clear();
+        self.instance.set(id);
+        spawn_local(async move {
+            let _ = backend::call(&previous, "logout", &json!({})).await;
+        });
+    }
+
+    fn accept(self, id: &str, value: Value) -> bool {
+        if value["schema"] != 1 || value["instance"] != id {
+            return false;
+        }
+        self.status.set(value["status"].clone());
+        self.snapshot.set(value);
+        true
+    }
+
+    async fn listen(self, id: String, epoch: u64) {
+        while self.current(epoch) {
+            backend::stream(&id, |status| {
+                if self.current(epoch) {
+                    self.status.set(status)
+                }
+            })
+            .await;
+            if !self.current(epoch) {
+                return;
+            }
+            self.status
+                .update(|status| status["state"] = json!("stale"));
+            loop {
+                let snapshot = backend::call(&id, "snapshot", &json!({})).await;
+                if !self.current(epoch) {
+                    return;
+                }
+                match snapshot {
+                    Ok(value) => {
+                        if self.accept(&id, value) {
+                            break;
+                        }
+                    }
+                    Err(401 | 403) => {
+                        self.denied();
+                        return;
+                    }
+                    _ => {}
+                }
+                TimeoutFuture::new(5000).await;
+            }
+            TimeoutFuture::new(1000).await;
+        }
+    }
+
+    fn denied(self) {
+        self.clear();
+        self.notice.set("Access ended. Sign in again.".into());
+        self.directory();
+    }
+
+    pub fn submit(self, action: &'static str, mut data: Value) {
+        if self.busy.get_untracked() {
+            return;
+        }
+        let id = self.instance.get_untracked();
+        let epoch = self.epoch.get_untracked();
+        if action == "login" {
+            data["challenge"] = self.challenge.get_untracked()["challenge"].clone()
+        }
+        self.busy.set(true);
+        self.notice.set(String::new());
+        spawn_local(async move {
+            let mut response = backend::call(&id, action, &data).await;
+            if !self.current(epoch) {
+                return;
+            }
+            if let Ok(value) = &response {
+                if value["signed_in"] == true {
+                    response = backend::call(&id, "snapshot", &json!({})).await;
+                } else if matches!(action, "member" | "verify" | "decide") {
+                    response = backend::call(&id, "admin", &json!({})).await;
+                }
+            }
+            if !self.current(epoch) {
+                return;
+            }
+            self.busy.set(false);
+            match response {
+                Ok(value)
+                    if value["sign_in_again"] == true
+                        || action == "setup"
+                        || action == "logout" =>
+                {
+                    self.clear();
+                    self.directory();
+                    self.notice
+                        .set("Session closed. Sign in to continue.".into());
+                }
+                Ok(value) if !value["server"].is_null() => {
+                    if self.accept(&id, value) {
+                        self.challenge.set(Value::Null);
+                        self.subscription.set(Some((id, epoch)));
+                    } else {
+                        self.denied()
+                    }
+                }
+                Ok(value) if action == "login" => {
+                    if value["otp_required"] == true {
+                        self.notice
+                            .set("Enter the current authenticator code.".into());
+                    } else {
+                        self.challenge.set(value);
+                    }
+                }
+                Ok(value) => self.panel.set(value),
+                Err(401 | 403) if matches!(action, "snapshot" | "admin" | "logout") => {
+                    self.denied()
+                }
+                Err(status) => self.notice.set(
+                    match status {
+                        403 => "Access denied. Check your credentials, verification code and role.",
+                        400 => "Check your inputs, password confirmation and server policy.",
+                        429 => "Too many attempts. Try again in a minute.",
+                        _ => "Request failed. Refresh before retrying.",
+                    }
+                    .into(),
+                ),
+            }
+        });
+    }
+}

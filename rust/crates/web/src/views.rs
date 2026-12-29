@@ -18,6 +18,7 @@ fn Sprite(#[prop(into)] name: String) -> impl IntoView {
     view! { <span class="sprite" aria-hidden="true" style:background-image=format!("url(assets/{name}.png)")></span> }
 }
 
+pub mod live;
 fn navigation(route: ReadSignal<Route>) -> impl IntoView {
     view! {
         <nav aria-label="Dashboard">

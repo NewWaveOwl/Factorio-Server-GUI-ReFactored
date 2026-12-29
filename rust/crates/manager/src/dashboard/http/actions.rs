@@ -1,0 +1,160 @@
+use super::*;
+use crate::dashboard::{access::Context, now};
+use axum::extract::Path as Param;
+
+pub(super) async fn servers(
+    State(site): State<Site>,
+    ConnectInfo(remote): ConnectInfo<SocketAddr>,
+) -> Json<Value> {
+    let peer = site.peer(remote);
+    let store = site.shared.store.lock().await;
+    let servers:Vec<_>=store.order.iter().enumerate().filter_map(|(index,id)|{
+            let server=store.instances.get(id).filter(|s|s.profile.policy.allows(&peer))?;
+            let profile=&server.profile;
+            Some(json!({"id":id,"label":format!("Server {}",index+1),"setup":peer.local()&&profile.setup.is_some(),
+                "viewer_password":profile.policy.viewer.is_some(),"viewer":peer.local()||profile.policy.mode=="everyone",
+                "two_factor":profile.policy.two_factor}))
+        }).collect();
+    Json(json!({"schema":1,"servers":servers,"local":peer.local()}))
+}
+
+impl Shared {
+    async fn limit(&self, peer: &Peer, action: &str) -> Result<()> {
+        let (group, max) = match action {
+            "request" => ("submit", 6),
+            "verify" => ("verify", 15),
+            "login" | "setup" | "view" => ("signin", 30),
+            "member" | "decide" | "password" | "policy" => ("reauth", 25),
+            _ => ("reads", 240),
+        };
+        let mut rates = self.rates.lock().await;
+        let minute = now() / 60;
+        rates.retain(|_, v| v.0 == minute);
+        let entry = rates
+            .entry((peer.source, group.into()))
+            .or_insert((minute, 0));
+        if entry.1 >= max {
+            return Err(Error(429, "Too many attempts. Try again next minute"));
+        }
+        entry.1 += 1;
+        Ok(())
+    }
+
+    pub(super) async fn status(&self, id: &str) -> Value {
+        self.feeds
+            .lock()
+            .await
+            .entry(id.to_owned())
+            .or_default()
+            .status(self.feed.as_deref(), id, now())
+    }
+}
+
+pub(super) async fn act(
+    State(site): State<Site>,
+    ConnectInfo(remote): ConnectInfo<SocketAddr>,
+    Param((id, action)): Param<(String, String)>,
+    headers: HeaderMap,
+    Json(data): Json<Value>,
+) -> Result<Response> {
+    if !matches!(
+        action.as_str(),
+        "login"
+            | "setup"
+            | "view"
+            | "logout"
+            | "snapshot"
+            | "admin"
+            | "password"
+            | "member"
+            | "request"
+            | "track"
+            | "verify"
+            | "decide"
+            | "policy"
+    ) {
+        return Err(Error(404, "Unknown action"));
+    }
+    // A disconnected client must not interrupt publication after a SQLite commit.
+    tokio::spawn(async move { perform(site, remote, id, action, headers, data).await })
+        .await
+        .map_err(|_| Error::INTERNAL)?
+}
+
+async fn perform(
+    site: Site,
+    remote: SocketAddr,
+    id: String,
+    action: String,
+    headers: HeaderMap,
+    data: Value,
+) -> Result<Response> {
+    let peer = site.peer(remote);
+    let shared = &site.shared;
+    shared.limit(&peer, &action).await?;
+    let mut store = shared.store.lock().await;
+    let server = store
+        .instances
+        .get(&id)
+        .filter(|s| s.profile.policy.allows(&peer))
+        .ok_or(Error::DENIED)?;
+    let session = session(&headers);
+    let mut ctx = Context {
+        id: &id,
+        key: &store.key,
+        session: &session,
+        peer: &peer,
+        now: now(),
+        data: &data,
+        cookie: None,
+        tls: shared.tls,
+    };
+    let actor = server.profile.actor(&ctx);
+    if action == "snapshot" {
+        let (name, role) = actor?;
+        let mut snapshot = json!({"schema":1,"instance":id,"server":server.summary,
+            "role":role,"user":name,"status":shared.status(&id).await,
+            "network":server.profile.policy.adapter});
+        if peer.local() && matches!(role.as_str(), "admin" | "owner") {
+            snapshot["interfaces"] = crate::dashboard::network::interfaces();
+        }
+        return Ok(Json(snapshot).into_response());
+    }
+    let actor = actor.map(|(name, _)| name).unwrap_or_default();
+    let mut next = server.profile.clone();
+    // The manager serializes decisions and the audit commit. Expensive password
+    // checking leaves the async runtime free to service unrelated connections.
+    let result = tokio::task::block_in_place(|| next.act(&mut ctx, &action));
+    let detail = if action == "member" && ctx.text("operation") == "remove" {
+        server.profile.audit_detail(&ctx, &action)
+    } else {
+        next.audit_detail(&ctx, &action)
+    };
+    let cookie = ctx.cookie;
+    let status = result.as_ref().map_or_else(|e| e.0, |_| 200);
+    // Failed verification attempts and terminal request states must also persist.
+    store
+        .save(&id, next, &actor, &action, status, detail)
+        .await?;
+    if matches!(
+        action.as_str(),
+        "logout" | "policy" | "member" | "password" | "login" | "view"
+    ) {
+        shared
+            .changed
+            .send_modify(|counter| *counter = counter.wrapping_add(1));
+    }
+    let mut response = Json(result?).into_response();
+    if let Some(cookie) = cookie {
+        let age = if cookie.is_empty() { 0 } else { 3600 };
+        let secure = if peer.local() { "" } else { "; Secure" };
+        let cookie = format!(
+            "refactored={cookie}; Path=/api/v1/{id}/; Max-Age={age}; HttpOnly; SameSite=Strict{secure}"
+        );
+        response.headers_mut().insert(
+            header::SET_COOKIE,
+            cookie.parse().map_err(|_| Error::INTERNAL)?,
+        );
+    }
+    Ok(response)
+}

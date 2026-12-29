@@ -1,0 +1,326 @@
+"""End-to-end M2 tests. Use only disposable catalogs, state and loopback."""
+import base64
+import hmac
+import json
+import shutil
+import sqlite3
+import struct
+import subprocess
+import tempfile
+import time
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from pathlib import Path
+
+import requests
+from playwright.sync_api import sync_playwright
+
+from compatibility import CLI, TARGET, SUFFIX, fingerprint
+from fixtures import SECRET, generate, write_json
+
+
+def credentials(password):
+    return dict(new_password=password, confirm=password)
+
+
+def otp(key):
+    step = struct.pack(">Q", int(time.time()) // 30)
+    digest = hmac.digest(base64.b32decode(key), step, "sha1")
+    number = struct.unpack_from(">I", digest, digest[-1] & 15)[0] & 0x7fffffff
+    return f"{number % 1000000:06}"
+
+
+class Dashboard(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.state = self.root / "state"
+        self.feed = self.root / "feed"
+        self.feed.mkdir()
+        self.addCleanup(self.stop)
+        self.proc = None
+
+    def invoke(self, *args, stdin=None, expected=0):
+        result = subprocess.run([CLI, *args], text=True, capture_output=True, timeout=30,
+                                input=json.dumps(stdin) if stdin else None)
+        self.assertEqual(result.returncode, expected, result.stderr)
+        self.assertNotIn(SECRET, result.stderr + result.stdout)
+        if expected == 0:
+            return json.loads(result.stdout)
+
+    def imported(self, *options):
+        source, lab = self.root / "source", self.root / "lab"
+        generate(source)
+        self.invoke("import", "--source", source, "--destination", lab)
+        before = fingerprint(lab)
+        result = self.invoke("dashboard", "import", lab, self.state)
+        self.assertEqual(before, fingerprint(lab))
+        self.assertIsNone(result["setup_key"])
+        self.a, self.b = result["instances"]
+        self.start(*options)
+
+    def start(self, *options):
+        self.proc = subprocess.Popen([CLI, "dashboard", "serve", self.state, "0", "--feed", self.feed, *options],
+                                     text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.base = self.proc.stdout.readline().strip()
+        self.assertTrue(self.base.startswith("http://127.0.0.1:"), self.base)
+
+    def stop(self):
+        if self.proc:
+            self.proc.terminate()
+            out, err = self.proc.communicate(timeout=10)
+            self.proc = None
+            self.assertNotIn(SECRET, out + err)
+
+    def client(self):
+        client = requests.Session()
+        client.trust_env = False
+        self.addCleanup(client.close)
+        client.headers.update({"Origin": self.base, "X-Refactored": "1"})
+        return client
+
+    def post(self, client, action, expected=200, server=None, **fields):
+        url = f"{self.base}/api/v1/{server or self.a}/{action}"
+        result = client.post(url, json=fields, timeout=30)
+        self.assertNotIn(SECRET, result.text)
+        self.assertNotIn(str(self.root), result.text)
+        if expected is None:
+            return result.status_code
+        self.assertEqual(result.status_code, expected, (action, result.text[:100]))
+        return result.json()
+
+    def admin(self, server=None):
+        owner = self.client()
+        self.post(owner, "login", username="owner", password=SECRET, server=server)
+        return owner
+
+    def race(self, function, arguments):
+        with ThreadPoolExecutor(2) as threads:
+            self.assertEqual(sorted(threads.map(function, arguments)), [200, 403])
+
+    def test_bootstrap_recovery_and_lock(self):
+        init = self.invoke("dashboard", "init", self.state)
+        self.a, = init["instances"]
+        self.start()
+        setup = dict(username="owner", setup_key=init["setup_key"])
+        self.post(self.client(), "view", 403)
+        self.post(self.client(), "setup", 400, **setup, **credentials("shorter"))
+        clients = [self.client(), self.client()]
+        self.race(lambda c: self.post(c, "setup", None, **setup, **credentials("abcdefgh")), clients)
+        recovery = dict(operator="host", instance=self.a, username="owner", password=SECRET, confirm=SECRET)
+        self.invoke("dashboard", "recover", self.state, stdin=recovery, expected=1)
+        self.stop()
+        self.invoke("dashboard", "recover", self.state, stdin=recovery)
+        self.start()
+        self.assertEqual(self.post(self.admin(), "snapshot")["role"], "owner")
+        self.post(self.admin(), "member", 400, operation="remove", username="owner", current_password=SECRET)
+
+    def test_import_scope_credentials_and_policies(self):
+        self.imported()
+        admin, guest = self.admin(), self.client()
+        listing = guest.get(self.base + "/api/v1/servers", timeout=10).json()
+        self.assertEqual([s["id"] for s in listing["servers"]], [self.a, self.b])
+        self.assertFalse(any(s["setup"] for s in listing["servers"]))
+        guest.headers.update({"Origin": "https://wrong.invalid"})
+        self.post(guest, "view", 403)
+        guest.headers.update({"Origin": self.base})
+        guest.headers.pop("X-Refactored")
+        self.post(guest, "view", 403)
+        guest.headers.update({"X-Refactored": "1"})
+        self.post(guest, "view")
+        snapshot = self.post(guest, "snapshot")
+        self.assertEqual(snapshot["server"]["saves"][0]["name"], "A.zip")
+        self.assertEqual(snapshot["status"]["state"], "unknown")
+        self.assertNotIn("interfaces", snapshot)
+        self.post(guest, "admin", 403)
+        guest.headers["Cookie"] = "refactored=" + admin.cookies["refactored"]
+        self.post(guest, "snapshot", 403, server=self.b)
+        guest.headers.pop("Cookie")
+        self.post(admin, "policy", 400, current_password=SECRET, mode="everyone", confirm_sharing=True)
+        self.post(admin, "policy", current_password=SECRET, two_factor=True, **credentials("abcdefgh"))
+        self.post(guest, "snapshot", 403)
+        self.post(guest, "view", 403)
+        self.post(guest, "view", password="abcdefgh")
+        self.post(guest, "view", server=self.b)
+        other = self.post(guest, "snapshot", server=self.b)
+        self.assertEqual(other["server"]["saves"][0]["name"], "B.zip")
+        self.assertEqual(other["server"]["mods"]["example"], "1.0.0")
+        self.admin(self.b)
+        login = dict(username="owner", password=SECRET)
+        challenge = self.post(admin, "login", **login)
+        self.post(admin, "snapshot", 403)
+        # Generate a code with enough time left for bcrypt even on a slow CI runner.
+        if time.time() % 30 > 26:
+            time.sleep(4)
+        code = otp(challenge["enroll"])
+        self.post(admin, "login", **login, otp=code, challenge=challenge["challenge"])
+        self.post(self.client(), "login", 403, **login, otp=code)
+        self.assertTrue(self.post(admin, "admin")["two_factor"])
+        self.post(admin, "policy", current_password=SECRET, two_factor=False, clear_viewer=True)
+        self.post(guest, "snapshot", 403)
+        self.admin()
+        with closing(sqlite3.connect(self.state / "manager.sqlite")) as db:
+            contents = "".join(db.iterdump())
+            for secret in [SECRET, challenge["enroll"], challenge["challenge"], "abcdefgh"]:
+                self.assertNotIn(secret, contents)
+
+    def test_account_lifecycle(self):
+        self.imported()
+        admin, member = self.admin(), self.client()
+        target = dict(current_password=SECRET, username="tester", role="admin")
+        self.post(admin, "member", operation="create", **target, **credentials("temporary"))
+        login = dict(username="tester", password="temporary")
+        self.assertTrue(self.post(member, "login", **login)["change_required"])
+        self.post(member, "admin", 403)
+        self.post(member, "login", **login, **credentials("permanent"))
+        self.post(member, "admin")
+        target["role"] = "viewer"
+        self.post(admin, "member", operation="role", **target)
+        self.post(member, "snapshot", 403)
+        login["password"] = "permanent"
+        self.post(member, "login", **login)
+        self.post(member, "admin", 403)
+        self.post(admin, "member", operation="ban", **target)
+        self.post(member, "snapshot", 403)
+        self.post(member, "login", 403, **login)
+        self.post(admin, "member", operation="reinstate", **target)
+        self.post(admin, "member", operation="reset", **target, **credentials("another1"))
+        self.post(member, "login", 403, **login)
+        self.post(admin, "member", operation="remove", **target)
+
+    def test_matching_discovery_only(self):
+        source, lab, cache = self.root / "source", self.root / "lab", self.root / "cache"
+        generate(source)
+        binary = source / "servers/versions/2.1.28/bin/x64" / ("factorio" + SUFFIX)
+        shutil.copy2(TARGET / "examples" / ("fake_discovery" + SUFFIX), binary)
+        path = source / "servers/servers.json"
+        catalog = json.loads(path.read_text())
+        for server in catalog["servers"]:
+            server["paths"]["factorio_binary"] = binary.relative_to(source).as_posix()
+        write_json(path, catalog)
+        self.invoke("import", "--source", source, "--destination", lab)
+        for server in ["1", "2"]:
+            info = self.invoke("discover", "--source", lab / "ready/snapshot", "--server", server,
+                               "--cache", cache, "--trust-game")
+        index = cache / info["slot"] / "current.json"
+        data = json.loads(index.read_text())
+        data["configuration"]["fingerprint"] = "obsolete"
+        write_json(index, data)
+        before = fingerprint(lab)
+        result = self.invoke("dashboard", "import", lab, self.state, "--cache", cache)
+        self.assertEqual(before, fingerprint(lab))
+        self.a, self.b = result["instances"]
+        self.start()
+        self.assertEqual(self.post(self.admin(), "snapshot")["server"]["prototypes"], 1)
+        self.assertIsNone(self.post(self.admin(self.b), "snapshot", server=self.b)["server"]["prototypes"])
+
+    def test_requests(self):
+        self.imported()
+        guest, reviewer, second = self.client(), self.admin(), self.admin()
+        self.post(guest, "view")
+        self.post(guest, "request", 400, username="Owner", **credentials("abcdefgh"))
+        req = dict(username="newadmin", **credentials("abcdefgh"))
+        code = self.post(guest, "request", **req)["code"]
+        self.assertRegex(code, "^[0-9]{6}$")
+        self.post(guest, "request", 400, **req)
+        self.post(guest, "admin", 403)
+        queue = self.post(reviewer, "admin")["requests"]
+        self.assertNotIn("code", queue[0])
+        rid = queue[0]["id"]
+        self.post(self.admin(self.b), "verify", 403, server=self.b, request=rid, code=code)
+        self.race(lambda c: self.post(c, "verify", None, request=rid, code=code), [reviewer, second])
+        decision = dict(request=rid, current_password=SECRET, decision="approve")
+        self.post(reviewer, "decide", 403, **decision)
+        self.post(reviewer, "decide", identity_confirmed=True, **decision)
+        self.assertEqual(self.post(guest, "track")["status"], "approved")
+        self.post(guest, "admin", 403)
+        self.post(reviewer, "decide", 403, identity_confirmed=True, **decision)
+        self.post(guest, "login", username="newadmin", password="abcdefgh")
+        self.post(guest, "admin")
+
+    def test_lockout_and_opposing_decisions(self):
+        self.imported()
+        reviewer, other = self.admin(), self.admin()
+        for name in ["locked", "raced"]:
+            guest = self.client()
+            self.post(guest, "view")
+            code = self.post(guest, "request", username=name, **credentials("abcdefgh"))["code"]
+            rid = self.post(reviewer, "admin")["requests"][0]["id"]
+            if name == "locked":
+                wrong = f"{(int(code) + 1) % 1000000:06}"
+                for client in [reviewer, other, reviewer]:
+                    self.post(client, "verify", 403, request=rid, code=wrong)
+                self.post(other, "verify", 403, request=rid, code=code)
+                self.assertEqual(self.post(guest, "track")["status"], "locked")
+            else:
+                self.post(reviewer, "verify", request=rid, code=code)
+                self.race(lambda pair: self.post(pair[0], "decide", None, decision=pair[1],
+                          request=rid, current_password=SECRET, identity_confirmed=True),
+                          [(reviewer, "approve"), (other, "decline")])
+                self.assertIn(self.post(guest, "track")["status"], ["approved", "declined"])
+
+
+    def test_embedded_browser(self):
+        self.imported()
+        admin = self.admin()
+        with sync_playwright() as runtime:
+            for engine, width in [(runtime.chromium, 390), (runtime.webkit, 1160)]:
+                with self.subTest(engine=engine.name):
+                    browser = engine.launch()
+                    try:
+                        self.browser_flow(browser, width, admin)
+                    finally:
+                        browser.close()
+
+    def browser_flow(self, browser, width, admin):
+        page = browser.new_page(viewport={"width": width, "height": 850})
+        page.set_default_timeout(12000)
+        errors, events = [], []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.on("websocket", lambda ws: ws.on("framereceived", lambda event: events.append(event)))
+        if width == 390:
+            page.route("**/api/v1/servers", lambda route: route.fulfill(status=503), times=1)
+        page.goto(self.base + "/play")
+        button = lambda label: page.get_by_role("button", name=label, exact=True)
+        fit = lambda: self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        if width == 390:
+            page.get_by_text("Server list unavailable", exact=False).wait_for()
+        button("Open viewer").click()
+        button("Request admin access").wait_for()
+        fit()
+        self.assertEqual(button("Users & access").count(), 0)
+        page.get_by_role("link", name="Saves & Backups").click()
+        page.locator("li").filter(has_text="A.zip").wait_for()
+        page.get_by_label("Server", exact=True).select_option(self.b)
+        button("Open viewer").click()
+        page.locator("li").filter(has_text="B.zip").wait_for()
+        page.get_by_role("link", name="Overview").click()
+        frame = dict(schema=1, instance=self.b, generation=width, sequence=1, source="go-preview",
+                     observed_at=int(time.time()), state="running", players=7, private=SECRET)
+        (self.feed / f"{self.b}.json").write_text(json.dumps(frame))
+        page.get_by_text("running", exact=True).wait_for()
+        page.get_by_text("stale", exact=True).wait_for()
+        self.assertTrue(events)
+        self.assertNotIn(SECRET, str(events))
+        self.assertNotIn(SECRET, page.content())
+        self.assertEqual(page.evaluate("document.cookie"), "")
+        button("Sign out").click()
+        page.get_by_label("Server", exact=True).select_option(self.a)
+        page.locator('input[name="username"]').fill("owner")
+        page.locator('input[name="password"]').fill(SECRET)
+        button("Sign in").click()
+        button("Users & access").click()
+        button("Save access policy").wait_for()
+        fit()
+        self.post(admin, "policy", current_password=SECRET, mode="private")
+        button("Sign in").wait_for()
+        self.assertEqual(button("Save access policy").count(), 0)
+        self.assertFalse(errors, errors)
+        admin.cookies.clear()
+        self.post(admin, "login", username="owner", password=SECRET)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

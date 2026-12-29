@@ -1,0 +1,87 @@
+use super::*;
+use crate::dashboard::{access::Context, now};
+use axum::extract::{
+    Path as Param,
+    ws::{Message, WebSocket, WebSocketUpgrade},
+};
+use std::time::Duration;
+
+struct Subscription {
+    shared: Arc<Shared>,
+    peer: Peer,
+    session: String,
+    id: String,
+}
+impl Subscription {
+    async fn check(&self) -> Result<()> {
+        let store = self.shared.store.lock().await;
+        let server = store
+            .instances
+            .get(&self.id)
+            .filter(|s| s.profile.policy.allows(&self.peer))
+            .ok_or(Error::DENIED)?;
+        server.profile.actor(&Context {
+            id: &self.id,
+            key: &store.key,
+            session: &self.session,
+            peer: &self.peer,
+            now: now(),
+            data: &Value::Null,
+            cookie: None,
+            tls: self.shared.tls,
+        })?;
+        Ok(())
+    }
+
+    async fn stream(self, mut socket: WebSocket) {
+        let mut updates = self.shared.changed.subscribe();
+        let mut heartbeat = tokio::time::interval(Duration::from_secs(2));
+        heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut sequence = 0u64;
+        loop {
+            tokio::select! {
+                _=heartbeat.tick()=>{},
+                _=updates.changed()=>{},
+                message=socket.recv()=>match message{
+                    Some(Ok(Message::Ping(_)|Message::Pong(_)))=>continue,
+                    _=>break,
+                }
+            }
+            if self.check().await.is_err() {
+                let _ = socket.send(Message::Close(None)).await;
+                break;
+            }
+            sequence += 1;
+            let event = json!({"schema":1,"instance":self.id,"sequence":sequence,
+                "status":self.shared.status(&self.id).await});
+            let sent = tokio::time::timeout(
+                Duration::from_secs(2),
+                socket.send(Message::Text(event.to_string().into())),
+            )
+            .await;
+            if !matches!(sent, Ok(Ok(()))) {
+                break;
+            }
+        }
+    }
+}
+
+pub(super) async fn subscribe(
+    State(site): State<Site>,
+    ConnectInfo(remote): ConnectInfo<SocketAddr>,
+    Param(id): Param<String>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Result<Response> {
+    let sub = Subscription {
+        peer: site.peer(remote),
+        session: session(&headers),
+        id,
+        shared: site.shared,
+    };
+    sub.check().await?;
+    Ok(ws
+        .max_message_size(1024)
+        .max_frame_size(1024)
+        .on_upgrade(move |socket| sub.stream(socket)))
+}

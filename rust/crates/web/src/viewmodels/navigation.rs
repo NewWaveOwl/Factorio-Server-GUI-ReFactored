@@ -64,8 +64,16 @@ impl Route {
     fn current() -> Self {
         let route = Self::parse(&window().location().hash().unwrap_or_default());
         document().set_title(&format!(
-            "{} · Factorio Server ReFactored · Sample",
-            route.page.label()
+            "{} · Factorio Server ReFactored · {}",
+            route.page.label(),
+            if document()
+                .document_element()
+                .is_some_and(|el| el.has_attribute("data-manager"))
+            {
+                "Dashboard"
+            } else {
+                "Sample"
+            }
         ));
         route
     }

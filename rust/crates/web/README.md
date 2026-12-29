@@ -1,5 +1,7 @@
 # M2 · Read-only viewer preview
 
+The instructions here serve static samples. For account management, server-scoped API data and WebSocket updates, use the [embedded dashboard lab](../../DASHBOARD.md).
+
 This standalone Leptos application exercises the [viewer overview](https://www.figma.com/design/9zfrhgDdZbRJP8Lcs9NgRf/Factorio-Server-GUI-Renewed?node-id=11-66) with two fictional running servers. All numbers are sample snapshots. The browser loads only local static assets. Refresh requests a new sample from the in-memory client. No manager, authentication, VPN, WebSocket or Factorio process is involved.
 
 ## Run locally

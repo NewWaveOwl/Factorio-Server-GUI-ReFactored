@@ -1,3 +1,4 @@
+pub mod backend;
 mod samples;
 use crate::models::{Activity, Event, Player, PlayerColor, Server, Summary};
 use gloo_timers::future::TimeoutFuture;

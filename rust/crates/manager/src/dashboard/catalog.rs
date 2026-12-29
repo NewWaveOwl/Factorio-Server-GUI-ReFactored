@@ -1,0 +1,170 @@
+use super::{
+    Error, Result,
+    access::{Account, Profile, username},
+    crypto,
+};
+use crate::{
+    inspect::{Catalog, Config, files},
+    migration, mods, tree,
+};
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, fs, path::Path};
+
+#[derive(Serialize, Deserialize)]
+pub struct FileInfo {
+    name: String,
+    bytes: u64,
+    modified: u64,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+pub struct Summary {
+    pub name: String,
+    version: String,
+    selected: String,
+    prototypes: Option<u64>,
+    mods: Option<BTreeMap<String, String>>,
+    saves: Vec<FileInfo>,
+    backups: Vec<FileInfo>,
+}
+
+pub struct Instance {
+    pub summary: Summary,
+    pub profile: Profile,
+}
+impl Summary {
+    pub fn local() -> Self {
+        Self {
+            name: "Local preview".into(),
+            ..Default::default()
+        }
+    }
+}
+
+fn archives(directory: &Path) -> Result<Vec<FileInfo>> {
+    let mut list = Vec::new();
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        let Some(name) = entry.file_name().to_str().map(String::from) else {
+            continue;
+        };
+        if name.to_ascii_lowercase().ends_with(".zip") && entry.file_type()?.is_file() {
+            let meta = entry.metadata()?;
+            list.push(FileInfo {
+                name,
+                bytes: meta.len(),
+                modified: meta
+                    .modified()?
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs(),
+            });
+        }
+    }
+    list.sort_by_key(|file| std::cmp::Reverse(file.modified));
+    Ok(list)
+}
+
+// Only expose the count from a ready M1 index for this exact snapshot.
+fn prototypes(
+    cache: &Path,
+    root: &Path,
+    server: &crate::inspect::Server,
+    mods: &BTreeMap<String, String>,
+) -> Result<u64> {
+    let slot = crate::discovery::slot_id(root, &server.id);
+    let index: serde_json::Value =
+        files::json(cache, &format!("{slot}/current.json"), "No discovery index")?;
+    let configuration = &index["configuration"];
+    if index["state"] != "ready"
+        || index["server_id"] != server.id
+        || index["version"] != server.version
+        || configuration["slot"] != slot
+        || index["mods"] != serde_json::to_value(mods)?
+    {
+        return Err(Error::DENIED);
+    }
+    let game = files::directory(root, &server.paths["version_dir"])?;
+    let binary = files::file(root, &server.paths["factorio_binary"], "Missing executable")?;
+    let fingerprint = crate::discovery::fingerprint(
+        &tree::Tree::read(&game)?,
+        &tree::Tree::read(&files::directory(root, &server.paths["mods_dir"])?)?,
+        &server.version,
+        binary.strip_prefix(&game).map_err(|_| Error::DENIED)?,
+    );
+    if configuration["fingerprint"] != fingerprint {
+        return Err(Error::DENIED);
+    }
+    configuration["prototypes"].as_u64().ok_or(Error::DENIED)
+}
+
+pub async fn read(lab: &Path, state: &Path, cache: Option<&Path>) -> Result<Vec<Instance>> {
+    let cache = cache.map(tree::source).transpose()?;
+    let lab = tree::source(lab)?;
+    tree::outside(&lab, state)?;
+    let (root, mut db) = migration::dashboard_source(&lab).await?;
+    let config: Config = files::json(&root, "conf.json", "invalid config")?;
+    let path = format!("{}/servers.json", config.servers_root);
+    let catalog: Catalog = files::json(&root, &path, "invalid catalog")?;
+    let raw: serde_json::Value = files::json(&root, &path, "invalid catalog")?;
+    let mut instances = Vec::new();
+    for (index, server) in catalog.servers.unwrap_or_default().into_iter().enumerate() {
+        let mut profile = Profile::default();
+        let members:Vec<(String,String,String)>=sqlx::query_as(
+            "SELECT username,password,proposed_role FROM users JOIN proposed_memberships ON user_id=users.id WHERE server_id=? AND deleted_at IS NULL")
+            .bind(&server.id).fetch_all(&mut db).await?;
+        for (name, encoded, role) in members {
+            if !matches!(role.as_str(), "owner" | "admin" | "viewer") {
+                return Err(Error::DENIED);
+            }
+            if profile
+                .accounts
+                .insert(
+                    username(&name)?,
+                    Account::new(&role, crypto::legacy(&encoded)?),
+                )
+                .is_some()
+            {
+                return Err(Error::invalid("Ambiguous account name"));
+            }
+        }
+        let dir = |key: &str| -> Result<_> {
+            let relative = server.paths.get(key).ok_or(Error::INTERNAL)?;
+            Ok(files::directory(&root, relative)?)
+        };
+        let saves = archives(&dir("saves_dir")?)?;
+        let backups = match server.paths.get("backups_dir") {
+            Some(relative)
+                if !relative.is_empty() && files::resolve(&root, relative)?.is_some() =>
+            {
+                archives(&dir("backups_dir")?)?
+            }
+            _ => vec![],
+        };
+        let active = mods::active(&dir("version_dir")?, &dir("mods_dir")?, &server.version).ok();
+        let name = raw["servers"][index]["name"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+            .unwrap_or_else(|| format!("Server {}", server.id));
+        instances.push(Instance {
+            summary: Summary {
+                name,
+                prototypes: cache
+                    .as_deref()
+                    .zip(active.as_ref())
+                    .and_then(|(c, m)| prototypes(c, &root, &server, m).ok()),
+                version: server.version,
+                selected: server.last_save,
+                mods: active,
+                saves,
+                backups,
+            },
+            profile,
+        });
+    }
+    if instances.is_empty() {
+        return Err(Error::invalid("No imported servers"));
+    }
+    Ok(instances)
+}
