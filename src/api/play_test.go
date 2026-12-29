@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,21 @@ import (
 
 	"github.com/OpenFactorioServerManager/factorio-server-manager/factorio"
 )
+
+func TestStartAllSelections(t *testing.T) {
+	body := `{"action":"start_all","saves":{"1":"new.zip","2":"Load Latest"}}`
+	req := httptest.NewRequest("POST", "/api/play/action", strings.NewReader(body))
+	var action playAction
+	if err := readPlayRequest(httptest.NewRecorder(), req, &action); err != nil {
+		t.Fatal(err)
+	}
+	if action.Saves["1"] != "new.zip" || action.Saves["2"] != "Load Latest" || action.Saves["3"] != "" {
+		t.Fatal("incorrect per-server selections", action.Saves)
+	}
+	if action.allowed(false) {
+		t.Fatal("guest may not submit bulk selections")
+	}
+}
 
 func TestPlayPermissions(t *testing.T) {
 	for _, op := range []string{"memory", "start_all", "stop_all"} {

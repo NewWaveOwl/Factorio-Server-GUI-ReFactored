@@ -2,6 +2,7 @@ import 'regenerator-runtime';
 import React, {useEffect, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import World from './World';
+import {latest, selectedSave, startAll} from './saves.mjs';
 import './play.scss';
 
 async function api(route, body) {
@@ -72,21 +73,19 @@ function Access({session, apply}) {
         <label>Who can use the game controls?<select value={policy.mode} onChange={e => setPolicy({...policy,mode:e.target.value})}>
             {Object.entries(modes).map(([id,label]) => <option value={id} key={id}>{label}</option>)}
         </select></label>
-        <p>{policy.mode === 'private' ? 'Only the trusted admin PC and this host can access the manager.' :
-            'Scope includes every reachable peer in the selected range, across all networks on this adapter. The adapter cannot verify membership in a named VPN group. Restrict the host firewall too.'}</p>
+        {policy.mode === 'private' && session.admin_ip_configured && <p>Only the trusted admin PC and this host can access the manager.</p>}
+        {policy.mode !== 'private' && <p>Scope includes every reachable peer in the selected range, across all networks on this adapter. The adapter cannot verify membership in a named VPN group. Restrict the host firewall too.</p>}
         {policy.mode === 'everyone' && <p className="caution">No password for individual game controls. Memory, bulk actions and access changes still require an admin.</p>}
         <div className="row"><span>Active · {modes[session.policy.mode]}</span>
-            <button className="good" disabled={policy.mode !== 'private' && !ready}>Apply access</button></div>
-        {url && policy.mode !== 'private' && <div className="inset"><label>Player link<input readOnly onFocus={e => e.target.select()} value={url}/></label>
+            <button className="good" disabled={policy.mode !== 'private' && (!ready || !session.admin_ip_configured)}>Apply access</button></div>
+        {url && session.admin_ip_configured && policy.mode !== 'private' && <div className="inset"><label>Player link<input readOnly onFocus={e => e.target.select()} value={url}/></label>
             <small>Use after applying access and allowing the dashboard port through the VPN firewall.</small></div>}
     </form>;
 }
 
-function Game({game,session,supported,run}) {
+function Game({game,session,supported,run,save,setSelected}) {
     const [tab,setTab] = useState('Play');
-    const [selected,setSelected] = useState('');
     const saves = game.saves || [];
-    const save = saves.some(s => s.name === selected) ? selected : saves.some(s => s.name === game.selected) ? game.selected : 'Load Latest';
     const status = game.running ? game.ready ? 'Running' : 'Waiting for RCON' : 'Stopped';
     const bound = game.bind_ip && !['0.0.0.0', '::'].includes(game.bind_ip);
     const host = bound ? game.bind_ip : (session.vpn.up && session.vpn.addresses[0] || location.hostname);
@@ -104,7 +103,7 @@ function Game({game,session,supported,run}) {
                 <div className="row"><h3>Saved worlds</h3><small>Factorio {game.version}</small></div>
                 <div className="worlds">
                     {!saves.length && <p>No saves yet. Create a map to start this server.</p>}
-                    {!!saves.length && <button disabled={game.running} aria-pressed={save==='Load Latest'} onClick={() => setSelected('Load Latest')}>Load latest <small>{saves[0].name}</small></button>}
+                    {!!saves.length && <button disabled={game.running} aria-pressed={save===latest} onClick={() => setSelected(latest)}>Load latest <small>{saves[0].name}</small></button>}
                     {saves.map(s => <button disabled={game.running} key={s.name} aria-pressed={save===s.name} onClick={() => setSelected(s.name)}>
                         {s.name.replace(/\.zip$/i,'')}<small>{new Date(s.last_mod).toLocaleString()} · {(s.size/1048576).toFixed(1)} MiB</small>
                     </button>)}
@@ -126,6 +125,7 @@ function Game({game,session,supported,run}) {
 function Play() {
     const [session,setSession]=useState(null);
     const [games,setGames]=useState([]);
+    const [selections,setSelections]=useState({});
     const [supported,setSupported]=useState(false);
     const [id,setID]=useState('');
     const [access,setAccess]=useState(false);
@@ -162,6 +162,7 @@ function Play() {
             const response=await api(route,data);
             if(after) after(response);
             if(route==='login' || route==='logout'){
+                setSelections({});
                 const state=await refresh();
                 if(route==='login' && !state?.admin) throw new Error('Administrator account required.');
                 setSignIn(false);setAccess(false);
@@ -176,7 +177,9 @@ function Play() {
     const run=(data,after)=>request('action',{id:game?.id,...data},after);
     const online=session?.vpn?.up && !!session.vpn.addresses.length;
     function all(start){
-        if(window.confirm(start?'Start every stopped server with its selected save?':'Save and stop every running server? This disconnects all players.')) run({action:start?'start_all':'stop_all'});
+        if(window.confirm(start?'Start every stopped server with its selected save?':'Save and stop every running server? This disconnects all players.')) {
+            request('action', start ? startAll(games, selections) : {action:'stop_all'});
+        }
     }
     return <main>
         <header className="top"><h1><span>⚙</span> Game controls</h1><div className="grooves"/>
@@ -185,6 +188,10 @@ function Play() {
                 {session.admin?'Sign out':signIn?'Back':'Admin sign in'}</button>}
         </header>
         <div role="status">
+            {session?.admin && session.admin_ip_configured === false && <p className="caution">
+                FSM_ADMIN_IP is unset. In private mode, anyone who can reach the manager can open its sign-in page.
+                Authentication still applies. Set FSM_ADMIN_IP to your trusted PC’s address and restart the manager to restrict access and enable VPN sharing.
+            </p>}
             {offline && <p className="warn">Dashboard unavailable. {offline}</p>}
             {busy && <p className="notice">Working on {busy.replaceAll('_',' ')}…</p>}
             {notice && <p className={notice.error?'warn':'notice'}>{notice.message}</p>}
@@ -215,7 +222,8 @@ function Play() {
                 </aside>
                 <section>{access && session.owner ?
                     <div className="surface"><Access session={session} apply={p=>request('access',p)}/></div> :
-                    game ? <Game key={game.id} game={game} session={session} supported={supported} run={run}/> :
+                    game ? <Game key={game.id} game={game} session={session} supported={supported} run={run}
+                        save={selectedSave(game, selections)} setSelected={name => setSelections(prev => ({...prev, [game.id]:name}))}/> :
                         <p>No servers yet. Ask an administrator to create one in the manager.</p>}</section>
             </div>}
         </fieldset>}

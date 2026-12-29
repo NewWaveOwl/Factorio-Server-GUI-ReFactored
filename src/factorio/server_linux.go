@@ -56,6 +56,10 @@ func (server *Server) Stop() error {
 	return nil
 }
 
-func (server *Server) checkProcessHealth(text string) {
-	// ignore
+type saveTracker struct{}
+
+func (*saveTracker) observe(string) {}
+
+func (server *Server) manualSave(command string) (int, error) {
+	return server.Rcon.Write(command)
 }

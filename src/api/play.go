@@ -37,6 +37,7 @@ type playAction struct {
 	ID     string                 `json:"id"`
 	Action string                 `json:"action"`
 	Save   string                 `json:"save"`
+	Saves  map[string]string      `json:"saves"`
 	Rules  *gameRules             `json:"rules"`
 	World  *factorio.WorldOptions `json:"world"`
 	Memory *int                   `json:"memory_mib"`
@@ -150,7 +151,7 @@ func (room *playRoom) controls(w http.ResponseWriter, r *http.Request, admin boo
 	if a.Action == "start_all" || a.Action == "stop_all" {
 		failed := []string{}
 		for _, s := range m.ListServers() {
-			if err := power(m, s, a.Action == "start_all", ""); err != nil {
+			if err := power(m, s, a.Action == "start_all", a.Saves[s.ID]); err != nil {
 				failed = append(failed, s.Name)
 			}
 		}

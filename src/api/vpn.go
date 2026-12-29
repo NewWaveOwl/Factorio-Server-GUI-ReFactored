@@ -227,6 +227,9 @@ func (room *playRoom) handler(legacy http.Handler, controls func(http.ResponseWr
 		switch route {
 		case "GET /api/play/session":
 			result := map[string]interface{}{"admin": admin, "owner": owner, "can_play": canPlay}
+			if admin {
+				result["admin_ip_configured"] = room.trusted != nil
+			}
 			if canPlay {
 				status := adapterState{Name: p.Adapter, Addresses: []string{}}
 				for _, s := range states {
