@@ -83,13 +83,15 @@ impl Policy {
         if let Some(flag) = ctx.data.get("two_factor") {
             next.two_factor = flag.as_bool().ok_or(Error::DENIED)?;
         }
+        if ctx.text("new_password") != ctx.text("confirm")
+            || (ctx.data["clear_viewer"] == true && !ctx.text("new_password").is_empty())
+        {
+            return Err(Error::invalid("Check viewer password and confirmation"));
+        }
         if ctx.data["clear_viewer"] == true {
             next.viewer = None
         }
         if !ctx.text("new_password").is_empty() {
-            if ctx.text("new_password") != ctx.text("confirm") {
-                return Err(Error::invalid("Passwords do not match"));
-            }
             next.viewer = Some(crypto::password(ctx.text("new_password"))?);
         }
         if let Some(mode) = ctx.data.get("mode") {
@@ -109,6 +111,7 @@ impl Policy {
                         .map_err(|_| Error::invalid("Invalid peer range"))?;
                     let adapter = ctx.text("adapter");
                     if range.prefix_len() == 0
+                        || range != range.trunc()
                         || !adapter_up(adapter, listener)
                         || listener.is_ipv4() != range.addr().is_ipv4()
                         || ctx.data["confirm_sharing"] != true

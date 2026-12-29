@@ -13,7 +13,7 @@
 .live p { color:var(--muted); margin:10px 0; }
 .live [role=status], .live code { color:var(--gold); }
 .live ul { padding:0; margin:0 0 12px; }
-.live li { display:flex; flex-wrap:wrap; gap:8px; justify-content:space-between; padding:12px 0; border-bottom:1px solid var(--divider); }
+.live li { display:flex; flex-wrap:wrap; gap:8px; justify-content:space-between; padding:12px; border-bottom:1px solid var(--divider); }
 .live li small { color:var(--title); font:500 14px var(--mono); }
 .live .toolbar { display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
 .live nav { display:flex; flex-wrap:wrap; }
@@ -28,3 +28,10 @@
 .live code { white-space:normal; }
 .live form, .live label { grid-template-columns:minmax(0,1fr); }
 .live .panel:only-child:has(form) { max-width:520px; width:100%; justify-self:center; }
+.live .panel h2 a { margin-left:auto; font:600 16px var(--body); color:var(--gold); }
+.live .reports .panel:only-child { grid-column:1/-1; }
+.live .metrics .metric { min-width:0; }
+.live .toolbar nav { flex:1 1 100%; }
+.live .toolbar [role=status]:empty { display:none; }
+.live .tools .action { background:#a5a3a1; }
+.live .tools .action:hover { background:var(--gold); }

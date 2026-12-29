@@ -17,49 +17,73 @@ fn metric(data: &Value, key: &str) -> String {
         .map_or_else(|| "—".into(), ToString::to_string)
 }
 
+fn report(
+    page: Page,
+    title: &'static str,
+    mut rows: Vec<(String, String)>,
+    empty: &'static str,
+    preview: bool,
+) -> impl IntoView {
+    let total = rows.len();
+    if preview {
+        rows.truncate(6)
+    }
+    view! {
+        <section class="panel">
+            <h2>{title}
+                {preview.then(||view!{<a href=page.href()>{format!("View all ({total})")}</a>})}
+            </h2>
+            {rows.is_empty().then(||view!{<p>{empty}</p>})}
+            <ul>{rows.into_iter().map(|(name,value)|view!{<li>{name}<small>{value}</small></li>}).collect_view()}</ul>
+        </section>
+    }
+}
+
 fn details(page: Page, data: &Value, status: &Value) -> impl IntoView + use<> {
     let server = &data["server"];
-    let rows: Vec<(String, String)> = match page {
-        Page::Overview => [
-            ("State", text(status, "state")),
-            ("Source", text(status, "source")),
-            ("Reading age (seconds)", metric(status, "age")),
-            ("Discovered prototypes", metric(server, "prototypes")),
-            ("Selected save", text(server, "selected")),
-            ("Sharing interface", text(data, "network")),
-        ]
-        .into_iter()
-        .map(|(k, v)| (k.into(), if v.is_empty() { "—".into() } else { v }))
-        .collect(),
-        Page::Mods => server["mods"]
-            .as_object()
+    let rows = |page: Page| -> Vec<(String, String)> {
+        match page {
+            Page::Overview => [
+                ("State", text(status, "state")),
+                ("Source", text(status, "source")),
+                ("Reading age (seconds)", metric(status, "age")),
+                ("Discovered prototypes", metric(server, "prototypes")),
+                ("Selected save", text(server, "selected")),
+                ("Sharing interface", text(data, "network")),
+            ]
             .into_iter()
-            .flatten()
-            .map(|(name, v)| {
-                (
-                    name.clone(),
-                    v.as_str().unwrap_or("Unknown version").to_owned(),
-                )
-            })
+            .map(|(k, v)| (k.into(), if v.is_empty() { "—".into() } else { v }))
             .collect(),
-        Page::Saves => ["saves", "backups"]
-            .into_iter()
-            .flat_map(|kind| {
-                server[kind]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .map(move |item| {
-                        (
-                            text(item, "name"),
-                            format!("{} · {} bytes", kind, metric(item, "bytes")),
-                        )
-                    })
-            })
-            .collect(),
-        _ => vec![],
+            Page::Mods => server["mods"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .map(|(name, v)| {
+                    (
+                        name.clone(),
+                        v.as_str().unwrap_or("Unknown version").to_owned(),
+                    )
+                })
+                .collect(),
+            Page::Saves => ["saves", "backups"]
+                .into_iter()
+                .flat_map(|kind| {
+                    server[kind]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(move |item| {
+                            (
+                                text(item, "name"),
+                                format!("{} · {} bytes", kind, metric(item, "bytes")),
+                            )
+                        })
+                })
+                .collect(),
+            _ => vec![],
+        }
     };
-    let empty = match page {
+    let empty = |page: Page| match page {
         Page::Mods if server["mods"].is_object() => "No enabled mods",
         Page::Mods => "Mod information unavailable",
         Page::Saves => "No saves or backups in this snapshot",
@@ -74,11 +98,11 @@ fn details(page: Page, data: &Value, status: &Value) -> impl IntoView + use<> {
                 <Metric label="Memory" icon="Memory" value=metric(status,"memory_mib") unit="MiB"/>
             </div>
         })}
-        <section class="panel">
-            <h2>{page.label()}</h2>
-            {rows.is_empty().then(||view!{<p>{empty}</p>})}
-            <ul>{rows.into_iter().map(|(name,value)|view!{<li>{name}<small>{value}</small></li>}).collect_view()}</ul>
-        </section>
+        {report(page,page.label(),rows(page),empty(page),false)}
+        {(page==Page::Overview).then(||view!{
+            {report(Page::Mods,"Enabled mods",rows(Page::Mods),empty(Page::Mods),true)}
+            {report(Page::Saves,"Saves & backups",rows(Page::Saves),empty(Page::Saves),true)}
+        })}
     }
 }
 
@@ -119,9 +143,9 @@ fn signed_in(vm: LiveVm, route: ReadSignal<Route>, data: Value) -> impl IntoView
                 view!{
                     <div class="toolbar">
                         {navigation(route)}
-                        <button class="action" on:click=move |_|vm.submit("snapshot",json!({}))>"Refresh"</button>
+
                     </div>
-                    <div class="panels">{move ||details(route.get().page,&model,&vm.status.get())}</div>
+                    <div class="panels reports">{move ||details(route.get().page,&model,&vm.status.get())}</div>
                 }.into_any()
             },
             Screen::Users=>view!{<div class="panels">{move ||if vm.panel.get().is_null(){
@@ -152,6 +176,10 @@ pub fn dashboard() -> impl IntoView {
                         view!{<option value=id.clone() selected=vm.instance.get()==id>{text(s,"label")}</option>}
                     }).collect_view()}
                 </select>
+                {move ||vm.snapshot.with(|v|!v.is_null()).then(||view!{
+                    <button class="action" aria-disabled=move ||vm.busy.get().to_string()
+                        on:click=move |_|vm.submit("snapshot",json!({}))>"Refresh"</button>
+                })}
                 <span role="status">{move ||vm.notice.get()}</span>
             </div>
             <main>{move ||{

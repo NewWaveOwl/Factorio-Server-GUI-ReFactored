@@ -261,7 +261,6 @@ class Dashboard(unittest.TestCase):
                           [(reviewer, "approve"), (other, "decline")])
                 self.assertIn(self.post(guest, "track")["status"], ["approved", "declined"])
 
-
     def test_embedded_browser(self):
         self.imported()
         admin = self.admin()
@@ -292,6 +291,7 @@ class Dashboard(unittest.TestCase):
         fit()
         self.assertEqual(button("Users & access").count(), 0)
         page.get_by_role("link", name="Saves & Backups").click()
+        page.get_by_role("heading", name="Saves & Backups", exact=True).wait_for()
         page.locator("li").filter(has_text="A.zip").wait_for()
         page.get_by_label("Server", exact=True).select_option(self.b)
         button("Open viewer").click()
@@ -314,12 +314,38 @@ class Dashboard(unittest.TestCase):
         button("Users & access").click()
         button("Save access policy").wait_for()
         fit()
+        self.approve_in_browser(browser, page, width)
         self.post(admin, "policy", current_password=SECRET, mode="private")
         button("Sign in").wait_for()
         self.assertEqual(button("Save access policy").count(), 0)
         self.assertFalse(errors, errors)
         admin.cookies.clear()
         self.post(admin, "login", username="owner", password=SECRET)
+
+    def approve_in_browser(self, browser, admin, width):
+        guest = browser.new_page()
+        guest.set_default_timeout(12000)
+        guest.goto(self.base + "/servers")
+        guest.get_by_role("button", name="Open viewer").click()
+        guest.get_by_role("button", name="Request admin access").click()
+        guest.locator('[name="username"]').fill(f"applicant-{width}")
+        for field in ["new_password", "confirm"]:
+            guest.locator(f'[name="{field}"]').fill(SECRET)
+        guest.get_by_role("button", name="Send request").click()
+        code = guest.locator("code").inner_text()
+        admin.get_by_role("button", name="Refresh users and requests").click()
+        admin.locator('input[name="code"]').fill(code)
+        admin.get_by_role("button", name="Verify code").click()
+        form = admin.locator('form:has(select[name="decision"])')
+        form.locator("select").select_option("approve")
+        form.locator('[name="identity_confirmed"]').check()
+        form.locator('[name="current_password"]').fill(SECRET)
+        form.get_by_role("button", name="Submit decision").click()
+        form.wait_for(state="detached", timeout=12000)
+        guest.get_by_role("button", name="Check status").click()
+        guest.get_by_text("approved", exact=True).wait_for()
+        self.assertEqual(guest.get_by_role("button", name="Users & access").count(), 0)
+        guest.close()
 
 
 if __name__ == "__main__":

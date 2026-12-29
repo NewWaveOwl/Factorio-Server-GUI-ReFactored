@@ -100,7 +100,6 @@ async fn guard(State(site): State<Site>, req: Request, next: Next) -> Result<Res
     headers.insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
     headers.insert("referrer-policy", "no-referrer".parse().unwrap());
-    headers.insert("content-security-policy","default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'".parse().unwrap());
     Ok(response)
 }
 
@@ -115,12 +114,19 @@ async fn assets(uri: Uri) -> Response {
     let Some((mime, bytes)) = embedded(path) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let body = if path == "index.html" {
-        Body::from(String::from_utf8_lossy(bytes).replace("<html lang", "<html data-manager lang"))
-    } else {
-        Body::from(bytes)
-    };
-    ([(header::CONTENT_TYPE, mime)], body).into_response()
+    let headers = [(header::CONTENT_TYPE, mime)];
+    if path != "index.html" {
+        return (headers, Body::from(bytes)).into_response();
+    }
+    let nonce = super::crypto::token();
+    let page = String::from_utf8_lossy(bytes)
+        .replace("<html lang", "<html data-manager lang")
+        .replace("<script type", &format!("<script nonce=\"{nonce}\" type"));
+    let policy = format!(
+        "default-src 'self'; script-src 'self' 'nonce-{nonce}' 'wasm-unsafe-eval'; \
+        style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'"
+    );
+    (headers, [("content-security-policy", policy)], page).into_response()
 }
 
 fn session(headers: &HeaderMap) -> String {
