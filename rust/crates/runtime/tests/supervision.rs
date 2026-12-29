@@ -1,3 +1,5 @@
+#[path = "../examples/runtime_lab/control.rs"]
+mod control;
 mod controls;
 use server_runtime::{State, game::Game, instance::Instance};
 use std::{fs, io::Write, path::Path, time::Duration};

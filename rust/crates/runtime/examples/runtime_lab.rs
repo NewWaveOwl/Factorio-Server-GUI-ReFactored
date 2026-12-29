@@ -51,7 +51,7 @@ fn main() -> io::Result<()> {
     let one = prepare("one", mods)?;
     let two = others.first().map(|m| prepare("two", m)).transpose()?;
     if let Some(config) = control {
-        return control::run(config, one, two);
+        return control::run(config, one, two, io::stdin().lock());
     }
     let mut game = launch(&one)?;
     let mut peer = two.as_ref().map(launch).transpose()?;

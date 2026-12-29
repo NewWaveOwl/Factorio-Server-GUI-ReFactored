@@ -1,6 +1,7 @@
 //! Resolve a stopped game's selection once. Never recursively search recovery stages.
 use crate::{instance::Instance, publication::regular};
 use std::{
+    cmp::Reverse,
     fs, io,
     path::{Path, PathBuf},
 };
@@ -38,20 +39,22 @@ impl Instance {
             }
             Selection::Latest => {
                 let mut latest = None;
-                for file in fs::read_dir(dir)? {
+                for file in fs::read_dir(&dir)? {
                     let file = file?;
-                    if !file.file_type()?.is_file()
-                        || !file.file_name().to_str().is_some_and(allowed)
-                    {
+                    let Ok(name) = file.file_name().into_string() else {
+                        continue;
+                    };
+                    if !file.file_type()?.is_file() || !allowed(&name) {
                         continue;
                     }
-                    let candidate = (file.metadata()?.modified()?, file.path());
-                    if latest.as_ref().is_none_or(|old| &candidate > old) {
+                    // Match Go's ListSavesInDir: newest first, then ascending UTF-8 name.
+                    let candidate = (Reverse(file.metadata()?.modified()?), name);
+                    if latest.as_ref().is_none_or(|old| &candidate < old) {
                         latest = Some(candidate);
                     }
                 }
                 latest
-                    .map(|(_, path)| path)
+                    .map(|(_, name)| dir.join(name))
                     .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no saves available"))
             }
         }

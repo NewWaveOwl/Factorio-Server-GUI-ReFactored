@@ -1,4 +1,4 @@
-use super::{Health, Managed, Policy, State};
+use super::{Health, Managed, Policy, READINESS_RETRY, State};
 use std::{
     io,
     sync::{Arc, Mutex, mpsc},
@@ -23,9 +23,17 @@ impl Policy {
 
 impl Managed {
     fn probe(&mut self) {
-        if !matches!(self.state(), Ok(State::Running)) {
-            self.health = Health::Unchecked;
-            return;
+        match self.state() {
+            Ok(State::Starting) => {
+                // Keep the original handle and retry on the next tick if still offline.
+                let _ = self.await_ready(READINESS_RETRY);
+                return;
+            }
+            Ok(State::Running) => {}
+            _ => {
+                self.health = Health::Unchecked;
+                return;
+            }
         }
         // Each players() call authenticates a fresh connection. Loss of RCON
         // does not imply an exit or authorize another launch.

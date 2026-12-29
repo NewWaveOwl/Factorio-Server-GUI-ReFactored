@@ -57,13 +57,15 @@ struct Managed {
     health: Health,
 }
 
+const READINESS_RETRY: Duration = Duration::from_secs(5);
+
 impl Managed {
     fn state(&mut self) -> io::Result<State> {
         let state = match &mut self.game {
             Some(game) => game.poll()?,
             None => State::Stopped,
         };
-        if state != State::Running {
+        if !matches!(state, State::Starting | State::Running) {
             self.health = Health::Unchecked;
         }
         Ok(state)
@@ -72,18 +74,25 @@ impl Managed {
     fn launch(&mut self, choice: &Selection) -> io::Result<()> {
         // Store the handle before any readiness wait. A timeout cannot release ownership.
         let game = Game::start_selected(&self.instance, choice)?;
-        self.health = Health::Unchecked;
-        self.game
-            .insert(game)
-            .wait_ready(Duration::from_secs(180))?;
-        self.health = Health::Healthy;
-        Ok(())
+        self.game = Some(game);
+        self.await_ready(Duration::from_secs(180))
+    }
+
+    fn await_ready(&mut self, timeout: Duration) -> io::Result<()> {
+        let game = self.game.as_mut().ok_or(io::ErrorKind::NotConnected)?;
+        let result = game.wait_ready(timeout);
+        self.health = if result.is_ok() {
+            Health::Healthy
+        } else {
+            Health::Unreachable
+        };
+        result
     }
 
     fn capture(&mut self, action: Action) -> io::Result<Option<Selection>> {
         if !matches!(action, Action::Autostart | Action::Start)
             || action == Action::Autostart && !self.policy.autostart
-            || self.state()? == State::Running
+            || !matches!(self.state()?, State::Stopped | State::Failed)
         {
             return Ok(None);
         }
@@ -96,9 +105,22 @@ impl Managed {
     }
 
     fn apply(&mut self, action: Action, selection: Option<Selection>) -> io::Result<Outcome> {
-        let state = self.state()?;
-        if matches!(action, Action::Start | Action::Autostart) {
-            if state == State::Running || (action == Action::Autostart && !self.policy.autostart) {
+        if action == Action::Autostart && !self.policy.autostart {
+            return Ok(Outcome::Skipped);
+        }
+        let start = matches!(action, Action::Start | Action::Autostart);
+        let mut state = self.state()?;
+        if state == State::Starting {
+            // A dropped readiness reply leaves a live, owned child. Recheck
+            // that generation before saving or quitting, even without a watchdog.
+            self.await_ready(READINESS_RETRY)?;
+            if start {
+                return Ok(Outcome::Started);
+            }
+            state = State::Running;
+        }
+        if start {
+            if state == State::Running {
                 return Ok(Outcome::Skipped);
             }
             if !matches!(state, State::Stopped | State::Failed) {
@@ -210,7 +232,7 @@ impl Fleet {
         let mut server = self.member(id)?.reserve()?;
         let state = server.state()?;
         let selection = match (&server.game, state) {
-            (Some(game), State::Running) => game.selection(),
+            (Some(game), State::Running | State::Starting) => game.selection(),
             _ => server.selection.clone(),
         };
         Ok(Status {
@@ -248,7 +270,31 @@ impl Fleet {
 
     /// Each worker reports immediately. A blocked RCON connection on one game
     /// cannot delay other saves or exits. No worker holds two instance locks.
-    pub fn bulk(&self, action: Action, mut report: impl FnMut(&str, io::Result<Outcome>)) {
+    pub fn bulk(&self, action: Action, report: impl FnMut(&str, io::Result<Outcome>)) {
+        self.bulk_with(action, Member::reserve, report);
+    }
+
+    /// Exclusive access rules out competing operator commands. Wait for any
+    /// in-flight watchdog probe so a closing console cannot skip a busy game.
+    pub fn shutdown(&mut self, report: impl FnMut(&str, io::Result<Outcome>)) {
+        self.bulk_with(
+            Action::Stop,
+            |member| {
+                member
+                    .inner
+                    .lock()
+                    .map_err(|_| io::Error::other("owner lock poisoned"))
+            },
+            report,
+        );
+    }
+
+    fn bulk_with(
+        &self,
+        action: Action,
+        reserve: fn(&Member) -> io::Result<MutexGuard<'_, Managed>>,
+        mut report: impl FnMut(&str, io::Result<Outcome>),
+    ) {
         thread::scope(|scope| {
             let (tx, rx) = mpsc::channel();
             let (ready, plans) = mpsc::channel();
@@ -257,7 +303,7 @@ impl Fleet {
                 let planning = ready.clone();
                 if let Err(error) = thread::Builder::new().spawn_scoped(scope, move || {
                     let result = (move || {
-                        let mut server = member.reserve()?;
+                        let mut server = reserve(member)?;
                         let choice = server.capture(action)?;
                         // A start batch resolves every selection before the first launch.
                         // Keep the reservation so a competing command cannot change the game.

@@ -36,6 +36,15 @@ fn respond(s: &mut TcpStream, id: i32, kind: i32, msg: &str) -> io::Result<()> {
     s.write_all(&[0, 0])
 }
 
+fn wait_for_peer() -> io::Result<()> {
+    fs::write("waiting", [])?;
+    let until = Instant::now() + Duration::from_secs(4);
+    while !Path::new("proceed").exists() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    Ok(())
+}
+
 fn serve(mut s: TcpStream) -> io::Result<bool> {
     s.set_read_timeout(Some(Duration::from_secs(5)))?;
     s.set_nodelay(true)?;
@@ -48,12 +57,13 @@ fn serve(mut s: TcpStream) -> io::Result<bool> {
     let mut change_on_probe = false;
     while let Ok((id, 2, cmd)) = receive(&mut s) {
         if cmd == "/players online count" {
-            if fs::read_to_string("mode").ok().as_deref() == Some("offline") {
-                return Ok(false);
+            let mode = fs::read_to_string("mode").unwrap_or_default();
+            match mode.as_str() {
+                "offline" => return Ok(false),
+                "hold-probe" => wait_for_peer()?,
+                _ => {}
             }
-            if change_on_probe
-                || fs::read_to_string("mode").as_deref().ok() == Some("change-during-players")
-            {
+            if change_on_probe || mode == "change-during-players" {
                 println!("4.3 Loading map Other.zip: 100 bytes.");
                 io::stdout().flush()?;
                 // Hold the reply while the independent stdout reader receives the event.
@@ -88,11 +98,7 @@ fn serve(mut s: TcpStream) -> io::Result<bool> {
             }
             respond(&mut s, id + 1, 0, "Saving the map")?;
             if mode == "wait-for-peer" {
-                fs::write("waiting", [])?;
-                let until = Instant::now() + Duration::from_secs(4);
-                while !Path::new("proceed").exists() && Instant::now() < until {
-                    std::thread::sleep(Duration::from_millis(10));
-                }
+                wait_for_peer()?;
                 respond(&mut s, id, 0, "Failed to save")?;
                 continue;
             }

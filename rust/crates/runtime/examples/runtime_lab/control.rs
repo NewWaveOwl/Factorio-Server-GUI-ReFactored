@@ -70,19 +70,28 @@ fn follow(id: String, mut logs: LogCursor) -> mpsc::Sender<()> {
     stop
 }
 
-fn all(fleet: &Fleet, action: Action) -> bool {
+fn all(fleet: &mut Fleet, action: Action) -> bool {
     let mut success = true;
-    fleet.bulk(action, |id, result| match result {
+    let report = |id: &str, result| match result {
         Ok(outcome) => println!("{id} {outcome:?}"),
         Err(e) => {
             success = false;
             eprintln!("{id} {e}");
         }
-    });
+    };
+    if action == Action::Stop {
+        fleet.shutdown(report);
+    } else {
+        fleet.bulk(action, report);
+    }
     success
 }
 
-fn dispatch(fleet: &Fleet, line: &str, stream: &mut Option<mpsc::Sender<()>>) -> io::Result<()> {
+fn dispatch(
+    fleet: &mut Fleet,
+    line: &str,
+    stream: &mut Option<mpsc::Sender<()>>,
+) -> io::Result<()> {
     let (id, cmd) = line.split_once(' ').ok_or(io::ErrorKind::InvalidInput)?;
     let action = match cmd {
         "start" => Action::Start,
@@ -121,7 +130,12 @@ fn dispatch(fleet: &Fleet, line: &str, stream: &mut Option<mpsc::Sender<()>>) ->
     Ok(())
 }
 
-pub fn run(config: &str, one: Instance, two: Option<Instance>) -> io::Result<()> {
+pub fn run(
+    config: &str,
+    one: Instance,
+    two: Option<Instance>,
+    input: impl BufRead,
+) -> io::Result<()> {
     let mut settings: BTreeMap<String, Config> = if config == "-" {
         BTreeMap::new()
     } else {
@@ -145,32 +159,46 @@ pub fn run(config: &str, one: Instance, two: Option<Instance>) -> io::Result<()>
     if !settings.is_empty() {
         return Err(io::Error::other("unknown instance in lab configuration"));
     }
-    all(&fleet, Action::Autostart);
+    all(&mut fleet, Action::Autostart);
     println!(
         "Use one or two with status, start, save, stop, restart, select NAME, logs, follow or /players. Use all for lifecycle actions. exit saves and stops all."
     );
+    session(&mut fleet, input)
+}
+
+fn session(fleet: &mut Fleet, input: impl BufRead) -> io::Result<()> {
     let mut stream = None;
-    for input in io::stdin().lock().lines() {
-        let line = input?;
+    for input in input.lines() {
+        let line = match input {
+            Ok(line) => line,
+            Err(error) => return close(fleet, Err(error)),
+        };
         match line.as_str() {
             "unfollow" => stream = None,
             "exit" => {
-                if all(&fleet, Action::Stop) {
+                if all(fleet, Action::Stop) {
                     return Ok(());
-                } else {
-                    eprintln!("Shutdown incomplete. Check status before retrying.");
                 }
+                eprintln!("Shutdown incomplete. Check status before retrying.");
             }
             _ => {
-                if let Err(error) = dispatch(&fleet, &line, &mut stream) {
+                if let Err(error) = dispatch(fleet, &line, &mut stream) {
                     eprintln!("Command failed: {error}");
                 }
             }
         }
     }
-    if all(&fleet, Action::Stop) {
-        Ok(())
+    close(fleet, Ok(()))
+}
+
+// EOF and terminal errors both end this operator session.
+fn close(fleet: &mut Fleet, input_result: io::Result<()>) -> io::Result<()> {
+    if all(fleet, Action::Stop) {
+        input_result
     } else {
+        if let Err(error) = input_result {
+            eprintln!("Console input failed: {error}");
+        }
         Err(io::Error::other(
             "input closed with unresolved games. Inspect the ownership markers",
         ))
