@@ -1,17 +1,17 @@
 Go route,Go method,Go path,Go handler,Go ServerOff,Milestone,Target access,Target method,Migration,Status
-ListServers,GET,/api/servers,ListServersHandler,false,M2,Viewer summary,GET,Project safe fields,Planned
-CreateServer,POST,/api/servers,CreateServerHandler,false,M3,Admin,POST,Port behavior,Planned
+ListServers,GET,/api/servers,ListServersHandler,false,M2,Viewer summary,GET,Filter by effective access / distinguish busy from empty,Planned
+CreateServer,POST,/api/servers,CreateServerHandler,false,M3,Admin,POST,Stage policies and content in a reviewed setup flow,Planned
 PreviewNextServer,GET,/api/servers/next,PreviewNextServerHandler,false,M3,Admin,GET,Port behavior,Planned
 GetServer,GET,/api/servers/{serverID},GetServerHandler,false,M2,Viewer summary,GET,Project safe fields,Planned
 UpdateServer,PATCH,/api/servers/{serverID},UpdateServerHandler,false,M3,Admin,PATCH,Port behavior,Planned
-DeleteServer,DELETE,/api/servers/{serverID},DeleteServerHandler,false,M4,Admin,DELETE,Require recovery check before deletion,Planned
+DeleteServer,DELETE,/api/servers/{serverID},DeleteServerHandler,false,M4,Admin,DELETE,Require recovery and revoke instance grants before ID reuse,Planned
 ScopedServerStatus,GET,/api/servers/{serverID}/status,GetServerHandler,false,M2,Viewer summary,GET,Explicit server ID / report source and freshness,Planned
 ScopedFactorioVersion,GET,/api/servers/{serverID}/facVersion,FactorioVersion,false,M2,Viewer summary,GET,Project safe fields,Planned
-ScopedStartServer,POST,/api/servers/{serverID}/start,StartServer,true,M3,Admin,POST,Port behavior,Planned
-ScopedStopServer,POST,/api/servers/{serverID}/stop,StopServer,false,M3,Admin,POST,Port behavior,Planned
+ScopedStartServer,POST,/api/servers/{serverID}/start,StartServer,true,M3,Admin,POST,Validate the selected save for the stopped instance,Planned
+ScopedStopServer,POST,/api/servers/{serverID}/stop,StopServer,false,M3,Admin,POST,Require confirmed save and successful recovery publication before quit,Planned
 ScopedKillServer,POST,/api/servers/{serverID}/kill,KillServer,false,M3,Admin,POST,Port behavior,Planned
-ScopedSaveServer,POST,/api/servers/{serverID}/save,SaveServerHandler,false,M3,Admin,POST,Port behavior,Planned
-ScopedListSaves,GET,/api/servers/{serverID}/saves/list,ListSaves,false,M4,Admin,GET,Port behavior,Planned
+ScopedSaveServer,POST,/api/servers/{serverID}/save,SaveServerHandler,false,M3,Admin,POST,Correlate save and validate staged recovery before publication,Planned
+ScopedListSaves,GET,/api/servers/{serverID}/saves/list,ListSaves,false,M4,Admin,GET,Admin details / separate viewer history summary,Planned
 ScopedDlSave,GET,/api/servers/{serverID}/saves/dl/{save},DLSave,false,M4,Admin,GET,Port behavior,Planned
 ScopedUploadSave,POST,/api/servers/{serverID}/saves/upload,UploadSave,false,M4,Admin,POST,Port behavior,Planned
 ScopedRemoveSave,GET,/api/servers/{serverID}/saves/rm/{save},RemoveSave,false,M4,Admin,DELETE,Retire mutating GET / require recovery check,Planned
@@ -20,19 +20,19 @@ UpdateSaveBackupSchedule,PUT,/api/servers/{serverID}/saves/backups/schedule,Upda
 WipeServerInstance,POST,/api/servers/{serverID}/wipe,WipeServerInstanceHandler,true,M4,Admin,POST,Require recovery check before deletion,Planned
 GetVersionInfo,GET,/api/app/version,GetVersionInfoHandler,false,M2,App metadata,GET,Port behavior,Planned
 RunSaveBackup,POST,/api/servers/{serverID}/saves/backups/run,RunSaveBackupHandler,false,M4,Admin,POST,Port behavior,Planned
-ListSaveBackups,GET,/api/servers/{serverID}/saves/backups,ListSaveBackupsHandler,false,M4,Admin,GET,Port behavior,Planned
+ListSaveBackups,GET,/api/servers/{serverID}/saves/backups,ListSaveBackupsHandler,false,M4,Admin,GET,Admin details / separate viewer history summary,Planned
 ListAllSaveBackups,GET,/api/servers/{serverID}/saves/backups/all,ListAllSaveBackupsHandler,false,M4,Admin,GET,Port behavior,Planned
 DeleteSaveBackup,DELETE,/api/servers/{serverID}/saves/backups/{name},DeleteSaveBackupHandler,false,M4,Admin,DELETE,Require recovery check before deletion,Planned
 DownloadSaveBackup,GET,/api/servers/{serverID}/saves/backups/{name}/download,DownloadSaveBackupHandler,false,M4,Admin,GET,Port behavior,Planned
-RestoreSaveBackup,POST,/api/servers/{serverID}/saves/backups/{name}/restore,RestoreSaveBackupHandler,false,M4,Admin,POST,Port behavior,Planned
+RestoreSaveBackup,POST,/api/servers/{serverID}/saves/backups/{name}/restore,RestoreSaveBackupHandler,false,M4,Admin,POST,Check both instance permissions and restore to a new save,Planned
 TogglePinBackup,POST,/api/servers/{serverID}/saves/backups/{name}/pin,TogglePinBackupHandler,false,M4,Admin,POST,Port behavior,Planned
 RenameBackup,PUT,/api/servers/{serverID}/saves/backups/{name}/rename,RenameBackupHandler,false,M4,Admin,PUT,Port behavior,Planned
-ScopedCreateSave,GET,/api/servers/{serverID}/saves/create/{save},CreateSaveHandler,true,M4,Admin,POST,Retire mutating GET,Planned
+ScopedCreateSave,GET,/api/servers/{serverID}/saves/create/{save},CreateSaveHandler,true,M4,Admin,POST,Retire mutating GET / validate preview and current content revision,Planned
 ScopedLogTail,GET,/api/servers/{serverID}/log/tail,LogTail,false,M3,Admin,GET,Port behavior,Planned
 ScopedLoadConfig,GET,/api/servers/{serverID}/config,LoadConfig,false,M4,Admin,GET,Port behavior,Planned
 ScopedUpdateConfig,POST,/api/servers/{serverID}/config/update,UpdateConfig,false,M4,Admin,POST,Port behavior,Planned
 ScopedGetServerSettings,GET,/api/servers/{serverID}/settings,GetServerSettings,false,M2,Viewer summary,GET,Explicit server ID / allowlisted summary only,Planned
-ScopedUpdateServerSettings,POST,/api/servers/{serverID}/settings/update,UpdateServerSettings,false,M4,Admin,POST,Port behavior,Planned
+ScopedUpdateServerSettings,POST,/api/servers/{serverID}/settings/update,UpdateServerSettings,false,M4,Admin,POST,Validate against current catalog and preserve unknown settings,Planned
 ModLibraryList,GET,/api/mods/library,ListModAssetsHandler,false,M5,Admin,GET,Port behavior,Planned
 ModLibraryUpload,POST,/api/mods/library/upload,UploadModToLibraryHandler,false,M5,Admin,POST,Port behavior,Planned
 ModLibraryPortalImport,POST,/api/mods/library/portal-import,ImportPortalModToLibraryHandler,false,M5,Admin,POST,Port behavior,Planned
@@ -40,7 +40,7 @@ ModLibraryDelete,DELETE,/api/mods/library/{id},DeleteModAssetHandler,false,M5,Ad
 ScopedGetManifest,GET,/api/servers/{serverID}/mods/manifest,GetManifestHandler,false,M5,Admin,GET,Read only / no implicit manifest insert,Planned
 ScopedUpdateManifest,PUT,/api/servers/{serverID}/mods/manifest,UpdateManifestHandler,false,M5,Admin,PUT,Create or edit manifest explicitly,Planned
 ScopedPreviewManifest,GET,/api/servers/{serverID}/mods/manifest/preview,PreviewManifestHandler,false,M5,Admin,GET,Read only / no implicit manifest insert,Planned
-ScopedApplyManifest,POST,/api/servers/{serverID}/mods/manifest/apply,ApplyManifestHandler,false,M5,Admin,POST,Require stopped instance and validated manifest,Planned
+ScopedApplyManifest,POST,/api/servers/{serverID}/mods/manifest/apply,ApplyManifestHandler,false,M5,Admin,POST,Require stopped instance and valid manifest / refresh catalog,Planned
 ManifestReset,POST,/api/servers/{serverID}/mods/manifest/reset,ResetManifestHandler,false,M5,Admin,POST,Port behavior,Planned
 ScopedListInstalledMods,GET,/api/servers/{serverID}/mods/list,ListInstalledModsHandler,false,M5,Admin,GET,Explicit server ID / never create mod-list.json,Planned
 ScopedToggleMod,POST,/api/servers/{serverID}/mods/toggle,ModToggleHandler,true,M5,Admin,POST,Port behavior,Planned
@@ -62,7 +62,7 @@ DeletePreset,DELETE,/api/servers/{serverID}/presets/{preset},DeletePresetHandler
 AddModToPreset,POST,/api/servers/{serverID}/presets/{preset}/mods,AddModToPresetHandler,false,M5,Admin,POST,Port behavior,Planned
 RemoveModFromPreset,DELETE,/api/servers/{serverID}/presets/{preset}/mods,RemoveModFromPresetHandler,false,M5,Admin,DELETE,Port behavior,Planned
 ScopedModSettings,GET,/api/servers/{serverID}/mod-settings,GetModSettingsHandler,false,M5,Admin,GET,Port behavior,Planned
-ScopedUpdateModSettings,POST,/api/servers/{serverID}/mod-settings,UpdateModSettingsHandler,false,M5,Admin,POST,Port behavior,Planned
+ScopedUpdateModSettings,POST,/api/servers/{serverID}/mod-settings,UpdateModSettingsHandler,false,M5,Admin,POST,Apply declared scope and invalidate affected content,Planned
 ListSaves,GET,/api/saves/list,ListSaves,false,M4,Admin,GET,Use explicit server ID,Planned
 DlSave,GET,/api/saves/dl/{save},DLSave,false,M4,Admin,GET,Use explicit server ID,Planned
 UploadSave,POST,/api/saves/upload,UploadSave,false,M4,Admin,POST,Use explicit server ID,Planned
@@ -76,8 +76,8 @@ LogTail,GET,/api/log/tail,LogTail,false,M3,Admin,GET,Use explicit server ID,Plan
 FSMLogTail,GET,/api/fsm/log/tail,FSMLogTail,false,M3,Admin,GET,Port behavior,Planned
 LoadConfig,GET,/api/config,LoadConfig,false,M4,Admin,GET,Use explicit server ID,Planned
 UpdateConfig,POST,/api/config/update,UpdateConfig,false,M4,Admin,POST,Use explicit server ID,Planned
-StartServer,POST,/api/server/start,StartServer,true,M3,Admin,POST,Use explicit server ID,Planned
-StopServer,GET,/api/server/stop,StopServer,false,M3,Admin,POST,Retire mutating GET,Planned
+StartServer,POST,/api/server/start,StartServer,true,M3,Admin,POST,Use explicit server ID and same selection as bulk start,Planned
+StopServer,GET,/api/server/stop,StopServer,false,M3,Admin,POST,Retire mutating GET / use guarded instance stop,Planned
 KillServer,GET,/api/server/kill,KillServer,false,M3,Admin,POST,Retire mutating GET,Planned
 RunningServer,GET,/api/server/status,CheckServer,false,M2,Viewer summary,GET,Explicit server ID / report source and freshness,Planned
 FactorioVersion,GET,/api/server/facVersion,FactorioVersion,false,M2,Viewer summary,GET,Use explicit server ID,Planned
@@ -92,11 +92,11 @@ InstallFactorio,POST,/api/server/install,InstallFactorio,true,M5,Admin,POST,Use 
 RemoveFactorio,DELETE,/api/server/install,RemoveFactorio,true,M5,Admin,DELETE,Use explicit server ID,Planned
 GetInstallStatus,GET,/api/server/install/status,GetInstallStatus,false,M5,Admin,GET,Port behavior,Planned
 LogoutUser,GET,/api/logout,LogoutUser,false,M2,Own session,POST,Retire mutating GET,Planned
-StatusUser,GET,/api/user/status,GetCurrentLogin,false,M2,Own session,GET,Port behavior,Planned
-ListUsers,GET,/api/user/list,ListUsers,false,M2,Admin,GET,Return account metadata only,Planned
-AddUser,POST,/api/user/add,AddUser,false,M2,Admin,POST,Assign explicit role,Planned
-RemoveUser,POST,/api/user/remove,RemoveUser,false,M2,Admin,POST,Protect last admin and revoke sessions,Planned
-ChangePassword,POST,/api/user/password,ChangePassword,false,M2,Admin,POST,Invalidate affected sessions,Planned
+StatusUser,GET,/api/user/status,GetCurrentLogin,false,M2,Own session,GET,Recheck role and server 2FA on target change,Planned
+ListUsers,GET,/api/user/list,ListUsers,false,M2,Admin,GET,Return scoped account metadata and effective server policy,Planned
+AddUser,POST,/api/user/add,AddUser,false,M2,Admin,POST,Explicit authorized membership / separate pending request flow,Planned
+RemoveUser,POST,/api/user/remove,RemoveUser,false,M2,Admin,POST,Protect last admin and owner / revoke affected sessions,Planned
+ChangePassword,POST,/api/user/password,ChangePassword,false,M2,Admin,POST,Verify admin and revoke sessions / force temporary password change,Planned
 GetServerSettings,GET,/api/settings,GetServerSettings,false,M2,Viewer summary,GET,Explicit server ID / allowlisted summary only,Planned
 UpdateServerSettings,POST,/api/settings/update,UpdateServerSettings,false,M4,Admin,POST,Use explicit server ID,Planned
 ModPortalListAllMods,GET,/api/mods/portal/list,ModPortalListModsHandler,false,M5,Admin,GET,Port behavior,Planned

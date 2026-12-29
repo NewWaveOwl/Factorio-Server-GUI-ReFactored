@@ -11,7 +11,7 @@
     "build": "npm run production",
     "prod": "npm run production",
     "production": "cross-env NODE_ENV=production webpack --config=webpack.config.js --mode=production --progress",
-    "test": "node --test ui/play/saves.test.mjs"
+    "test": "node --test ui/play/saves.test.mjs ui/play/servers.test.mjs"
   },
   "repository": {
     "type": "git",

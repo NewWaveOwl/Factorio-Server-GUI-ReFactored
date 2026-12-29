@@ -7,6 +7,8 @@ package factorio
 import (
 	"log"
 	"os"
+
+	"github.com/OpenFactorioServerManager/rcon"
 )
 
 // Stubs for windows-only functions
@@ -59,6 +61,8 @@ func (server *Server) Stop() error {
 type saveTracker struct{}
 
 func (*saveTracker) observe(string) {}
+
+func (*saveTracker) readReplies(*rcon.RemoteConsole) {}
 
 func (server *Server) manualSave(command string) (int, error) {
 	return server.Rcon.Write(command)

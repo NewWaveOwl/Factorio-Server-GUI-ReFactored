@@ -2,7 +2,7 @@ export const latest = 'Load Latest';
 
 export function selectedSave(game, selections) {
     const exists = name => game.saves?.some(save => save.name === name);
-    const selected = selections[game.id];
+    const selected = game.running ? game.selected : selections[game.id];
     if (selected === latest || exists(selected)) return selected;
     return exists(game.selected) ? game.selected : latest;
 }

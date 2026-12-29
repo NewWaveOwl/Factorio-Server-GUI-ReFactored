@@ -9,6 +9,14 @@ test('Load latest overrides an existing persisted world', () => {
     assert.equal(selectedSave(game, {'1': 'Load Latest'}), 'Load Latest');
 });
 
+test('running games show the server choice even after a different local selection', () => {
+    const running = {...game, running: true};
+    assert.equal(selectedSave(running, {'1': 'new.zip'}), 'old.zip');
+    assert.equal(selectedSave(running, {'1': 'Load Latest'}), 'old.zip');
+    assert.equal(selectedSave({...running, selected: 'Load Latest'}, {'1': 'new.zip'}), 'Load Latest');
+    assert.equal(selectedSave(game, {'1': 'new.zip'}), 'new.zip');
+});
+
 test('Start all uses the highlighted choice on each stopped server', () => {
     const games = [game, {...game, id: '2'}, {...game, id: '3'}, {...game, id: '4', running: true}];
     const choices = {'1': 'new.zip', '2': 'Load Latest'};
