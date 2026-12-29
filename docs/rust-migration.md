@@ -2,7 +2,7 @@
 
 **Implementation plan · `rust-development` → `rust-production`**
 
-**Status** — [M0 compatibility](rust-baseline.md) and [M1 offline import and discovery](../rust/README.md#step-4--offline-import-and-discovery) are implemented on `rust-development` for review. The Go manager remains in production. M2 is next. No candidate has permission to run a live server.
+**Status** — [M0 compatibility](rust-baseline.md) and [M1 offline import and discovery](../rust/README.md#step-4--offline-import-and-discovery) have landed on `rust-production`. [M2](../rust/crates/web/README.md) is in progress with a read-only sample dashboard. The Go manager remains in production. No candidate has permission to run a live server.
 
 [Roadmap](#delivery-sequence) · [Architecture](#architecture) · [MVVM](#mvvm-frontend) · [Mods](#mod-compatibility) · [Access](#access-and-vpn-behavior) · [Data transfer](#data-transfer) · [Performance](#performance-targets) · [Release and rollback](#verification-and-release)
 
@@ -113,9 +113,24 @@ Keep dependencies pointing toward domain rules. The manager wires adapters into 
 
 ## MVVM frontend
 
-[M2.1 viewer preview](../rust/crates/web/README.md) runs independently of the native manager. Its first slice covers server selection, refresh, summary metrics, recent activity and online players using local samples. Authentication, network access and embedded delivery remain pending.
+[M2.1 viewer preview](../rust/crates/web/README.md) runs independently of the native manager. Its first slice covers server selection, refresh, summary metrics, recent activity and online players using local samples.
 
-[M2.2 reusable components](../rust/crates/web/README.md#m22--reusable-components) provide the Figma theme, shared controls, panels and metrics. The overview exercises these components in Chromium and WebKit. The next slice covers dashboard navigation and responsive page layout.
+[M2.2 reusable components](../rust/crates/web/README.md#m22--reusable-components) provide the Figma theme, shared controls, panels and metrics. The overview exercises these components in Chromium and WebKit.
+
+[M2.3 dashboard navigation](../rust/crates/web/README.md#m23--dashboard-navigation) connects six responsive, read-only sample pages with fragment links, browser history and player selection.
+
+The [embedded M2 lab](../rust/DASHBOARD.md) continues the dashboard implementation checklist in the same executable as the offline Rust manager. These steps are available behind the `dashboard` feature for bulk review.
+
+| Step | Review scope |
+| --- | --- |
+| M2.4 | Dashboard ViewModel, server selection, versioned snapshot reads, discovery counts, archive and mod summaries, retry and empty states |
+| M2.5 · Accounts | First owner, imported memberships, local recovery, viewer and account passwords, per-server 2FA, admin requests, role and session enforcement |
+| M2.6 | Display-only interface selection, local administration, explicit HTTPS destination, peer ranges and policy revocation |
+| M2.7 | Embedded Leptos assets, Axum API, WebSocket status, optional read-only status input and resynchronization |
+
+The separate **M2.5 telemetry prototype** in the roadmap is an M6 feasibility experiment. It requires a disposable game and client trials. The embedded lab shows unavailable reports until game telemetry exists. It never substitutes the static preview's samples.
+
+**Remaining qualification.** Rehearse a real second VPN device and a trusted status publisher before live use. This lab starts every import private pending explicit review. Automatic restoration of verified Go network rules requires a trustworthy mapping to a live interface. The current preview leaves the game, the source snapshot and the M1 lab unchanged.
 
 A screen owns a ViewModel for its lifetime. Key cached data by instance identity, access scope and content revision. Discard responses that refer to a previous session or selection. Shared session and connection services live at the application root. Screens consume the same event stream without opening a socket per widget.
 

@@ -5,7 +5,7 @@ header, .toolbar, .viewer, .heading, .heading span, footer {
 }
 header, .toolbar, footer { padding: 10px max(20px, (100% - 1320px) / 2); }
 header { min-height: 64px; padding-block: 6px; background: var(--header); }
-.toolbar { background: var(--toolbar); gap: var(--gutter); flex-wrap: wrap; }
+.toolbar { background: var(--toolbar); gap: 12px; flex-wrap: wrap; }
 .viewer { margin-left: auto; color: var(--title); font: 700 17px var(--display); }
 .heading, .metrics, .panels, main > h1 {
     width: min(1320px, 100% - 40px);
@@ -18,9 +18,24 @@ code { color: var(--text); white-space: pre; font: 500 16px var(--mono); }
 .metrics, .panels { display: grid; gap: var(--gap); }
 .metrics { grid-template-columns: repeat(5, 1fr); }
 .panels { margin-block: 16px 24px; grid-template-columns: 3fr 2fr; align-items: start; }
-.panel .player { min-height: 48px; }
+.panels.equal { grid-template-columns: repeat(2, 1fr); }
+.stack { display: grid; min-width: 0; gap: 14px; }
+.panel .player { padding: 0; }
+.player a {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: var(--gap);
+    color: inherit;
+    text-decoration: none;
+    min-height: 48px;
+    padding: 0 var(--gutter);
+}
+.player a:hover { background: #ffffff0d; }
+.player a[aria-current] { background: #574937; box-shadow: inset 0 0 0 2px var(--gold); }
+.panel li code, .panel li time { margin-left: auto; }
 .player b { width: 23%; font: 700 17px var(--display); color: var(--accent); }
-.player code { color: var(--muted); font-size: 14px; }
+.panel .player code { margin-left: 0; color: var(--muted); font-size: 14px; }
 .player time { font-weight: 600; margin-left: auto; }
 footer { background: var(--panel-heading); color: var(--muted); font-size: 14px; flex-wrap: wrap; }
 footer span { border-left: 1px solid var(--divider); padding-left: 12px; }
@@ -31,15 +46,15 @@ footer span { border-left: 1px solid var(--divider); padding-left: 12px; }
     .panels { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 780px) {
-    .panels { grid-template-columns: 1fr; }
+    .panels, .panels.equal { grid-template-columns: 1fr; }
     .metrics { grid-template-columns: repeat(2, 1fr); }
     .metric:last-child { grid-column: 1/-1; }
     .heading { flex-wrap: wrap; margin-top: 12px; }
     .heading span { margin-left: 0; }
     header, footer, .toolbar { padding-inline: 12px; gap: 8px; }
     .heading, .metrics, .panels, main > h1 { width: calc(100% - 24px); }
-    .panel .player { padding-inline: 10px; gap: 6px; }
-    .player code { font-size: 12px; }
+    .player a { padding-inline: 10px; gap: 6px; }
+    .panel .player code { font-size: 12px; }
     .toolbar { justify-content: space-between; }
     .toolbar .viewer { font-size: 16px; }
     .sample { max-width: 54px; text-align: right; }

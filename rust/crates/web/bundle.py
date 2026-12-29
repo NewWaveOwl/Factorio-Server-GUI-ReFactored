@@ -19,7 +19,7 @@ def build():
          "--out-name", "refactored_web", "--out-dir", DIST, wasm],
         cwd=ROOT, check=True,
     )
-    for file in ["index.html", "theme.css", "components.css", "overview.css"]:
+    for file in ["index.html", "theme.css", "components.css", "overview.css", "dashboard.css", "live.css"]:
         shutil.copyfile(ROOT / file, DIST / file)
     shutil.copytree(ROOT / "assets", DIST / "assets", dirs_exist_ok=True)
 

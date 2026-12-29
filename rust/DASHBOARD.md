@@ -1,0 +1,80 @@
+# M2 · Embedded dashboard lab
+
+Use a disposable copy and private state directory. This opt-in build runs the Leptos UI, HTTP API and WebSocket service from one executable. The only persistent writes during use are to its own manager state. It cannot send game commands. The [static sample](crates/web/README.md) remains available separately.
+
+## Build and start
+
+From `rust/` with the pinned toolchain, build the browser assets before the manager. Rebuild both after changing web sources.
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.131 --locked
+python crates/web/bundle.py
+cargo build --locked --features dashboard --bins --examples
+target/debug/refactored dashboard init target/preview
+target/debug/refactored dashboard serve target/preview 0
+```
+
+On Windows use `target\debug\refactored.exe`. Port 0 chooses a free local port. Open the printed loopback URL. The root, `/play` and `/servers` load the same dashboard. Use the setup key printed once by init to register an owner locally. Sign in, open **Users & access**, and test viewer access from a separate browser profile. Stop with Ctrl+C.
+
+Use a directory accessible only to the operator, including on Windows where the child directory inherits its parent's ACL. Protect the contents together. The SQLite database holds server summaries, account hashes, policies, request verifiers and an audit table. The separate `manager.key` protects enrollment secrets and request codes. Losing the key makes the state unusable. Keep the key, setup output, session cookies and authenticators out of logs and source control. Never point this build at the live installation.
+
+## Import a copy
+
+Instead of init, use a new destination and a [verified M1 lab](README.md). A synthetic two-server example follows.
+
+```sh
+python tests/fixtures.py target/sample-source
+target/debug/refactored import --source target/sample-source --destination target/sample-lab
+target/debug/refactored dashboard import target/sample-lab target/sample-state
+target/debug/refactored dashboard serve target/sample-state 0
+```
+
+Open the viewer and switch servers to compare A.zip and B.zip. The second server includes the synthetic example mod. The test account named `owner` has the fixture's **admin** role and [fixture password](tests/fixtures.py). Keep these public test credentials on loopback.
+
+The importer reads proposed memberships, preserves supported password hashes and assigns fresh instance IDs in catalog order. Existing roles remain server-scoped. Ambiguous account names fail import. Setup is disabled on imports. Every imported server starts local-only. The lab cannot establish a trusted live adapter from copied Go settings, so an administrator must explicitly review and enable sharing. This preview does not activate production memberships or import Go sessions.
+
+To include a prototype count, first run M1 discovery against `LAB/ready/snapshot` for each trusted copy. Supply `--cache DIRECTORY` after the dashboard import destination. Only a ready index matching the snapshot location, server, version, executable, game files, active mods and startup settings supplies the count. Missing or obsolete data stays unavailable. The dashboard importer never launches discovery. Refresh reloads manager state. To change the catalog, import into a new state directory.
+
+## Accounts and recovery
+
+- Viewer sessions can read summary fields, mod versions and archive metadata. An optional shared viewer password gates the guest entrance. Named accounts use a separate password. New passwords need at least eight characters.
+- Owner and admin accounts can manage users. Only owners can grant or modify owner accounts. Temporary credentials need replacement before sign-in. When 2FA is enabled, enroll using the displayed Base32 key in a six-digit, 30-second authenticator. Complete enrollment within five minutes. An accepted time step cannot be replayed.
+- Guests can request a new admin account. Give the single-display six-digit code privately to an administrator. Use **Refresh users and requests**, verify the code, confirm identity and reauthenticate to approve. Three failed checks or 15 minutes end the request. Approval leaves the guest session read-only. Sign in again using the requested account. Status lookup is bound to the original session.
+- Cookies expire after one hour. Server-side sessions are held in memory and bound to a specific server and peer. Role changes, bans, password resets, policy changes and restarts invalidate affected access. Review the local SQLite audit table for outcomes.
+- Each successful account sign-in or viewer entry creates a fresh public `session_id`, independent of the authentication cookie. Snapshots and WebSocket events carry this identifier so tabs can detect session replacement, even between two guests. It grants no access. A mismatch clears the previous panels and drafts before the dashboard loads the replacement session. A denied status lookup also clears the private request code.
+- For local recovery stop the manager. Run `refactored dashboard recover STATE` with one JSON object on standard input from a protected source. Supply `operator`, `instance` (the opaque ID from init or import), `username`, `password` and `confirm`. Recovery replaces or creates that owner, resets that account's authenticator, clears requests and forces private access on that server. The server-wide 2FA requirement remains in effect.
+
+## VPN lab
+
+By default only loopback listens. To test a second device, append `--https IPv4:PORT CERT.pem KEY.pem` to serve. Use a dedicated active VPN address and a certificate trusted by the client with the destination IP in its subject alternative names. The local listener remains available. Browsers must use the exact printed local origin or configured HTTPS IP and port. Reverse proxy and forwarded identity headers are unsupported.
+
+1. As a local admin, inspect the interface in the header. This monitor only changes the local display. An up adapter alone cannot establish peer reachability or group membership.
+2. In **Users & access**, review affected clients. Choose administrators or viewers, select the adapter at the HTTPS destination and enter the narrowest approved peer CIDR. Confirm and re-enter the admin password. This ends sessions on that server.
+3. From the intended peer, verify the shared server appears and the unshared server stays hidden. Repeat from outside the range. Switch back to local-only and confirm the open peer view closes. This test requires a real peer for provider qualification. The Linux CI test uses a disposable virtual network.
+4. This tool does not change provider connections, firewall rules, routes or the Factorio bind address.
+
+## Optional status input
+
+Append `--feed DIRECTORY` before any HTTPS flags. Use a separate directory with a trusted writer and read-only dashboard access. Publish complete JSON snapshots atomically as `INSTANCE.json`, at most 8192 bytes each. Substitute the generated instance ID and current Unix observation time.
+
+```json
+{"schema":1,"instance":"INSTANCE","source":"go-preview","generation":1,"sequence":1,"observed_at":1700000000,"state":"running","players":2,"ups":60,"cpu_percent":12,"memory_mib":1024}
+```
+
+Increment the sequence for each reading and the generation on producer restart. States are running, stopped, starting, stopping and unknown. The four metrics are optional. A new full frame can bridge a source sequence gap. The client fetches a full HTTP snapshot after a broken stream or missing WebSocket sequence. After six seconds without a fresh source reading the dashboard labels the reading stale. Without a producer, process state remains unknown. There is no bundled Go publisher, game exporter or historical telemetry. The isolated UI never fills missing reports with sample statistics.
+
+## Verify and roll back
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --locked --features dashboard --all-targets -- -D warnings
+cargo test --locked --features dashboard
+python -m pip install playwright==1.60.0 requests
+python -m playwright install chromium webkit
+python tests/dashboard.py
+```
+
+The integration suite needs the debug binaries and examples built above. It covers WebSocket fallback with an active form, policy changes during sign-in, a five-second refresh retry and cancellation on server switch. Archive tests cover the default `fsm_data_dir/backups/<server-id>` location and ordering by full modification time, then filename ascending. Earlier state directories retain their imported summaries. Import the lab into a new directory to rebuild them.
+
+[Linux CI](../.github/workflows/rust-web.yml) separately runs the HTTPS admission test in its own namespace. To roll back, stop the preview and retain or discard its private state under the operator's retention policy. No Go database, save or service changes need reversal.

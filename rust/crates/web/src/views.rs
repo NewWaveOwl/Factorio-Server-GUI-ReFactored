@@ -1,13 +1,54 @@
+mod map;
+mod overview;
+mod reports;
+
 use crate::{
-    components::{
-        Accent, ActionButton, Brand, Icon, Meter, Metric, Panel, ServerPicker, StatusBadge,
+    components::{ActionButton, Brand, Icon, ServerPicker, StatusBadge},
+    models::Summary,
+    viewmodels::{
+        DashboardVm, Phase,
+        navigation::{Page, Route},
     },
-    models::{Event, PlayerColor, Summary},
-    viewmodels::{DashboardVm, Phase},
 };
 use leptos::prelude::*;
 
-pub fn overview(vm: DashboardVm) -> impl IntoView {
+// Figma uses the left square of each bundled sprite strip.
+#[component]
+fn Sprite(#[prop(into)] name: String) -> impl IntoView {
+    view! { <span class="sprite" aria-hidden="true" style:background-image=format!("url(assets/{name}.png)")></span> }
+}
+
+pub mod live;
+fn navigation(route: ReadSignal<Route>) -> impl IntoView {
+    view! {
+        <nav aria-label="Dashboard">
+            {Page::ALL.into_iter().map(|page| {
+                let icon = match page {
+                    Page::Overview => "GaugeHigh",
+                    Page::Map => "MapLocationDot",
+                    Page::Production => "ChartColumn",
+                    Page::Research => "Lab",
+                    Page::Mods => "PuzzlePiece",
+                    Page::Saves => "HardDrive",
+                };
+                view! {
+                    <a href=page.href()
+                        aria-current=move || route.with(|current| (current.page == page).then_some("page"))>
+                        {if page == Page::Research {
+                            view! { <Sprite name=icon/> }.into_any()
+                        } else {
+                            view! { <Icon name=icon/> }.into_any()
+                        }}
+                        {page.label()}
+                    </a>
+                }
+            }).collect_view()}
+        </nav>
+    }
+}
+
+pub fn viewer(vm: DashboardVm) -> impl IntoView {
+    let route = Route::observe();
     let running = Signal::derive(move || matches!(vm.phase(), Phase::Ready(_)));
     view! {
         <header>
@@ -15,16 +56,22 @@ pub fn overview(vm: DashboardVm) -> impl IntoView {
             <small class="sample">"SAMPLE DATA"</small>
         </header>
         <div class="toolbar">
-            <ServerPicker servers=vm.servers on_select=Callback::new(move |id: String| vm.select(&id))/>
+            <ServerPicker servers=vm.servers on_select=Callback::new(move |id: String| {
+                vm.select(&id);
+                if route.with_untracked(|r| r.player.is_some()) {
+                    let _ = window().location().set_hash(Page::Map.href());
+                }
+            })/>
             <StatusBadge text=Signal::derive(move || vm.phase().status()) running=running/>
             <ActionButton label="Refresh" enabled=running on_press=Callback::new(move |_| vm.refresh())/>
+            {navigation(route)}
             <span class="viewer"><Icon name="Eye"/>"Read only"</span>
         </div>
         <main>
             {move || {
                 let phase = vm.phase();
                 match phase.summary() {
-                    Some(data) => dashboard(data).into_any(),
+                    Some(data) => dashboard(data, &route.get()).into_any(),
                     None => view! { <h1>{phase.status()}</h1> }.into_any(),
                 }
             }}
@@ -32,91 +79,22 @@ pub fn overview(vm: DashboardVm) -> impl IntoView {
     }
 }
 
-fn dashboard(data: &Summary) -> impl IntoView {
-    let count = data.players.len();
+fn dashboard(data: &Summary, route: &Route) -> impl IntoView {
+    let content = match route.page {
+        Page::Overview => overview::overview(data).into_any(),
+        Page::Map => map::page(data, route.player.as_deref()).into_any(),
+        Page::Production => reports::production(data).into_any(),
+        Page::Research => reports::research(data).into_any(),
+        Page::Mods => reports::mods(data).into_any(),
+        Page::Saves => reports::saves(data).into_any(),
+    };
     view! {
-        <div class="heading">
-            <h1>"Server overview"</h1>
-            <span><Icon name="Clock"/>"Uptime"<code>{data.uptime}</code></span>
-        </div>
-        <div class="metrics">
-            <Metric label="Players" icon="Users" value=count.to_string()
-                unit=format!("/ {}", data.capacity) meter=Meter { value: count as f32, limit: f32::from(data.capacity), accent: Accent::Green }/>
-            <Metric label="Updates per second" icon="GaugeHigh1" value=format!("{:.1}",data.ups)
-                unit="/ 60" meter=Meter { value: data.ups, limit: 60., accent: Accent::Green }/>
-            <Metric label="CPU load" icon="Microchip" value=data.cpu_percent.to_string()
-                unit="%" meter=Meter { value: f32::from(data.cpu_percent), limit: 100., accent: Accent::Gold }/>
-            <Metric label="Memory" icon="Memory" value=format!("{:.1}",data.memory_gib)
-                unit=format!("/ {} GiB",data.limit_gib) meter=Meter { value: data.memory_gib, limit: f32::from(data.limit_gib), accent: Accent::Blue }/>
-            <Metric label="Save size" icon="HardDrive1" value=data.save_mib.to_string()
-                unit="MiB" note=format!("Saved {}",data.saved)/>
-        </div>
-        <div class="panels">
-            {activity(data)}
-            {players(data)}
-        </div>
+        {content}
         <footer>
             <Icon name="Server1"/>"Factorio "{data.version}
             <span>{data.modpack}</span><span>{data.mod_count}" mods"</span>
             <small class="sample">"SAMPLE DATA"</small>
             <Icon name="Clock1"/>"Snapshot"
         </footer>
-    }
-}
-
-fn activity(data: &Summary) -> impl IntoView {
-    let entries = data
-        .activity
-        .iter()
-        .map(|entry| {
-            let (icon, text) = match entry.event {
-                Event::Autosave => ("FloppyDisk", "Autosave completed".to_owned()),
-                Event::Joined(name, color) => {
-                    let icon = match color {
-                        PlayerColor::Green => "User",
-                        PlayerColor::Purple => "User1",
-                        _ => player_style(color).0,
-                    };
-                    (icon, format!("{name} joined the game"))
-                }
-            };
-            view! { <li><Icon name=icon/>{text}<small>{entry.age}</small></li> }
-        })
-        .collect_view();
-    view! {
-        <Panel title="Recent activity" icon="ClockRotateLeft"
-            caption=format!("Autosave every {} min", data.autosave_minutes)>
-            <ul>{entries}</ul>
-        </Panel>
-    }
-}
-
-fn player_style(color: PlayerColor) -> (&'static str, Accent) {
-    match color {
-        PlayerColor::Gold => ("User2", Accent::Gold),
-        PlayerColor::Blue => ("User3", Accent::Blue),
-        PlayerColor::Purple => ("User4", Accent::Purple),
-        PlayerColor::Green => ("User5", Accent::Green),
-    }
-}
-
-fn players(data: &Summary) -> impl IntoView {
-    let players = data.players;
-    view! {
-        <Panel title="Online players" icon="Users1" caption="Time online">
-            <ul>
-                {players.is_empty().then(|| view! { <li>"No players online"</li> })}
-                {players.iter().map(|player| {
-                    let (icon, accent) = player_style(player.color);
-                    view! {
-                        <li class="player" data-accent=accent.token()>
-                            <Icon name=icon/><b>{player.name}</b>
-                            <code>{format!("X {:>3}   Y {:>3}",player.x,player.y)}</code>
-                            <time>{player.online}</time>
-                        </li>
-                    }
-                }).collect_view()}
-            </ul>
-        </Panel>
     }
 }
