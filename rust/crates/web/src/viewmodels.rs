@@ -1,3 +1,6 @@
+pub mod live;
+pub mod navigation;
+
 use crate::{
     models::{Server, Summary},
     services::{Failure, ServerClient},

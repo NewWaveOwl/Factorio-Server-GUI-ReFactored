@@ -50,10 +50,27 @@ fn open_slot(cache: &Path, slot: &str) -> Check<(PathBuf, fs::File)> {
     Ok((location, lock))
 }
 
+pub(crate) fn slot_id(root: &Path, id: &str) -> String {
+    format!("{:x}", Sha256::digest(format!("{}\0{id}", root.display())))
+}
+
+pub(crate) fn fingerprint(game: &Tree, mods: &Tree, version: &str, exe: &Path) -> String {
+    format!(
+        "{:x}",
+        Sha256::digest(format!(
+            "{}{}{}:{}",
+            game.key(),
+            mods.key(),
+            version,
+            exe.display()
+        ))
+    )
+}
+
 pub async fn discover(source: &Path, id: &str, cache: &Path) -> Check<ResultInfo> {
     let root = tree::source(source)?;
     let cache = tree::outside(&root, cache)?;
-    let slot = format!("{:x}", Sha256::digest(format!("{}\0{id}", root.display())));
+    let slot = slot_id(&root, id);
     let (location, _lock) = open_slot(&cache, &slot)?;
     if !inspect::snapshot(&root).await.ok() {
         return Err(INVALID);
@@ -76,16 +93,7 @@ pub async fn discover(source: &Path, id: &str, cache: &Path) -> Check<ResultInfo
     let exe = binary.strip_prefix(&install).map_err(|_| INVALID)?;
     let game_tree = Tree::read(&install)?;
     let mod_tree = Tree::read(&mods)?;
-    let fingerprint = format!(
-        "{:x}",
-        Sha256::digest(format!(
-            "{}{}{}:{}",
-            game_tree.key(),
-            mod_tree.key(),
-            server.version,
-            exe.display()
-        ))
-    );
+    let fingerprint = fingerprint(&game_tree, &mod_tree, &server.version, exe);
     let lab = tempfile::tempdir().map_err(|_| ERROR)?;
     let work = lab.path();
     let game = work.join("game");

@@ -1,5 +1,7 @@
 use std::{env, path::Path, process::ExitCode};
 
+#[cfg(feature = "dashboard")]
+mod dashboard;
 mod discovery;
 mod inspect;
 mod migration;
@@ -27,7 +29,8 @@ fn output(result: inspect::Check<impl serde::Serialize>) -> ExitCode {
     }
 }
 
-#[tokio::main(flavor = "current_thread")]
+#[cfg_attr(feature = "dashboard", tokio::main)]
+#[cfg_attr(not(feature = "dashboard"), tokio::main(flavor = "current_thread"))]
 async fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
@@ -46,8 +49,12 @@ async fn main() -> ExitCode {
         }
         [help] if help == "--help" || help == "-h" => {
             println!("{USAGE}");
+            #[cfg(feature = "dashboard")]
+            println!("{}", dashboard::HELP);
             ExitCode::SUCCESS
         }
+        #[cfg(feature = "dashboard")]
+        [cmd, args @ ..] if cmd == "dashboard" => output(dashboard::run(args).await),
         [cmd, flag, path, mode]
             if cmd == "inspect"
                 && flag == "--source"
