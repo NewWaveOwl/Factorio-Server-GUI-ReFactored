@@ -1,0 +1,19 @@
+[package]
+name = "refactored-runtime"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Only the lab integration suite needs a child executable.
+[features]
+lab = []
+
+[[bin]]
+name = "scripted-game"
+path = "../manager/examples/fake_factorio.rs"
+required-features = ["lab"]
+test = false
+
+[[test]]
+name = "scripted"
+required-features = ["lab"]
