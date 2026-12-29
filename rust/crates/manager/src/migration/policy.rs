@@ -113,6 +113,7 @@ fn manager(
         "config_directory",
         "logfile",
         "factorio_binary",
+        "factorio_admin_file",
         "server_admin_file",
         "settings_file",
         "log_file",
@@ -214,34 +215,54 @@ fn instance(
 
 fn rebase_ini(path: &Path, instance: &Path, data: &Path) -> Check<()> {
     let original = fs::read_to_string(path).map_err(|_| INVALID)?;
-    let mut output = String::new();
-    let mut in_path = false;
-    for line in original.lines() {
-        let text = line.trim();
-        if text.starts_with('[') {
-            in_path = text.eq_ignore_ascii_case("[path]");
-            if in_path {
-                continue;
-            }
-        }
-        if in_path
-            && text
-                .split_once('=')
-                .is_some_and(|(key, _)| matches!(key.trim(), "read-data" | "write-data"))
-        {
-            continue;
-        }
-        output.push_str(line);
-        output.push('\n');
-    }
     let data = data.to_str().ok_or(INVALID)?;
     let instance = instance.to_str().ok_or(INVALID)?;
     if data.contains(['\n', '\r']) || instance.contains(['\n', '\r']) {
         return Err(INVALID);
     }
-    fs::write(
-        path,
-        format!("[path]\nread-data={data}\nwrite-data={instance}\n{output}"),
-    )
-    .map_err(|_| INVALID)
+    let newline = if original.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let paths = format!("read-data={data}{newline}write-data={instance}{newline}");
+    let mut output = String::new();
+    let mut in_path = false;
+    let mut found = false;
+    for line in original.split_inclusive('\n') {
+        let text = line.trim_start_matches('\u{feff}').trim();
+        if let Some((section, _)) = text.strip_prefix('[').and_then(|s| s.split_once(']')) {
+            in_path = section.trim().eq_ignore_ascii_case("path");
+            if in_path {
+                if found {
+                    return Err("duplicate INI path section");
+                }
+                found = true;
+                output.push_str(line);
+                if !line.ends_with('\n') {
+                    output.push_str(newline);
+                }
+                output.push_str(&paths);
+                continue;
+            }
+        }
+        if in_path
+            && text.split_once('=').is_some_and(|(key, _)| {
+                key.trim().eq_ignore_ascii_case("read-data")
+                    || key.trim().eq_ignore_ascii_case("write-data")
+            })
+        {
+            continue;
+        }
+        output.push_str(line);
+    }
+    if !found {
+        if !output.is_empty() && !output.ends_with('\n') {
+            output.push_str(newline);
+        }
+        output.push_str("[path]");
+        output.push_str(newline);
+        output.push_str(&paths);
+    }
+    fs::write(path, output).map_err(|_| INVALID)
 }

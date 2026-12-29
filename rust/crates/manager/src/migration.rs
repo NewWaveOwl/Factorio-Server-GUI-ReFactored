@@ -1,5 +1,6 @@
 //! A candidate is published once. Replays compare both trees and never overwrite.
 mod database;
+mod journal;
 mod policy;
 use crate::{
     inspect::{self, Check, Config, files},
@@ -8,7 +9,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
-    io::{Read, Write},
+    io::Read,
     path::{Path, PathBuf},
 };
 
@@ -22,35 +23,6 @@ pub struct Receipt {
     candidate: String,
     accounts: database::Accounts,
     activation_enabled: bool,
-}
-
-fn journal(output: &Path, key: &str) -> Check<fs::File> {
-    let create = match fs::create_dir(output) {
-        Ok(()) => true,
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => false,
-        _ => return Err(IO),
-    };
-    let mut file = if create {
-        fs::File::create_new(output.join("intent")).map_err(|_| IO)?
-    } else {
-        fs::File::open(files::file(output, "intent", CONFLICT)?).map_err(|_| CONFLICT)?
-    };
-    file.try_lock().map_err(|_| "import already in progress")?;
-    if create {
-        file.write_all(key.as_bytes())
-            .and_then(|_| file.sync_all())
-            .map_err(|_| IO)?;
-    } else {
-        let mut previous = String::new();
-        (&mut file)
-            .take(65)
-            .read_to_string(&mut previous)
-            .map_err(|_| CONFLICT)?;
-        if previous != key {
-            return Err(CONFLICT);
-        }
-    }
-    Ok(file)
 }
 
 fn verified(ready: &Path, key: &str) -> Check<Receipt> {
@@ -74,7 +46,7 @@ pub async fn import(input: &Path, output: &Path) -> Check<Receipt> {
     }
     let source = Tree::read(&input)?;
     let key = source.key();
-    let _lock = journal(&target, &key)?;
+    let _lock = journal::acquire(&target, &key)?;
     if let Some(ready) = files::resolve(&target, "ready")? {
         return verified(&ready, &key);
     }

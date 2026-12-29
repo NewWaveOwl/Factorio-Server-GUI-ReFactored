@@ -25,6 +25,8 @@ struct Info {
     #[serde(default)]
     version: String,
     #[serde(default)]
+    factorio_version: String,
+    #[serde(default)]
     dependencies: Vec<String>,
 }
 
@@ -116,6 +118,9 @@ fn dependency(text: &str, active: &BTreeMap<String, String>) -> Check<()> {
 }
 
 pub fn active(game: &Path, mods: &Path, pinned: &str) -> Check<BTreeMap<String, String>> {
+    // Match the Go release selector against the pinned major.minor series.
+    let [major, minor, _] = version(pinned)?;
+    let series = format!("{major}.{minor}");
     let list: List = files::json(mods, "mod-list.json", INVALID)?;
     let mut available = Vec::new();
     for directory in [game.join("data"), mods.to_owned()] {
@@ -138,6 +143,9 @@ pub fn active(game: &Path, mods: &Path, pinned: &str) -> Check<BTreeMap<String, 
         });
         let info = candidates.next().ok_or(MISSING)?;
         version(&info.version)?;
+        if !info.factorio_version.is_empty() && info.factorio_version != series {
+            return Err("enabled mod targets a different Factorio version");
+        }
         if candidates.next().is_some()
             || active
                 .insert(info.name.clone(), info.version.clone())

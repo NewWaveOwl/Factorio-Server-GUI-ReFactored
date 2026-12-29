@@ -1,4 +1,5 @@
 """Import and discovery must leave both successful and blocked sources unchanged."""
+import configparser
 import json
 import os
 import shutil
@@ -38,6 +39,16 @@ class Lab(unittest.TestCase):
 
     def migrate(self, expected=0):
         return self.invoke("import", "--source", self.src, "--destination", self.dest, expected=expected)
+
+    def set_mod_target(self, target, *, unpacked=False):
+        info = {"name": "example", "version": "1.0.0", "factorio_version": target}
+        archive = self.game / "mods/example_1.0.0.zip"
+        if unpacked:
+            archive.unlink()
+            write_json(archive.with_suffix("") / "info.json", info)
+        else:
+            with zipfile.ZipFile(archive, "w") as mod:
+                mod.writestr("example/info.json", json.dumps(info))
 
 
 class Import(Lab):
@@ -106,6 +117,114 @@ class Import(Lab):
         self.assertIn("future=42", config)
         for name in ["servers/instances/2/saves/B.zip", "data/mods/example.zip"]:
             self.assertEqual((self.copy / name).read_bytes(), (self.src / name).read_bytes())
+
+    def test_load_latest_replay_checks_both_trees(self):
+        catalog = json.loads(self.catalog.read_text())
+        catalog["servers"][1]["last_save"] = "Load Latest"
+        write_json(self.catalog, catalog)
+        saves = self.game / "saves"
+        shutil.copyfile(self.src / "servers/instances/1/saves/A.zip", saves / "older.ZIP")
+        # Use times in the same second so whole-second fingerprints would miss the switch.
+        t = 1704067200 * 10**9
+        os.utime(saves / "older.ZIP", ns=(t, t))
+        os.utime(saves / "B.zip", ns=(t, t + 1000000))
+        receipt = self.migrate()
+        for tree in (self.src, self.copy):
+            with self.subTest(tree=tree.name):
+                older = tree / "servers/instances/2/saves/older.ZIP"
+                os.utime(older, ns=(t, t + 2000000))
+                self.assertIn("destination", self.migrate(1))
+                os.utime(older, ns=(t, t))
+                self.assertEqual(receipt, self.migrate())
+
+    def test_admin_path_is_rebased_and_optional(self):
+        config = self.src / "conf.json"
+        conf = json.loads(config.read_text())
+        invalid_paths = ["../outside.json", str(self.lab / "outside.json"), "data/../admins.json"]
+        for i, invalid in enumerate(invalid_paths):
+            with self.subTest(path=invalid):
+                write_json(config, dict(conf, factorio_admin_file=invalid))
+                self.dest = self.lab / f"invalid-{i}"
+                self.migrate(1)
+                self.assertFalse((self.dest / "ready").exists())
+        valid = "data/config/optional-admins.json"
+        write_json(config, dict(conf, factorio_admin_file=valid))
+        self.dest = self.lab / "candidate"
+        self.migrate()
+        self.assertEqual(json.loads((self.copy / "conf.json").read_text())["factorio_admin_file"], valid)
+
+    def test_ini_preserves_sections(self):
+        ini = self.game / "config/config.ini"
+        ini.write_bytes(b"[general]\r\nlocale=en\r\nread-data=other-section\r\n"
+                        b"[path]\r\n; keep this\r\nread-data = /old\r\ncustom=path-only\r\n"
+                        b"[other]\r\nwrite-data=unchanged\r\n")
+        self.migrate()
+        data = (self.copy / ini.relative_to(self.src)).read_bytes()
+        config = configparser.ConfigParser()
+        config.read_string(data.decode())
+        self.assertEqual(config.sections(), ["general", "path", "other"])
+        self.assertEqual(config["path"]["custom"], "path-only")
+        self.assertIn(b"; keep this\r\n", data)
+        self.assertNotIn("custom", config["general"])
+        self.assertEqual(config["general"]["read-data"], "other-section")
+        self.assertNotEqual(config["path"]["read-data"], "/old")
+        self.assertIn("write-data", config["path"])
+        self.assertEqual(config["other"]["write-data"], "unchanged")
+
+    def test_missing_ini_path_section(self):
+        ini = self.game / "config/config.ini"
+        ini.write_text("[general]\nlocale=en")
+        self.migrate()
+        config = configparser.ConfigParser()
+        config.read(self.copy / ini.relative_to(self.src))
+        self.assertIn("write-data", config["path"])
+        self.assertEqual(config["general"]["locale"], "en")
+
+    def test_recover_missing_or_empty_intent(self):
+        for name in ("missing", "empty"):
+            with self.subTest(name=name):
+                self.dest = self.lab / name
+                self.dest.mkdir()
+                if name == "empty":
+                    (self.dest / "intent").touch()
+                receipt = self.migrate()
+                self.assertEqual((self.dest / "intent").read_text(), receipt["source"])
+                self.assertEqual(self.migrate(), receipt)
+
+    def test_never_adopt_unrelated_or_published_output(self):
+        for name in ("foreign", "ready"):
+            with self.subTest(name=name):
+                self.dest = self.lab / name
+                self.dest.mkdir()
+                (self.dest / name).mkdir()
+                if name == "ready":
+                    (self.dest / "intent").touch()
+                before = fingerprint(self.dest)
+                self.migrate(1)
+                self.assertEqual(before, fingerprint(self.dest))
+
+    def test_nonempty_invalid_intent_is_untouched(self):
+        self.dest.mkdir()
+        (self.dest / "intent").write_bytes(b"different source")
+        before = fingerprint(self.dest)
+        self.migrate(1)
+        self.assertEqual(before, fingerprint(self.dest))
+
+    def test_disabled_mod_does_not_constrain_game_version(self):
+        self.set_mod_target("3.0")
+        write_json(self.game / "mods/mod-list.json", {"mods": [
+            {"name": "base", "enabled": True},
+            {"name": "example", "enabled": False},
+        ]})
+        self.migrate()
+
+    def test_check_enabled_mod_game_version(self):
+        self.set_mod_target("3.0")
+        self.assertIn("Factorio version", self.migrate(1))
+        self.assertFalse((self.dest / "ready").exists())
+        self.set_mod_target("2.1")
+        self.dest = self.lab / "compatible"
+        self.migrate()
 
     def test_reject_modified_candidate_or_source(self):
         self.migrate()
@@ -216,6 +335,13 @@ class Discovery(Lab):
         self.discover(expected=1)
         self.assertEqual(self.current(two), {"state":"stale", "writes_enabled":False})
         self.assertEqual(previous, self.current(one))
+
+    def test_incompatible_unpacked_mod_leaves_stale_catalog(self):
+        info = self.discover()
+        self.set_mod_target("2.0", unpacked=True)
+        self.assertIn("Factorio version", self.discover(expected=1))
+        self.assertEqual(self.current(info)["state"], "stale")
+        self.assertEqual(self.discover("1")["enabled_mods"], 1)
 
     def test_trust_required_and_failed_executable(self):
         self.invoke("discover", "--source", self.src, "--server", "2",

@@ -5,6 +5,7 @@ use std::{
     collections::BTreeMap,
     fs, io,
     path::{Path, PathBuf},
+    time::UNIX_EPOCH,
 };
 const IO: &str = "cannot read or copy offline files";
 
@@ -27,11 +28,31 @@ impl Tree {
                 self.0.insert(relative.clone(), None);
                 self.walk(root, &format!("{relative}/"))?;
             } else if path.is_file() {
-                let mut input = fs::File::open(path).map_err(|_| IO)?;
+                let mut input = fs::File::open(&path).map_err(|_| IO)?;
                 let mut hash = Sha256::new();
                 io::copy(&mut input, &mut hash).map_err(|_| IO)?;
-                self.0
-                    .insert(relative, Some(format!("{:x}", hash.finalize())));
+                let mut digest = format!("{:x}", hash.finalize());
+                // Direct save ZIPs are ordered by mtime, then name. Preserve
+                // subsecond changes without invalidating mods touched by a copy.
+                if path
+                    .parent()
+                    .and_then(Path::file_name)
+                    .is_some_and(|dir| dir.eq_ignore_ascii_case("saves"))
+                    && path
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+                {
+                    let modified = input
+                        .metadata()
+                        .and_then(|m| m.modified())
+                        .map_err(|_| IO)?;
+                    let nanos = match modified.duration_since(UNIX_EPOCH) {
+                        Ok(d) => d.as_nanos() as i128,
+                        Err(e) => -(e.duration().as_nanos() as i128),
+                    };
+                    digest.push_str(&format!(":{nanos}"));
+                }
+                self.0.insert(relative, Some(digest));
             } else {
                 return Err("unsupported file type");
             }
