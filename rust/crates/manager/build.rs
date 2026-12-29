@@ -1,6 +1,7 @@
 use std::{env, fs, path::Path};
 
 fn main() {
+    workshop();
     if env::var_os("CARGO_FEATURE_DASHBOARD").is_none() {
         return;
     }
@@ -55,4 +56,25 @@ fn main() {
         code,
     )
     .unwrap();
+}
+
+// A normal inspection build has no browser toolchain dependency.
+fn workshop() {
+    println!("cargo:rerun-if-env-changed=WORKSHOP_UI");
+    let out = std::path::PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    for name in [
+        "index.html",
+        "workshop.js",
+        "workshop_bg.wasm",
+        "workshop.css",
+    ] {
+        let bytes = if let Some(dir) = env::var_os("WORKSHOP_UI") {
+            let path = std::path::PathBuf::from(dir).join(name);
+            println!("cargo:rerun-if-changed={}", path.display());
+            fs::read(path).expect("build the workshop browser bundle first")
+        } else {
+            Vec::new()
+        };
+        fs::write(out.join(name), bytes).unwrap();
+    }
 }

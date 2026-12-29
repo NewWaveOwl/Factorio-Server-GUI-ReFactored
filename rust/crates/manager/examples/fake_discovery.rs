@@ -5,7 +5,9 @@ use std::{fs, path::Path};
 fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if args.len() == 1 && args[0] == "--version" {
-        println!("Version: 2.1.28 (fixture)");
+        let version =
+            fs::read_to_string("game/version.fixture").unwrap_or_else(|_| "2.1.28".into());
+        println!("Version: {version} (fixture)");
         return;
     }
     assert_eq!(args[0], "--config");
@@ -27,5 +29,14 @@ fn main() {
         }
     }
     fs::create_dir("script-output").unwrap();
+    let declarations = json!({"int-setting":{"limit":{"name":"limit","type":"int-setting",
+        "setting_type":"startup","minimum_value":1,"maximum_value":5,"default_value":3}},
+        "bool-setting":{"alerts":{"name":"alerts","type":"bool-setting",
+        "setting_type":"runtime-global","default_value":true}}});
+    fs::write(
+        "script-output/mod-settings-dump.json",
+        declarations.to_string(),
+    )
+    .unwrap();
     fs::write("script-output/data-raw-dump.json", catalog.to_string()).unwrap();
 }

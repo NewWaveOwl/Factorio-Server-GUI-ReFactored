@@ -1,5 +1,7 @@
 # Rust migration
 
+See the [M5 workshop guide](WORKSHOP.md) for the embedded mod and Factorio version manager, its isolated lab, API and tests.
+
 For the opt-in M2 server and browser build, follow the [embedded dashboard lab](DASHBOARD.md). The default build keeps the offline commands independent of WebAssembly.
 
 For the isolated M4 workflow, see [backup, recovery and world management](WORLDS.md).

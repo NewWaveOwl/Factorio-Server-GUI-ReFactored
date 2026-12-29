@@ -67,7 +67,31 @@ pub(crate) fn fingerprint(game: &Tree, mods: &Tree, version: &str, exe: &Path) -
     )
 }
 
+fn catalog_server(root: &Path, id: &str) -> Check<inspect::Server> {
+    let config: Config = files::json(root, "conf.json", INVALID)?;
+    let catalog: Catalog = files::json(
+        root,
+        &format!("{}/servers.json", config.servers_root),
+        INVALID,
+    )?;
+    catalog
+        .servers
+        .unwrap_or_default()
+        .into_iter()
+        .find(|s| s.id == id)
+        .ok_or("unknown server")
+}
+
 pub async fn discover(source: &Path, id: &str, cache: &Path) -> Check<ResultInfo> {
+    discover_checked(source, id, cache, |_| Ok(())).await
+}
+
+pub(crate) async fn discover_checked(
+    source: &Path,
+    id: &str,
+    cache: &Path,
+    validate: impl Fn(&inspect::Server) -> Check<()>,
+) -> Check<ResultInfo> {
     let root = tree::source(source)?;
     let cache = tree::outside(&root, cache)?;
     let slot = slot_id(&root, id);
@@ -75,18 +99,8 @@ pub async fn discover(source: &Path, id: &str, cache: &Path) -> Check<ResultInfo
     if !inspect::snapshot(&root).await.ok() {
         return Err(INVALID);
     }
-    let config: Config = files::json(&root, "conf.json", INVALID)?;
-    let catalog: Catalog = files::json(
-        &root,
-        &format!("{}/servers.json", config.servers_root),
-        INVALID,
-    )?;
-    let server = catalog
-        .servers
-        .unwrap_or_default()
-        .into_iter()
-        .find(|s| s.id == id)
-        .ok_or("unknown server")?;
+    let server = catalog_server(&root, id)?;
+    validate(&server)?;
     let install = files::directory(&root, &server.paths["version_dir"])?;
     let mods = files::directory(&root, &server.paths["mods_dir"])?;
     let binary = files::file(&root, &server.paths["factorio_binary"], INVALID)?;
@@ -125,6 +139,8 @@ pub async fn discover(source: &Path, id: &str, cache: &Path) -> Check<ResultInfo
         let path = files::file(work, &relative, ERROR)?;
         fs::copy(path, output.path().join(name)).map_err(|_| ERROR)?;
     }
+    // The catalog can change while the isolated game is running.
+    validate(&catalog_server(&root, id)?)?;
     let directory = output.keep();
     publish(
         &location,

@@ -1,7 +1,7 @@
 //! A candidate is published once. Replays compare both trees and never overwrite.
 mod database;
 mod journal;
-mod policy;
+pub(crate) mod policy;
 use crate::{
     inspect::{self, Check, Config, files},
     tree::{self, Tree},
