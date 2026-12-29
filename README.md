@@ -18,7 +18,9 @@ Stop the selected game before changing settings or generating maps. Preview and 
 
 On 64-bit Windows, a memory cap limits committed memory for each game or generator process through a [Windows job object](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects). Zero inherits the host limit. A parent job can impose a lower cap. A low value can cause a game to terminate.
 
-Windows **Save & stop** needs RCON and matching log entries for loading the world, starting its manual save and finishing it. A competing manager save returns a busy error. Use lowercase `/save` or `/server-save` in the console. A rejected command, save error or timeout cancels shutdown. After a timeout, the manager requires a fresh RCON acknowledgment and a new save cycle before quitting.
+Windows **Save & stop** needs RCON and matching log entries for loading the world, starting its manual save and finishing it. A competing manager save returns a busy error. Use lowercase `/save` or `/server-save` in the console. A rejected command, save error or timeout cancels shutdown.
+
+After a timeout, each manager save for that game process uses a unique `.fsm-save-*` folder inside the saves directory. The manager waits for both the matching RCON acknowledgment and the save log for that path, in either order. It checks the ZIP for a Factorio level and moves it to the requested filename before quitting. If recovery fails, check the game log and the recovery folder for an unconfirmed copy.
 
 For an isolated acceptance test, build both the Go executable and the web assets with `npm ci` and `npm run build`. Copy the built `app` directory beside the executable. Use a fresh configuration, data directory, server root, game ports and copies of saves. Verify that stopping one game leaves a second game running. Test both sharing modes with a second VPN device and verify that it cannot open the full manager.
 

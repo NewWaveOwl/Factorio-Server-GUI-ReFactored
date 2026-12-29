@@ -25,16 +25,19 @@ type saveWriter interface {
 }
 
 type saveTracker struct {
-	mu         sync.Mutex
-	loaded     string
-	target     string
-	active     int
-	started    bool
-	id         int
-	console    saveWriter
-	awaitAck   bool
-	unfinished bool
-	done       chan error
+	mu          sync.Mutex
+	loaded      string
+	target      string
+	destination string
+	recovery    bool
+	active      int
+	started     bool
+	completed   bool
+	id          int
+	console     saveWriter
+	awaitAck    bool
+	unfinished  bool
+	done        chan error
 }
 
 // One reader per connection drains replies, including watchdog and console
@@ -67,6 +70,9 @@ func (s *saveTracker) reply(rc saveWriter, id int, reply string) {
 		s.finish(errors.New("Factorio rejected the save command"))
 	} else if reply == "Saving the map" || strings.HasPrefix(reply, "Saving map to ") {
 		s.awaitAck = false
+		if s.completed {
+			s.finish(nil)
+		}
 	}
 }
 
@@ -82,13 +88,60 @@ func (s *saveTracker) abandon(done <-chan error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.done == done && s.done != nil {
-		// A timed-out command may still emit a start and finish. On retry,
-		// require the new command's own RCON acceptance before a fresh start.
-		s.awaitAck = true
+		// A whole old cycle can arrive after a new RCON acknowledgment.
+		// Never reuse a log target for the remainder of this process.
+		s.recovery = true
 		s.unfinished = s.unfinished || s.active > 0
 		s.active = 0
 		s.finish(errors.New("save not confirmed, shutdown cancelled"))
 	}
+}
+
+// Factorio includes the requested path in its start line but omits the RCON ID.
+// Keep recovery saves out of the world list and on the destination volume.
+func (s *saveTracker) stage(verb, name string) (string, error) {
+	if name == "" {
+		name = filepath.Base(s.loaded)
+	} else if !strings.EqualFold(filepath.Ext(name), ".zip") {
+		name += ".zip"
+	}
+	if _, err := ValidateSaveName(name); err != nil || strings.ContainsAny(name, ":*?\"<>|\x00\r\n") {
+		return "", errors.New("invalid recovery save name")
+	}
+	dir := filepath.Dir(s.loaded)
+	temp, err := os.MkdirTemp(dir, ".fsm-save-")
+	if err != nil {
+		return "", err
+	}
+	s.destination = filepath.Join(dir, name)
+	s.target = filepath.Join(temp, name)
+	return verb + " " + filepath.Base(temp) + "/" + name, nil
+}
+
+// The caller holds the server reservation through publication and /quit.
+// Never remove an unconfirmed ZIP: the engine may still be writing to it.
+func (s *saveTracker) publish() error {
+	if s.destination == "" {
+		return nil
+	}
+	info, err := os.Lstat(s.target)
+	if err != nil || !info.Mode().IsRegular() {
+		return errors.New("recovery save is missing")
+	}
+	level, err := OpenArchiveFile(s.target, "level-init.dat", "level.dat")
+	if err != nil {
+		return errors.New("recovery save has no readable Factorio level")
+	}
+	if err := level.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(s.target, s.destination); err != nil {
+		return err
+	}
+	if err := os.Remove(filepath.Dir(s.target)); err != nil {
+		log.Printf("Could not remove empty recovery directory: %v", err)
+	}
+	return nil
 }
 
 // Hold the lock through Write so a fast response cannot race registration.
@@ -106,16 +159,27 @@ func (s *saveTracker) request(command string, rc saveWriter) (int, <-chan error,
 	if s.loaded == "" {
 		return 0, nil, errors.New("cannot confirm the loaded map")
 	}
-	s.target = s.loaded
-	if name := strings.TrimSpace(command[len(fields[0]):]); name != "" {
+	name := strings.TrimSpace(command[len(fields[0]):])
+	s.target, s.destination = s.loaded, ""
+	if s.recovery {
+		var err error
+		command, err = s.stage(fields[0], name)
+		if err != nil {
+			return 0, nil, err
+		}
+	} else if name != "" {
 		s.target = filepath.Join(filepath.Dir(s.loaded), name)
 	}
 	id, err := rc.Write(command)
 	if err != nil {
+		if s.destination != "" {
+			_ = os.Remove(filepath.Dir(s.target)) // only succeeds if empty
+		}
 		return 0, nil, err
 	}
 	s.id, s.console = id, rc
-	s.started = false
+	s.started, s.completed = false, false
+	s.awaitAck = s.recovery
 	s.done = make(chan error, 1)
 	return id, s.done, nil
 }
@@ -142,7 +206,7 @@ func (s *saveTracker) observe(text string) {
 		if s.done != nil {
 			if ambiguous {
 				s.finish(errors.New("overlapping saves, cannot confirm completion"))
-			} else if manual != nil && !s.awaitAck {
+			} else if manual != nil && !s.completed {
 				s.started = strings.EqualFold(filepath.Clean(manual[1]), s.target)
 			}
 		}
@@ -162,7 +226,11 @@ func (s *saveTracker) observe(text string) {
 			s.active--
 		}
 		if s.done != nil && s.started {
-			s.finish(nil)
+			s.started = false
+			s.completed = true
+			if !s.awaitAck {
+				s.finish(nil)
+			}
 		}
 	}
 }
@@ -198,8 +266,11 @@ func (server *Server) save(command string, quit bool) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if server.Rcon != rc || !server.RconConnected || !server.GetRunning() {
+	if server.Rcon != rc || !server.RconConnected || !server.GetRunning() || server.saves != tracker {
 		return 0, errors.New("game changed during save")
+	}
+	if err := tracker.publish(); err != nil {
+		return 0, err
 	}
 	if quit {
 		_, err = rc.Write("/quit")
