@@ -77,6 +77,7 @@ func TestGoBaseline(t *testing.T) {
 	require.Equal(t, "1", first.ID)
 
 	t.Run("play-list", b.checkList)
+	t.Run("get-effects", b.auditReads)
 	t.Run("status-room", b.checkStatus)
 }
 

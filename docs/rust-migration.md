@@ -57,7 +57,7 @@ The [inventory test](../src/api/route_inventory_test.go) compares all 133 route 
 
 The [list tests](../ui/play/servers.test.mjs) distinguish busy, denied and failed reads from an empty result. Go's current UI retries a denial. M2 must clear restricted data when access ends. The [save tests](../ui/play/saves.test.mjs) cover the running game's selection.
 
-Next, audit GET side effects on empty and populated copies. M0 still needs launch fixtures, recovery rehearsals on Windows, the deployed revision and representative game and browser measurements.
+[Step 3 evidence](rust-baseline.md) records the running build, GET audit, launch arguments, Windows recovery and local game and browser measurements.
 
 ### Work breakdown
 
@@ -248,13 +248,15 @@ Use versioned routes under `/api/v1` and explicit server IDs for game operations
 
 ### GET requests and side effects
 
-Eight legacy GET entries explicitly request a change. Seven additional reads can initialize database rows, directories or files. These are known cases to test in M0. Audit the remaining handlers and their helpers on both populated and empty fixtures.
+Eight legacy GET entries explicitly request a change. The [M0 sweep](rust-baseline.md) found ten additional reads that can initialize or rewrite database rows, directories or files.
 
 | Go routes or actions | Rows | Required Rust behavior |
 | --- | ---: | --- |
 | Scoped and default save creation and removal | 4 | Use `POST /api/v1/servers/{id}/saves` and `DELETE /api/v1/servers/{id}/saves/{name}`. |
 | Default stop and kill | 2 | Use explicit server IDs and POST. Require separate force-kill confirmation. |
 | Manager and portal logout | 2 | Use separate POST requests for the caller's session and the administrator's portal logout. |
+| Default and scoped configuration | 2 | Read without repairing paths or creating an INI. Offer a separate administrator action for repairs. |
+| List presets | 1 | Treat an absent preset directory as an empty collection without creating it. |
 | Manifest and preview | 2 | [GetManifest and PreviewApply](../src/factorio/mod_deploy.go) can call `EnsureManifest`. Return an empty in-memory manifest for a known server with no record. Show a missing-manifest warning in preview and block Apply until an explicit update. |
 | Scoped and default installed mod lists | 2 | [The Go loader](../src/factorio/mod_modSimple.go) can create `mod-list.json`. Return a computed default or missing state without writing it. |
 | Pack list, pack download and pack contents | 3 | [Pack discovery](../src/factorio/mod_modpack.go) can initialize directories and files. Return an empty collection for an absent library and a missing-resource error for an unknown pack. |

@@ -41,7 +41,10 @@ func serverRecord(t *testing.T, root, id, name string, port int) factorio.Server
 	paths := factorio.InstancePaths{
 		Root: dir, SavesDir: filepath.Join(dir, "saves"), ModsDir: filepath.Join(dir, "mods"),
 		SettingsFile: filepath.Join(dir, "server-settings.json"),
-		BaseModDir:   filepath.Join(dir, "base"),
+		BaseModDir:   filepath.Join(dir, "base"), VersionDir: filepath.Join(dir, "version"),
+		ConfigFile: filepath.Join(dir, "config.ini"), ModPackDir: filepath.Join(dir, "packs"),
+		BackupsDir: filepath.Join(dir, "backups"), BackupScheduleFile: filepath.Join(dir, "backups", "schedule.json"),
+		FactorioLog: filepath.Join(dir, "game.log"), ConsoleLogFile: filepath.Join(dir, "console.log"),
 		// Missing by design. The Go metadata reader must not execute a binary.
 		FactorioBinary: filepath.Join(dir, "absent"),
 	}
@@ -101,8 +104,9 @@ func setup(t *testing.T) baseline {
 		CookieEncryptionKey: base64.StdEncoding.EncodeToString(key),
 		FactorioRconPort:    44197, FactorioRconPass: sentinel,
 	})
-	bootstrap.NewConfig([]string{"--conf", conf, "--dir", root, "--servers-root", root, "--fsm-data-dir", root})
+	bootstrap.NewConfig([]string{"--conf", conf, "--dir", root, "--servers-root", root, "--fsm-data-dir", root, "--locales-dir", filepath.Join(root, "locales"), "--mod-pack-dir", filepath.Join(root, "instances", "1", "packs")})
 	api.SetupAuth()
+	api.SetupDB()
 	writeJSON(t, filepath.Join(root, "servers.json"), factorio.ServerCatalog{
 		Version: 1, NextID: 3, Servers: []factorio.ServerRecord{
 			serverRecord(t, root, "2", "Modded", 34198), serverRecord(t, root, "1", "Vanilla", 34197),
