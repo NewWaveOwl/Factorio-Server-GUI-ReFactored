@@ -1,4 +1,4 @@
-# M3.1–M3.5 · Isolated Factorio runtime
+# M3.1–M3.7 · Isolated Factorio runtime
 
 This library and opt-in example operate on newly created working directories. The manager CLI, browser, production catalog and existing games have no connection to this runtime.
 
@@ -24,15 +24,57 @@ cargo run --locked -p server-runtime --example runtime_lab -- --trust-game INSTA
 
 The root must be new. Each instance gets a separate configuration, copy of the selected mods, fresh world and randomly assigned loopback ports. The example checks RCON readiness, saves the first world, shuts down its server, checks the peer, then reloads both published saves and waits for confirmed exits. Omit the last argument for one game. On non-Windows platforms pass 0 to inherit limits. Only Windows x64 has been rehearsed with the actual game.
 
+### Local administrator session
+
+For interactive testing, use the same trusted inputs and a new root. Only the local operator should have access to stdin and stdout. This mode adds no network listener. Use `--control -` for defaults or supply a JSON policy file.
+
+```sh
+cargo run --locked -p server-runtime --example runtime_lab -- --trust-game --control controls.json INSTALL NEW_ROOT 8192 VANILLA_MODS MODDED_MODS
+```
+
+Example `controls.json` for two games
+
+```json
+{
+  "one": {"autostart": true, "watchdog_seconds": 5, "save": "World.zip"},
+  "two": {"autostart": false, "watchdog_seconds": 0, "save": "Load Latest"}
+}
+```
+
+Autostart runs once after registration. By default, autostart and health checks are off and the selection is `Load Latest`. Set a watchdog interval of 1 to 86400 seconds to retry authenticated RCON probes. An unreachable game retains its process owner. The watchdog never kills, restarts or publishes a world.
+
+Try these commands one line at a time. Omit commands for `two` when using one game.
+
+```text
+one status
+two select Load Latest
+all start
+one /players online count
+two follow
+all save
+unfollow
+one restart
+two logs
+all stop
+exit
+```
+
+- Select an existing ZIP by filename or use `Load Latest` while stopped. Each start batch resolves choices within the respective saves directories before launching. Restart uses the running world. Selections are local to this session.
+- Use `one`, `two` or `all` for start, save, restart and stop. Each result is independent. Busy games reject conflicting operations. Exit and end of input attempt a safe stop of each game. If a stop fails, `exit` keeps the session open. If input is already closed, inspect any unresolved children manually.
+- Target a single game for `/players`, `/players online`, `/players online count`, `/time`, `/evolution`, `/seed` or `/shout MESSAGE`. RCON may return no text. Both `/save` and `/server-save` go through validated publication. Raw quit, load, script, multiline and named save commands are blocked.
+- `logs` shows up to 25 recent lines. `follow` starts with up to 10 lines and closes on a new world or exit. Subscribe again after restart. A slow reader sees a gap count when the 256-line buffer rolls over. Filters redact known launch secrets, common credential labels, path separators, control characters and lines over 2048 bytes. Treat all output as private because arbitrary mod or player text may contain other sensitive information.
+
 ## Review guide
 
 | Step | Behavior | Evidence |
 | --- | --- | --- |
 | M3.1 | Reject duplicate starts, recycled instance IDs, stale generations and expired attempts. | 100 scripted cycles, a simulated 90-second deadline, peer isolation and crash tests. |
 | M3.2 | A single mutable owner holds the child handle. An exclusive marker records the launch ID, PID and phases. A failed launch releases its reservation when no child remains. Uncertain ownership retains the marker until a confirmed exit or manual reconciliation. | Temporary generator and game processes, duplicate-start refusal, real restart from a published save. |
-| M3.3 | Bind game and RCON to loopback. Use fresh authenticated connections and bounded frames, request IDs and deadlines for player queries, save and quit. | Authentication failure, unrelated replies, malformed frames and disconnect tests. No general-purpose console API. |
+| M3.3 | Bind game and RCON to loopback. Use fresh authenticated connections and bounded frames, request IDs and deadlines for player queries, save and quit. | Authentication failure, unrelated replies, malformed frames and disconnect tests. World changes during startup, polling or player queries invalidate readiness and block further commands. |
 | M3.4 | Every save uses a unique same-volume staging directory. Require matching manual start, engine completion and RCON acknowledgement. Check the connection, file identities, child and queued engine events immediately before atomic replacement. A new world load invalidates this generation, including retries. Authorize quit only after publication. | Both arrival orders, ambiguous output, CRC corruption, empty or truncated data, connection loss before replacement and a locked Windows destination. |
 | M3.5 | For 64-bit Windows, bind the suspended generator or server to its own Job Object, verify membership and the configured process cap, then resume it. Sample working set and private bytes from the process handle. | Real 6144 and 8192 MiB runs plus a 512 MiB fixture beside an uncapped fixture. Zero inherits host policy. Other nonzero values must be 512–1048576 MiB. Unsupported platforms reject caps and leave memory counters unavailable. |
+| M3.6 | Per-game autostart, optional RCON watchdog and independent bulk actions. | Selection, duplicate requests, partial stop failure, reauthentication and peer isolation tests. |
+| M3.7 | Local command allowlist and bounded per-generation log streams. | Save validation, command rejection, redaction, gap reporting, reload and restart isolation tests. |
 
 The offline inspector keeps its legacy ZIP compatibility rules. Publication uses stricter [split-level checks](../save-archive/src/lib.rs) with one root, contiguous numbered segments, ZIP CRC reads and one complete zlib stream per numbered segment. The total inflated size must equal the unsigned little-endian byte count in the eight-byte metadata entry. Truncated trailers, extra streams and mismatched sizes block publication even when the ZIP CRCs pass. Limits are 65,536 entries, 512 MiB of level entries, 512 MiB of inflated segment data and 512 MiB of other files. ZIP integrity cannot prove a world is playable. The example reopens the result with the same game and mods.
 
@@ -40,4 +82,4 @@ The offline inspector keeps its legacy ZIP compatibility rules. Publication uses
 
 A failed save leaves the running process under its owner and preserves unconfirmed `.fsm-save-*` files for review. A timeout never escalates to a kill. After a lost handle, an interrupted run or an unconfirmed quit, inspect the marker, process identity, ports and copies manually. A PID alone cannot prove ownership. Do not retry on the same root or delete it while a process may still be using it. An interrupted example can leave a game running.
 
-This is a single-owner lab. Durable operation replay after manager restart, authenticated dispatch from the dashboard, imported instance binding, Linux-specific shutdown and custom launchers still require integration. Autostart, watchdogs, bulk controls and the interactive console are outside this step. For rollback, confirm the test processes exited and revert the runtime changes. No production data conversion is involved.
+This is a single-owner lab. Durable operation replay after manager restart, authenticated dispatch from the dashboard, imported instance binding, Linux-specific shutdown and custom launchers still require integration. For rollback, confirm the test processes exited and revert the runtime changes. No production data conversion is involved.

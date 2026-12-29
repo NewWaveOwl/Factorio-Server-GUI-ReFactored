@@ -61,11 +61,17 @@ fn parse(line: &str) -> Option<Event> {
 
 // A separate reader per child prevents output from crossing generations.
 // Fail closed on overflow or truncated lines, and continue draining the pipe.
-pub fn listen(reader: impl Read + Send + 'static) -> Receiver<Event> {
+pub fn listen(
+    reader: impl Read + Send + 'static,
+    logs: crate::logs::Logs,
+    filter: crate::logs::Filter,
+    expected: PathBuf,
+) -> Receiver<Event> {
     let (tx, rx) = sync_channel(128);
     thread::spawn(move || {
         let mut reader = BufReader::new(reader);
         let mut line = Vec::new();
+        let mut loaded = false;
         loop {
             line.clear();
             if reader
@@ -77,13 +83,26 @@ pub fn listen(reader: impl Read + Send + 'static) -> Receiver<Event> {
             {
                 break;
             }
-            if let Ok(s) = std::str::from_utf8(&line)
-                && let Some(event) = parse(s.trim_end())
-                && tx.try_send(event).is_err()
-            {
-                break;
+            if let Ok(s) = std::str::from_utf8(&line) {
+                let text = s.trim_end();
+                if let Some(event) = parse(text) {
+                    // End subscriptions at the source, even if the owner is idle.
+                    if let Event::Loaded(path) = &event {
+                        if loaded || *path != expected {
+                            logs.close();
+                            let _ = tx.try_send(event);
+                            break;
+                        }
+                        loaded = true;
+                    }
+                    if tx.try_send(event).is_err() {
+                        break;
+                    }
+                }
+                logs.push(filter.line(text));
             }
         }
+        logs.close();
         drop(tx);
         let _ = io::copy(&mut reader, &mut io::sink());
     });

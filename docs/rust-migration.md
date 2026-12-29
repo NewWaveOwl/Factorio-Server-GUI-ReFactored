@@ -146,7 +146,7 @@ Test ViewModels with a fake client, a controllable clock and deterministic event
 
 ### M3 runtime
 
-[M3.1–M3.5 lab and verification](../rust/crates/runtime/README.md) covers the lifecycle, copied game processes, loopback RCON, staged save publication and Windows process caps. The lab creates isolated worlds. Production admission, durable recovery across manager restarts and dashboard dispatch remain separate integration work.
+The [M3.1–M3.7 lab and verification guide](../rust/crates/runtime/README.md) covers the lifecycle, copied game processes, loopback RCON, staged save publication and Windows process caps. M3.6 adds per-game autostart, RCON health checks and independent bulk actions. M3.7 adds a local administrator console and bounded live logs. A world change invalidates status and player queries and ends the old log stream. The lab creates isolated worlds. Production admission, durable recovery across manager restarts and authenticated dashboard dispatch remain separate integration work.
 
 **One owner per instance.** Give each server its own serialized operation queue, process handle, generation ID and bounded event stream. Reject conflicting operations as busy. Coordinate shared installs and catalog writes across instances. Persist operation IDs so retries cannot start a second game. After a manager crash, validate process identity, ports and ownership before resuming. If uncertain, block startup and report the conflict. Never target the default game for an unknown ID.
 

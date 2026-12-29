@@ -221,6 +221,25 @@ impl Fleet {
         })
     }
 
+    pub fn console(&self, id: &str, line: &str) -> io::Result<String> {
+        self.member(id)?
+            .reserve()?
+            .game
+            .as_mut()
+            .ok_or(io::ErrorKind::NotConnected)?
+            .console(line)
+    }
+
+    pub fn logs(&self, id: &str, tail: usize) -> io::Result<crate::logs::LogCursor> {
+        Ok(self
+            .member(id)?
+            .reserve()?
+            .game
+            .as_ref()
+            .ok_or(io::ErrorKind::NotConnected)?
+            .logs(tail))
+    }
+
     pub fn execute(&self, id: &str, action: Action) -> io::Result<Outcome> {
         let mut server = self.member(id)?.reserve()?;
         let choice = server.capture(action)?;

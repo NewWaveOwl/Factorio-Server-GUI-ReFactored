@@ -315,8 +315,12 @@ fn polling_detects_reload_without_a_save_request() {
     let tmp = tempfile::tempdir().unwrap();
     let (_, mut game) = setup(tmp.path(), 0);
     let dir = tmp.path().join("work");
+    let mut logs = game.logs(0);
     fs::write(dir.join("reload-request"), []).unwrap();
     wait_for_state(&mut game, State::Unknown);
+    let tail = logs.read();
+    assert!(tail.closed);
+    assert!(!tail.lines.iter().any(|s| s.contains("New world contents")));
     assert!(game.players().is_err());
     assert!(game.wait_ready(Duration::from_secs(1)).is_err());
     fs::write(dir.join("exit-fixture"), []).unwrap();

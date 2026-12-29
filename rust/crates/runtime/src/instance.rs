@@ -13,6 +13,7 @@ use std::{
 pub struct Instance {
     pub(crate) root: PathBuf,
     executable: PathBuf,
+    pub(crate) join_secret: String,
     directories: Vec<(PathBuf, same_file::Handle)>,
     pub(crate) cap_mib: u32,
 }
@@ -56,7 +57,8 @@ impl Instance {
         for field in ["username", "password", "token"] {
             settings[field] = "".into();
         }
-        settings["game_password"] = nonce()?.into();
+        let join_secret = nonce()?;
+        settings["game_password"] = join_secret.clone().into();
         settings["require_user_verification"] = false.into();
         settings["auto_pause"] = true.into();
         settings["autosave_interval"] = 0.into();
@@ -73,6 +75,7 @@ impl Instance {
             directories,
             root,
             executable,
+            join_secret,
             cap_mib,
         })
     }

@@ -1,4 +1,6 @@
 //! Opt-in rehearsal using only newly generated worlds and loopback ports.
+#[path = "runtime_lab/control.rs"]
+mod control;
 use server_runtime::{State, game::Game, instance::Instance};
 use std::{io, path::Path, time::Duration};
 
@@ -19,9 +21,16 @@ fn shutdown(mut game: Game) -> io::Result<()> {
 
 fn main() -> io::Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    let [flag, install, root, mib, mods, others @ ..] = args.as_slice() else {
+    let [flag, rest @ ..] = args.as_slice() else {
+        return Err(io::ErrorKind::InvalidInput.into());
+    };
+    let (control, rest) = match rest {
+        [mode, config, rest @ ..] if mode == "--control" => (Some(config), rest),
+        _ => (None, rest),
+    };
+    let [install, root, mib, mods, others @ ..] = rest else {
         return Err(io::Error::other(
-            "expected --trust-game INSTALL NEW_ROOT MIB MODS [SECOND_MODS]",
+            "expected --trust-game [--control CONFIG] INSTALL NEW_ROOT MIB MODS [SECOND_MODS]",
         ));
     };
     if flag != "--trust-game" || others.len() > 1 {
@@ -41,6 +50,9 @@ fn main() -> io::Result<()> {
     };
     let one = prepare("one", mods)?;
     let two = others.first().map(|m| prepare("two", m)).transpose()?;
+    if let Some(config) = control {
+        return control::run(config, one, two);
+    }
     let mut game = launch(&one)?;
     let mut peer = two.as_ref().map(launch).transpose()?;
     game.save()?;

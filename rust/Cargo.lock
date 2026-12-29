@@ -817,6 +817,7 @@ dependencies = [
  "rawzip",
  "same-file",
  "save-archive",
+ "serde",
  "serde_json",
  "tempfile",
  "windows-sys",

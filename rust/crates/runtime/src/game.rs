@@ -22,6 +22,8 @@ pub struct Game {
     process: Process,
     lease: Option<Lease>,
     events: Receiver<Event>,
+    logs: crate::logs::Logs,
+    filter: crate::logs::Filter,
     tracker: Tracker,
     world: PathBuf,
     owner: Handle,
@@ -85,12 +87,21 @@ impl Game {
                 .stdout(Stdio::piped()),
             instance.cap_mib,
         )?;
-        let events = events::listen(process.child.stdout.take().unwrap());
+        let logs = crate::logs::Logs::default();
+        let filter = crate::logs::Filter::new(&password, &instance.join_secret);
+        let events = events::listen(
+            process.child.stdout.take().unwrap(),
+            logs.clone(),
+            filter.clone(),
+            world.clone(),
+        );
         lease.record("starting", process.child.id())?;
         Ok(Self {
             process,
             lease: Some(lease),
             events,
+            logs,
+            filter,
             tracker: Tracker::default(),
             world,
             owner,
@@ -177,16 +188,32 @@ impl Game {
 
     /// Typed query only. Console text cannot bypass the save reservation.
     pub fn players(&mut self) -> io::Result<String> {
+        self.query("/players online count")
+    }
+
+    pub fn logs(&self, tail: usize) -> crate::logs::LogCursor {
+        self.logs.tail(tail)
+    }
+
+    pub(crate) fn query(&mut self, command: &str) -> io::Result<String> {
         if self.poll()? != State::Running {
             return Err(io::ErrorKind::NotConnected.into());
         }
         let deadline = Instant::now() + Duration::from_secs(5);
-        let reply = Console::connect(self.port, &self.password, deadline)?
-            .query("/players online count", deadline);
+        let mut console = Console::connect(self.port, &self.password, deadline)?;
         if self.poll()? != State::Running {
             return Err(io::ErrorKind::NotConnected.into());
         }
-        reply
+        let reply = console.query(command, deadline);
+        if self.poll()? != State::Running {
+            return Err(io::ErrorKind::NotConnected.into());
+        }
+        reply.map(|text| {
+            text.lines()
+                .map(|line| self.filter.line(line))
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
     }
 
     // Never let consuming a load event restore the previous world's authority.

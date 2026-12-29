@@ -60,6 +60,14 @@ fn serve(mut s: TcpStream) -> io::Result<bool> {
                 std::thread::sleep(Duration::from_millis(100));
             }
             respond(&mut s, id, 0, "Online players (0):")?;
+        } else if let Some(message) = cmd.strip_prefix("/shout ") {
+            println!("[SHOUT] {message}");
+            io::stdout().flush()?;
+            respond(&mut s, id, 0, "Broadcast sent")?;
+        } else if cmd == "/time" {
+            respond(&mut s, id, 0, "Local time 12:00")?;
+        } else if cmd == "/seed" {
+            respond(&mut s, id, 0, &argument("--rcon-password"))?;
         } else if cmd == "/quit" {
             fs::write("quit", [])?;
             return Ok(true);
@@ -129,7 +137,9 @@ fn main() -> io::Result<()> {
     assert!(addr.ip().is_loopback() && argument("--bind") == "127.0.0.1");
     let listener = TcpListener::bind(addr)?;
     listener.set_nonblocking(true)?;
+    println!("--rcon-password {}", argument("--rcon-password"));
     println!("1.2 Loading map {}: 42 bytes.", argument("--start-server"));
+    println!("Lab ready");
     io::stdout().flush()?;
     let deadline = Instant::now() + Duration::from_secs(30);
     while Instant::now() < deadline {
@@ -138,6 +148,7 @@ fn main() -> io::Result<()> {
         }
         if fs::remove_file("reload-request").is_ok() {
             println!("4.4 Loading map Replacement.zip: 123 bytes.");
+            println!("New world contents");
             io::stdout().flush()?;
         }
         match listener.accept() {
