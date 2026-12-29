@@ -1,8 +1,28 @@
 use std::{env, path::Path, process::ExitCode};
 
+mod discovery;
 mod inspect;
+mod migration;
+mod mods;
+mod tree;
 
-const USAGE: &str = "Usage: refactored inspect --source <snapshot> --dry-run";
+const USAGE: &str = "Usage: refactored inspect --source <snapshot> --dry-run
+       refactored import --source <snapshot> --destination <new-lab>
+       refactored verify-login --destination <lab>  (JSON on stdin)
+       refactored discover --source <snapshot> --server <id> --cache <directory> --trust-game";
+
+fn output(result: inspect::Check<impl serde::Serialize>) -> ExitCode {
+    match result {
+        Ok(value) => {
+            println!("{}", serde_json::to_string_pretty(&value).unwrap());
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
@@ -28,6 +48,35 @@ async fn main() -> ExitCode {
             } else {
                 ExitCode::FAILURE
             }
+        }
+        [cmd, flag, src, dest, path]
+            if cmd == "import"
+                && flag == "--source"
+                && dest == "--destination"
+                && !src.is_empty()
+                && !path.is_empty() =>
+        {
+            output(migration::import(Path::new(src), Path::new(path)).await)
+        }
+        [cmd, flag, path]
+            if cmd == "verify-login" && flag == "--destination" && !path.is_empty() =>
+        {
+            output(migration::verify_login(Path::new(path)).await)
+        }
+        [cmd, flag, src, server, id, cache, dir, trust]
+            if cmd == "discover"
+                && flag == "--source"
+                && !src.is_empty()
+                && server == "--server"
+                && !id.is_empty()
+                && cache == "--cache"
+                && !dir.is_empty()
+                && trust == "--trust-game" =>
+        {
+            let Some(id) = id.to_str() else {
+                return ExitCode::from(2);
+            };
+            output(discovery::discover(Path::new(src), id, Path::new(dir)).await)
         }
         _ => {
             eprintln!("{USAGE}");

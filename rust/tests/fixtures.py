@@ -17,20 +17,28 @@ def write_json(path, value):
 def database(path):
     with closing(sqlite3.connect(path)) as db:
         db.executescript("""
-            CREATE TABLE users (username TEXT, password TEXT, deleted_at TEXT);
+            CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, role TEXT, password TEXT, deleted_at TEXT);
             CREATE TABLE mod_assets (id INTEGER PRIMARY KEY, source_type TEXT,
-                                     artifact_path TEXT, deleted_at TEXT);
-            CREATE TABLE server_mod_manifests (id INTEGER PRIMARY KEY,
-                                               server_id TEXT, deleted_at TEXT);
-            CREATE TABLE server_mod_manifest_items (
-                server_mod_manifest_id INTEGER, mod_asset_id INTEGER, deleted_at TEXT);
-            INSERT INTO users VALUES ('removed', '', '2023-01-01');
-            INSERT INTO mod_assets VALUES (1, 'upload', 'data/mods/example.zip', NULL);
-            INSERT INTO mod_assets VALUES (2, 'dlc', '', NULL);
-            INSERT INTO server_mod_manifests VALUES (1, '2', NULL);
-            INSERT INTO server_mod_manifest_items VALUES (1, 1, NULL);
+                                     artifact_path TEXT, deleted_at TEXT, name TEXT, version TEXT);
+            CREATE TABLE server_mod_manifests (id INTEGER PRIMARY KEY, server_id TEXT,
+                deleted_at TEXT, settings_data BLOB, settings_source TEXT);
+            CREATE TABLE server_mod_manifest_items (id INTEGER PRIMARY KEY,
+                server_mod_manifest_id INTEGER, mod_asset_id INTEGER, deleted_at TEXT,
+                enabled BOOLEAN, to_delete BOOLEAN);
+            CREATE TABLE mod_presets (id INTEGER PRIMARY KEY, name TEXT, deleted_at TEXT);
+            CREATE TABLE mod_preset_items (id INTEGER PRIMARY KEY, mod_preset_id INTEGER,
+                mod_asset_id INTEGER, enabled BOOLEAN, deleted_at TEXT);
+            INSERT INTO users VALUES (3, 'removed', 'admin', '', '2023-01-01');
+            INSERT INTO mod_assets VALUES (1, 'upload', 'data/mods/example.zip', NULL,'example','1.0.0');
+            INSERT INTO mod_assets VALUES (2, 'dlc', '', NULL,'synthetic-dlc','2.1.28');
+            INSERT INTO server_mod_manifests VALUES (1, '2', NULL, X'00ABCD', 'preserve');
+            INSERT INTO server_mod_manifest_items VALUES (1, 1, 1, NULL, 1, 0);
+            INSERT INTO mod_presets VALUES (1,'example preset',NULL);
+            INSERT INTO mod_preset_items VALUES (1,1,1,0,NULL);
         """)
-        db.execute("INSERT INTO users VALUES ('owner', ?, NULL)", (SECRET,))
+        # Generated with the Go manager's base64-wrapped bcrypt format for SECRET.
+        password = "JDJhJDA0JE4xNjN5WkU4eVVCTDZoc0YuM1pSNWU4NHR3d2lQWENic1EudFVGNUlEbHZ4eUZlVFJDb2xx"
+        db.execute("INSERT INTO users VALUES (7, 'owner', 'admin', ?, NULL)", (password,))
         db.commit()
 
 
@@ -60,7 +68,7 @@ def instance(root, number, world, modded):
     binary = root / paths["factorio_binary"]
     binary.parent.mkdir(parents=True, exist_ok=True)
     binary.write_bytes(b"placeholder only")
-    (root / paths["base_mod_dir"]).mkdir(parents=True, exist_ok=True)
+    write_json(root / paths["base_mod_dir"] / "info.json", {"name": "base", "version": version})
     write_json(root / paths["settings_file"], {"game_password": SECRET})
     mods = [{"name": "base", "enabled": True}]
     if modded:
@@ -87,6 +95,8 @@ def generate(root):
     (root / "data/mods").mkdir(parents=True)
     with zipfile.ZipFile(root / "data/mods/example.zip", "w") as archive:
         archive.writestr("example/info.json", '{"name":"example","version":"1.0.0"}')
+    (root / servers[1]["paths"]["mods_dir"] / "example_1.0.0.zip").write_bytes(
+        (root / "data/mods/example.zip").read_bytes())
     database(root / "data/sqlite.db")
 
 

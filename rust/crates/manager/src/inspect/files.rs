@@ -9,7 +9,7 @@ use std::{
 const UNSAFE: &str = "unsafe snapshot path or link";
 const MAX_JSON: u64 = 8 * 1024 * 1024;
 
-pub(super) fn portable(relative: &str) -> bool {
+pub(crate) fn portable(relative: &str) -> bool {
     relative.split('/').all(|part| {
         !part.is_empty() && !part.ends_with(['.', ' ']) && !part.contains([':', '\\', '\0'])
     })
@@ -17,7 +17,7 @@ pub(super) fn portable(relative: &str) -> bool {
 
 // Rebased snapshot paths use '/' on both platforms. Walk components before any
 // file open so a link cannot redirect inspection into a production directory.
-pub(super) fn resolve(root: &Path, relative: &str) -> Check<Option<PathBuf>> {
+pub(crate) fn resolve(root: &Path, relative: &str) -> Check<Option<PathBuf>> {
     if !portable(relative) {
         return Err(UNSAFE);
     }
@@ -49,17 +49,17 @@ pub(super) fn resolve(root: &Path, relative: &str) -> Check<Option<PathBuf>> {
     Ok(Some(path))
 }
 
-pub(super) fn directory(root: &Path, relative: &str) -> Check<PathBuf> {
+pub(crate) fn directory(root: &Path, relative: &str) -> Check<PathBuf> {
     let path = resolve(root, relative)?.ok_or("missing directory")?;
     path.is_dir().then_some(path).ok_or("expected directory")
 }
 
-pub(super) fn file(root: &Path, relative: &str, missing: &'static str) -> Check<PathBuf> {
+pub(crate) fn file(root: &Path, relative: &str, missing: &'static str) -> Check<PathBuf> {
     let path = resolve(root, relative)?.ok_or(missing)?;
     path.is_file().then_some(path).ok_or(missing)
 }
 
-pub(super) fn json<T: DeserializeOwned>(root: &Path, name: &str, error: &'static str) -> Check<T> {
+pub(crate) fn json<T: DeserializeOwned>(root: &Path, name: &str, error: &'static str) -> Check<T> {
     let path = file(root, name, error)?;
     let mut bytes = Vec::new();
     fs::File::open(path)

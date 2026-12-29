@@ -31,3 +31,4 @@ jobs:
       - run: cargo test --locked --workspace
       - run: cargo build --locked --bins --examples
       - run: python tests/compatibility.py
+      - run: python tests/migration.py

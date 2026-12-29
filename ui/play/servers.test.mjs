@@ -12,3 +12,14 @@ test('a busy list after sign-in reports a retry until an actual list arrives', a
     assert.deepEqual(empty.result.servers, []);
     assert.equal(empty.status, '');
 });
+
+for (const status of [403, 503]) {
+    test(`a ${status} response never becomes an empty server list`, async () => {
+        const failed = await readServerList(async () => {
+            throw Object.assign(new Error('List unavailable'), {status});
+        });
+        assert.equal(failed.result, null);
+        assert.match(failed.status, /Could not refresh/);
+        assert.match(failed.status, /Retrying/);
+    });
+}

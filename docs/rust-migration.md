@@ -2,7 +2,7 @@
 
 **Implementation plan · `rust-development` → `rust-production`**
 
-**Status** — M0 is in progress. [Step 1](../rust/README.md) adds synthetic fixtures, a scripted test process, CI and a read-only inspector for rebased snapshots. The Go manager remains the production baseline. Import, process control and the dashboard are still planned.
+**Status** — [M0 compatibility](rust-baseline.md) and [M1 offline import and discovery](../rust/README.md#step-4--offline-import-and-discovery) are implemented on `rust-development` for review. The Go manager remains in production. M2 is next. No candidate has permission to run a live server.
 
 [Roadmap](#delivery-sequence) · [Architecture](#architecture) · [MVVM](#mvvm-frontend) · [Mods](#mod-compatibility) · [Access](#access-and-vpn-behavior) · [Data transfer](#data-transfer) · [Performance](#performance-targets) · [Release and rollback](#verification-and-release)
 
@@ -50,6 +50,20 @@ refactored inspect --source <snapshot> --dry-run
 ```
 
 Open a sanitized snapshot read-only. Report counts, conflicts, missing files, path escapes and unresolved references without printing sensitive values. A clean snapshot succeeds. A blocking conflict produces a nonzero exit and a useful report. Compare the source tree and database before and after both cases. Exclude listeners, live credentials, process control, migration writes and automatic downloads. M1 discovery runs in a later, explicit lab step. Dry-run inspection never launches Factorio or a mod.
+
+### Step 2 · Go contracts
+
+The [inventory test](../src/api/route_inventory_test.go) compares all 133 route definitions with the CSV. It does not execute the handlers. The [loopback tests](../src/compatibility/contracts_test.go) exercise selected reads, sign-in and admin status events against two temporary instances. [Rust tests](../rust/crates/manager/tests/legacy.rs) read the same fixtures. Keep this legacy admin contract separate from future viewer responses.
+
+The [list tests](../ui/play/servers.test.mjs) distinguish busy, denied and failed reads from an empty result. Go's current UI retries a denial. M2 must clear restricted data when access ends. The [save tests](../ui/play/saves.test.mjs) cover the running game's selection.
+
+[Step 3 evidence](rust-baseline.md) records the running build, GET audit, launch arguments, Windows recovery and local game and browser measurements.
+
+### Step 4 · M1 import and discovery
+
+The [importer](../rust/crates/manager/src/migration.rs) accepts a rebased version 1 catalog and standalone Go SQLite backup. The [migration](../rust/crates/manager/src/migration/001.sql) preserves the original records, records a source fingerprint and proposes memberships with activation and first-owner setup disabled. [Discovery](../rust/crates/manager/src/discovery.rs) runs only on explicit request, in a separate copy. [Regression tests](../rust/tests/migration.py) exercise both commands in CI. These CLI operations add no HTTP routes.
+
+In the Windows lab, two copied Factorio 2.1.28 installations shared one pinned game build. Discovery produced 2,855 prototypes with base alone and 13,659 with 31 enabled mods including base. Both copied worlds ran 60 benchmark ticks after staging. Replay returned the identical receipt. The lab used synthetic manager accounts and metadata. Live database conversion, deployment and rollback remain gated by M8.
 
 ### Work breakdown
 
@@ -244,13 +258,15 @@ Use versioned routes under `/api/v1` and explicit server IDs for game operations
 
 ### GET requests and side effects
 
-Eight legacy GET entries explicitly request a change. Seven additional reads can initialize database rows, directories or files. These are known cases to test in M0. Audit the remaining handlers and their helpers on both populated and empty fixtures.
+Eight legacy GET entries explicitly request a change. The [M0 sweep](rust-baseline.md) found ten additional reads that can initialize or rewrite database rows, directories or files.
 
 | Go routes or actions | Rows | Required Rust behavior |
 | --- | ---: | --- |
 | Scoped and default save creation and removal | 4 | Use `POST /api/v1/servers/{id}/saves` and `DELETE /api/v1/servers/{id}/saves/{name}`. |
 | Default stop and kill | 2 | Use explicit server IDs and POST. Require separate force-kill confirmation. |
 | Manager and portal logout | 2 | Use separate POST requests for the caller's session and the administrator's portal logout. |
+| Default and scoped configuration | 2 | Read without repairing paths or creating an INI. Offer a separate administrator action for repairs. |
+| List presets | 1 | Treat an absent preset directory as an empty collection without creating it. |
 | Manifest and preview | 2 | [GetManifest and PreviewApply](../src/factorio/mod_deploy.go) can call `EnsureManifest`. Return an empty in-memory manifest for a known server with no record. Show a missing-manifest warning in preview and block Apply until an explicit update. |
 | Scoped and default installed mod lists | 2 | [The Go loader](../src/factorio/mod_modSimple.go) can create `mod-list.json`. Return a computed default or missing state without writing it. |
 | Pack list, pack download and pack contents | 3 | [Pack discovery](../src/factorio/mod_modpack.go) can initialize directories and files. Return an empty collection for an absent library and a missing-resource error for an unknown pack. |

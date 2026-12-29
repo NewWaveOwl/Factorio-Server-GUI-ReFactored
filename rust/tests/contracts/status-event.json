@@ -1,0 +1,8 @@
+{
+  "room_name": "servers:2:status",
+  "controls": {
+    "type": "",
+    "value": ""
+  },
+  "message": "{\"autostart\":false,\"base_mod_version\":\"\",\"bindip\":\"127.0.0.1\",\"fac_version\":\"0.0.0.0\",\"id\":\"2\",\"latency\":0,\"memory_mib\":4096,\"name\":\"Modded\",\"pending_restart\":false,\"port\":34198,\"rcon_connected\":false,\"rcon_port\":44198,\"running\":true,\"savefile\":\"Modded.zip\",\"version\":\"2.1.28\",\"version_channel\":\"stable\",\"watchdog_interval\":0}"
+}

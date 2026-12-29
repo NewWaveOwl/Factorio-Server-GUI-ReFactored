@@ -1,0 +1,52 @@
+[
+  {
+    "id": "1",
+    "name": "Vanilla",
+    "version": "2.1.28",
+    "port": 34197,
+    "bind_ip": "127.0.0.1",
+    "running": false,
+    "ready": false,
+    "memory_mib": 4096,
+    "saves": [
+      {
+        "name": "Vanilla.zip",
+        "last_mod": "2024-01-01T00:00:00Z",
+        "size": 7
+      }
+    ],
+    "selected": "Vanilla.zip",
+    "rules": {
+      "max_players": 8,
+      "auto_pause": true,
+      "autosave_interval": 5,
+      "autosave_slots": 3,
+      "afk_autokick_interval": 0
+    }
+  },
+  {
+    "id": "2",
+    "name": "Modded",
+    "version": "2.1.28",
+    "port": 34198,
+    "bind_ip": "127.0.0.1",
+    "running": false,
+    "ready": false,
+    "memory_mib": 4096,
+    "saves": [
+      {
+        "name": "Modded.zip",
+        "last_mod": "2024-01-01T00:00:00Z",
+        "size": 7
+      }
+    ],
+    "selected": "Modded.zip",
+    "rules": {
+      "max_players": 8,
+      "auto_pause": true,
+      "autosave_interval": 5,
+      "autosave_slots": 3,
+      "afk_autokick_interval": 0
+    }
+  }
+]
