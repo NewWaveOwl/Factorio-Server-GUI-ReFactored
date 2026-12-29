@@ -3,7 +3,7 @@ import json
 import os
 import sqlite3
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 
@@ -66,7 +66,8 @@ def verify(case):
         case.assertNotIn("Pilot", str(rows))
 
 
-def verify_expiry(case):
+@contextmanager
+def viewer(case, script=None):
     from playwright.sync_api import sync_playwright
 
     case.imported()
@@ -79,37 +80,83 @@ def verify_expiry(case):
         try:
             page = browser.new_page()
             page.set_default_timeout(12000)
-            # Pass repeated heartbeats for one sample, then stall the connection
-            # without sending a close event or the server's empty status.
-            page.add_init_script("""
-                window.deliveries = 0;
-                window.WebSocket = class extends WebSocket {
-                    constructor(url) {
-                        super(url);
-                        this.addEventListener("message", event => {
-                            if (window.deliveries >= 2) {
-                                event.stopImmediatePropagation();
-                            } else if (JSON.parse(event.data).status?.telemetry) {
-                                window.deliveries++;
-                            }
-                        });
-                    }
-                };
-            """)
+            if script:
+                page.add_init_script(script)
             page.goto(case.base + "/play#map")
             page.get_by_role("button", name="Open viewer").click()
             page.get_by_text("No telemetry", exact=False).wait_for()
-            start = time.monotonic()
-            publish(directory, 600, 10)
-            page.locator(".pin").wait_for()
-            page.locator(".pin").wait_for(state="detached")
-            elapsed = time.monotonic() - start
-            case.assertEqual(page.evaluate("window.deliveries"), 2)
-            case.assertGreater(elapsed, 5.5)
-            case.assertLess(elapsed, 7.0)
-            case.assertNotIn("Pilot", page.locator("body").inner_text())
+            yield page, directory
         finally:
             browser.close()
+
+
+def wait_until(page, predicate):
+    # Chromium can block Playwright's repeated string evaluation under the dashboard CSP.
+    for _ in range(160):
+        if predicate():
+            return
+        page.wait_for_timeout(50)
+    raise AssertionError("Timed out waiting for telemetry fixture")
+
+
+def verify_expiry(case, delay=0):
+    # Stall after two reports. With delay, the second arrives after expiry.
+    script = """
+        window.deliveries = 0;
+        window.WebSocket = class extends WebSocket {
+            constructor(url) {
+                super(url);
+                this.addEventListener("message", event => {
+                    if (!event.isTrusted) return;
+                    if (window.deliveries >= 2) {
+                        event.stopImmediatePropagation();
+                    } else if (JSON.parse(event.data).status?.telemetry) {
+                        event.stopImmediatePropagation();
+                        setTimeout(() => {
+                            window.deliveries++;
+                            this.dispatchEvent(new MessageEvent("message", {data: event.data}));
+                        }, DELAY);
+                    } else {
+                        window.ready = true;
+                    }
+                });
+            }
+        };
+    """.replace("DELAY", str(delay))
+    with viewer(case, script) as (page, directory):
+        # Publish between heartbeats to leave enough time to observe the pin.
+        wait_until(page, lambda: page.evaluate("window.ready"))
+        page.wait_for_timeout(700)
+        start = time.monotonic()
+        publish(directory, 600, 10)
+        pin = page.locator(".pin")
+        wait_until(page, pin.is_visible)
+        wait_until(page, pin.is_hidden)
+        elapsed = time.monotonic() - start
+        case.assertGreater(elapsed, 5.5)
+        case.assertLess(elapsed, 7.0)
+        wait_until(page, lambda: page.evaluate("window.deliveries >= 2"))
+        case.assertNotIn("Pilot", page.locator("body").inner_text())
+
+
+def verify_refresh(case):
+    with viewer(case) as (page, directory):
+        publish(directory, 600, 10)
+        page.locator(".pin").wait_for()
+        pending = []
+        page.route("**/snapshot", lambda route: pending.append((route, route.fetch())), times=1)
+        page.get_by_role("button", name="Refresh", exact=True).click()
+        wait_until(page, lambda: pending)
+        route, response = pending[0]
+        case.assertEqual(response.json()["status"]["telemetry"]["tick"], 600)
+        publish(directory, 1200, 20)
+        heading = page.locator(".telemetry-heading")
+        heading.filter(has_text="Tick 1200").wait_for()
+        route.fulfill(response=response)
+        page.locator('button[aria-disabled="false"]').filter(has_text="Refresh").wait_for()
+        case.assertIn("Tick 1200", heading.inner_text(timeout=1000))
+        page.wait_for_timeout(2100)
+        case.assertEqual(page.locator(".pin").count(), 1)
 
 
 if __name__ == "__main__":

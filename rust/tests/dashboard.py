@@ -363,6 +363,12 @@ class Dashboard(unittest.TestCase):
     def test_telemetry_expiry(self):
         telemetry.verify_expiry(self)
 
+    def test_telemetry_delivery(self):
+        telemetry.verify_expiry(self, delay=3800)
+
+    def test_telemetry_refresh(self):
+        telemetry.verify_refresh(self)
+
     def test_telemetry(self):
         telemetry.verify(self)
 
