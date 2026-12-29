@@ -754,6 +754,7 @@ dependencies = [
  "flate2",
  "rawzip",
  "same-file",
+ "save-archive",
  "serde",
  "serde_json",
  "sha2",
@@ -788,6 +789,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502"
 dependencies = [
  "winapi-util",
+]
+
+[[package]]
+name = "save-archive"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "rawzip",
 ]
 
 [[package]]
@@ -849,6 +858,21 @@ dependencies = [
  "itoa",
  "ryu",
  "serde",
+]
+
+[[package]]
+name = "server-runtime"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "getrandom 0.3.4",
+ "rawzip",
+ "same-file",
+ "save-archive",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "windows-sys",
 ]
 
 [[package]]
