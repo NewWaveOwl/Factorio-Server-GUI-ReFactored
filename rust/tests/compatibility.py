@@ -50,11 +50,11 @@ class Inspection(unittest.TestCase):
         self.db = self.root / "data/sqlite.db"
         self.save = self.root / "servers/instances/1/saves/A.zip"
 
-    def inspect(self, expected=0):
+    def inspect(self, expected=0, command=(CLI,), timeout=10):
         before = fingerprint(self.root)
         result = subprocess.run(
-            [CLI, "inspect", "--source", self.root, "--dry-run"],
-            capture_output=True, text=True, timeout=10,
+            [*command, "inspect", "--source", self.root, "--dry-run"],
+            capture_output=True, text=True, timeout=timeout,
         )
         self.assertEqual(before, fingerprint(self.root))
         self.assertNotIn(SECRET, result.stdout + result.stderr)
@@ -78,6 +78,10 @@ class Inspection(unittest.TestCase):
         self.assertEqual(first["servers"], 2)
         self.assertEqual(first["saves"], 2)
         self.assertEqual(first["database"], {"users": 1, "manifests": 1, "mod_assets": 2})
+
+    def test_documented_cargo_run_inspects_snapshot(self):
+        report = self.inspect(command=("cargo", "run", "--locked", "--"), timeout=180)
+        self.assertEqual(report, self.inspect())
 
     def test_conflicts(self):
         self.edit(1, id="1", port=34197, rcon_port=45001)

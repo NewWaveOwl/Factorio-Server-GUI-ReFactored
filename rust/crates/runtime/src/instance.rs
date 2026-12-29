@@ -1,0 +1,233 @@
+//! Trusted local installation and isolated working copy. No catalog defaults,
+//! automatic downloads or live manager configuration.
+use crate::{process::Process, publication::nonce};
+use std::{
+    fs::{self, File},
+    io::{self, Write},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+
+pub struct Instance {
+    pub(crate) root: PathBuf,
+    executable: PathBuf,
+    pub(crate) join_secret: String,
+    directories: Vec<(PathBuf, same_file::Handle)>,
+    pub(crate) cap_mib: u32,
+}
+
+impl Instance {
+    /// The caller must supply trusted copies. Create a fresh private working
+    /// directory, never reuse or rewrite an existing installation's config.
+    pub fn create(install: &Path, mods: &Path, root: &Path, cap_mib: u32) -> io::Result<Self> {
+        crate::process::check_cap(cap_mib)?;
+        let install = absolute(install)?;
+        let mods = absolute(mods)?;
+        let executable = install
+            .join("bin/x64")
+            .join(format!("factorio{}", std::env::consts::EXE_SUFFIX));
+        if !executable.is_file()
+            || !install.join("data/base/info.json").is_file()
+            || !mods.join("mod-list.json").is_file()
+        {
+            return Err(io::Error::other("missing Factorio install or mod list"));
+        }
+        fs::create_dir(root)?;
+        let root = absolute(root)?;
+        fs::create_dir(root.join("saves"))?;
+        copy_mods(&mods, &root.join("mods"))?;
+        fs::write(
+            root.join("config.ini"),
+            format!(
+                "[path]\nread-data={}\nwrite-data={}\n",
+                install.join("data").display(),
+                root.display()
+            ),
+        )?;
+        let mut settings: serde_json::Value = serde_json::from_slice(&fs::read(
+            install.join("data/server-settings.example.json"),
+        )?)?;
+        if !settings.is_object() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        settings["name"] = "Isolated lab".into();
+        settings["visibility"] = serde_json::json!({"public":false,"lan":false});
+        for field in ["username", "password", "token"] {
+            settings[field] = "".into();
+        }
+        let join_secret = nonce()?;
+        settings["game_password"] = join_secret.clone().into();
+        settings["require_user_verification"] = false.into();
+        settings["auto_pause"] = true.into();
+        settings["autosave_interval"] = 0.into();
+        settings["non_blocking_saving"] = false.into();
+        fs::write(
+            root.join("server-settings.json"),
+            serde_json::to_vec(&settings)?,
+        )?;
+        let directories = [root.clone(), root.join("saves"), root.join("mods")]
+            .into_iter()
+            .map(|dir| Ok((dir.clone(), same_file::Handle::from_path(dir)?)))
+            .collect::<io::Result<_>>()?;
+        Ok(Self {
+            directories,
+            root,
+            executable,
+            join_secret,
+            cap_mib,
+        })
+    }
+
+    pub(crate) fn check_directories(&self) -> io::Result<()> {
+        for (path, id) in &self.directories {
+            if !fs::symlink_metadata(path)?.is_dir() || &same_file::Handle::from_path(path)? != id {
+                return Err(io::Error::other("instance directory changed"));
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn has_owner_marker(&self) -> io::Result<bool> {
+        self.check_directories()?;
+        // Even a dangling link blocks the exclusive reservation.
+        match fs::symlink_metadata(self.root.join(".runtime-owner")) {
+            Ok(_) => Ok(true),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn world(&self) -> PathBuf {
+        self.root.join("saves/World.zip")
+    }
+
+    pub(crate) fn command(&self) -> Command {
+        let mut cmd = Command::new(&self.executable);
+        cmd.current_dir(&self.root)
+            .arg("--config")
+            .arg(self.root.join("config.ini"))
+            .arg("--mod-directory")
+            .arg(self.root.join("mods"))
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .stdout(Stdio::null());
+        cmd
+    }
+
+    pub fn generate(&self) -> io::Result<()> {
+        if self.world().try_exists()? {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        let (mut lease, mut process) = Lease::reserve(self, "generate")?.spawn(
+            self.command().arg("--create").arg(self.world()),
+            self.cap_mib,
+        )?;
+        lease.record("generating", process.child.id())?;
+        let deadline = Instant::now() + Duration::from_secs(240);
+        loop {
+            if let Some(exit) = process.poll()? {
+                lease.release()?;
+                if !exit.success() {
+                    return Err(io::Error::other("generation failed"));
+                }
+                return save_archive::validate_publication(&self.world()).map_err(io::Error::other);
+            }
+            if Instant::now() >= deadline {
+                return Err(io::Error::other("generator still owned, inspect the lease"));
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+fn absolute(path: &Path) -> io::Result<PathBuf> {
+    let p = path.canonicalize()?;
+    let s = p
+        .to_str()
+        .filter(|s| !s.contains(['\r', '\n']))
+        .ok_or(io::ErrorKind::InvalidInput)?;
+    #[cfg(windows)]
+    let s = s.strip_prefix(r"\\?\").unwrap_or(s);
+    let path = PathBuf::from(s);
+    if !path.is_absolute() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    Ok(path)
+}
+
+fn copy_mods(source: &Path, dest: &Path) -> io::Result<()> {
+    if dest.canonicalize().is_ok()
+        || dest
+            .parent()
+            .unwrap()
+            .canonicalize()?
+            .starts_with(source.canonicalize()?)
+    {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    fs::create_dir(dest)?;
+    for entry in fs::read_dir(source)? {
+        let entry = entry?;
+        let ty = entry.file_type()?;
+        let target = dest.join(entry.file_name());
+        if ty.is_dir() {
+            copy_mods(&entry.path(), &target)?;
+        } else if ty.is_file() {
+            fs::copy(entry.path(), target)?;
+        } else {
+            return Err(io::Error::other("linked mod input"));
+        }
+    }
+    Ok(())
+}
+
+// A surviving marker means process ownership must be reconciled manually.
+// Drop never removes it. Release requires a failed launch with no child or a confirmed exit.
+pub(crate) struct Lease {
+    path: PathBuf,
+    file: File,
+}
+
+impl Lease {
+    pub fn reserve(instance: &Instance, action: &str) -> io::Result<Self> {
+        instance.check_directories()?;
+        let path = instance.root.join(".runtime-owner");
+        let id = nonce()?;
+        let file = File::create_new(&path)?;
+        let mut lease = Self { path, file };
+        if let Err(error) =
+            writeln!(lease.file, "{id} {action}").and_then(|()| lease.file.sync_all())
+        {
+            lease.release()?;
+            return Err(error);
+        }
+        Ok(lease)
+    }
+
+    pub fn spawn(self, command: &mut Command, cap: u32) -> io::Result<(Self, Process)> {
+        match Process::spawn(command, cap) {
+            Ok(process) => Ok((self, process)),
+            Err(failure) => {
+                if !failure.may_be_running {
+                    self.release()?;
+                }
+                Err(failure.error)
+            }
+        }
+    }
+    pub fn record(&mut self, phase: &str, pid: u32) -> io::Result<()> {
+        writeln!(self.file, "{pid} {phase}")?;
+        self.file.sync_all()
+    }
+    pub fn release(self) -> io::Result<()> {
+        if same_file::Handle::from_file(self.file.try_clone()?)?
+            != same_file::Handle::from_path(&self.path)?
+        {
+            return Err(io::Error::other("instance lease changed"));
+        }
+        drop(self.file);
+        fs::remove_file(self.path)
+    }
+}

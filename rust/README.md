@@ -11,7 +11,7 @@ This first part of [M0 and M1](../docs/rust-migration.md#first-implementation-pr
 Run from `rust/` with rustup and Python 3.13. The toolchain file pins Rust and the lockfile pins dependencies. Python is only used for test data and the black-box tests.
 
 ```sh
-cargo build --locked --bins --examples
+cargo build --locked --workspace --bins --examples
 python tests/fixtures.py target/demo
 cargo run --locked -- inspect --source target/demo --dry-run
 ```
@@ -37,12 +37,12 @@ Use a stable copy with no writers. All commands expect paths rebased relative to
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
-cargo build --locked --bins --examples
+cargo build --locked --workspace --bins --examples
 python tests/compatibility.py
 python tests/migration.py
 ```
 
-The Python suite compares snapshot contents and file modification times across clean and blocked runs. The `fake_factorio` Cargo example emits scripted save events over standard I/O. It lets tests control acknowledgment order, delay, failure and interruption without a live game. Process supervision and publication of recovery saves remain in M3.
+The manager is the default Cargo workspace member so the inspection command works without a package flag. Use `--workspace` when building or testing all crates. The Python suite runs the documented command against a generated fixture and compares snapshot contents and file modification times across clean and blocked runs. The `fake_factorio` Cargo example emits scripted save events over standard I/O. It lets tests control acknowledgment order, delay, failure and interruption without a live game. Process supervision and publication of recovery saves remain in M3.
 
 ## Step 2 · Go compatibility baseline
 
