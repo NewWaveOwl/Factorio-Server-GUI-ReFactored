@@ -2,13 +2,48 @@ package api
 
 import (
 	"context"
-	"github.com/gorilla/sessions"
+	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/glebarez/sqlite"
+	"github.com/gorilla/sessions"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
+
+func TestAdminSessionReportsIPRestriction(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer sqlDB.Close()
+	require.NoError(t, db.AutoMigrate(&User{}))
+	require.NoError(t, db.Create(&User{Username: "owner", Role: "admin"}).Error)
+	oldAuth, oldStore := auth, sessionStore
+	defer func() { auth, sessionStore = oldAuth, oldStore }()
+	auth = Auth{db: db}
+	sessionStore = sessions.NewCookieStore([]byte("test session key for httptest only"))
+	for _, trusted := range []net.IP{nil, net.ParseIP("192.0.2.3")} {
+		room, err := newRoom(t.TempDir(), trusted)
+		require.NoError(t, err)
+		room.interfaces = func() []adapterState { return nil }
+		req := httptest.NewRequest("GET", "/api/play/session", nil)
+		req.RemoteAddr = "127.0.0.1:4567"
+		session, err := sessionStore.Get(req, sessionCookieName)
+		require.NoError(t, err)
+		session.Values["username"] = "owner"
+		w := httptest.NewRecorder()
+		room.handler(nil, nil).ServeHTTP(w, req)
+		var state map[string]interface{}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &state))
+		require.Equal(t, true, state["owner"])
+		require.Equal(t, trusted != nil, state["admin_ip_configured"])
+	}
+}
 
 func TestVPNGuestRoutes(t *testing.T) {
 	old := sessionStore
@@ -52,6 +87,9 @@ func TestVPNGuestRoutes(t *testing.T) {
 		h.ServeHTTP(w, req)
 		if w.Code != tc.want {
 			t.Errorf("%+v returned %d", tc, w.Code)
+		}
+		if strings.Contains(w.Body.String(), "admin_ip_configured") {
+			t.Fatal("guest received manager configuration")
 		}
 	}
 }

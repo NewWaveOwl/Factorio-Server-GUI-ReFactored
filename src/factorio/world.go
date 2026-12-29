@@ -5,10 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/OpenFactorioServerManager/factorio-server-manager/bootstrap"
 )
 
 type ResourceControl struct {
@@ -95,7 +96,7 @@ func (s *Server) GenerateWorld(ctx context.Context, name string, opts WorldOptio
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, s.factorioBinary(), args...)
+	cmd := factorioCommand(ctx, bootstrap.GetConfig(), s.factorioBinary(), args...)
 	if err := startLimited(cmd, s.MemoryMiB); err != nil {
 		return nil, errors.New("could not launch map generator")
 	}

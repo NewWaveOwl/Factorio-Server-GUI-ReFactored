@@ -4,8 +4,28 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
+
+	"github.com/OpenFactorioServerManager/factorio-server-manager/bootstrap"
 )
+
+func TestFactorioCommand(t *testing.T) {
+	const binary = "/game server/bin/factorio"
+	config := bootstrap.Config{GlibcCustom: "true", GlibcLocation: "/lib/ld.so", GlibcLibLoc: "/custom lib"}
+	for _, action := range []string{"--start-server", "--generate-map-preview", "--create"} {
+		args := []string{"--config", "game config.ini", action, "world file"}
+		cmd := factorioCommand(context.Background(), config, binary, args...)
+		want := append([]string{config.GlibcLocation, "--library-path", config.GlibcLibLoc, binary, "--executable-path", binary}, args...)
+		if !reflect.DeepEqual(cmd.Args, want) {
+			t.Errorf("custom loader args = %q, want %q", cmd.Args, want)
+		}
+		cmd = factorioCommand(context.Background(), bootstrap.Config{}, binary, args...)
+		if !reflect.DeepEqual(cmd.Args, append([]string{binary}, args...)) {
+			t.Errorf("direct invocation = %q", cmd.Args)
+		}
+	}
+}
 
 func TestWorldValidation(t *testing.T) {
 	w := WorldOptions{StartingArea: 1, Controls: map[string]ResourceControl{"iron-ore": {1, 1, 1}}}

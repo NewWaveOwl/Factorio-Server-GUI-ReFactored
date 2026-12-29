@@ -2,7 +2,7 @@
 
 This fork binds Factorio RCON to IPv4 loopback using `--rcon-bind` and requires a game version supporting that flag.
 Set `FSM_ADMIN_IP` to a single trusted client IP before starting the manager to restrict the full dashboard, manager API and WebSocket to that client and localhost.
-The check uses the direct TCP peer. Leave the variable unset to retain the upstream dashboard access behavior. A local reverse proxy must enforce its own client restrictions.
+The check uses the direct TCP peer. Without `FSM_ADMIN_IP`, private mode disables VPN sharing but anyone who can reach the dashboard can still sign in with valid credentials. A local reverse proxy must enforce its own client restrictions.
 
 ### VPN and game controls
 
@@ -14,7 +14,11 @@ The dashboard uses HTTP. Use a private, encrypted network and scope the host fir
 
 Stop the selected game before changing settings or generating maps. Preview and creation use its installed mods and the same seed. The generator needs a filesystem that supports hard links, such as NTFS. Existing saves are preserved. Creating a save changes what **Load latest** will select.
 
-On 64-bit Windows, a memory cap limits committed memory for each game or generator process through a [Windows job object](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects). Zero inherits the host limit. A parent job can impose a lower cap. A low value can cause a game to terminate. Windows **Save & stop** needs RCON and a game save completion message. If confirmation times out, check the game log before retrying.
+**Load latest** asks Factorio to load the newest save at startup. **Start all** uses the highlighted choice for each stopped server, including choices made before switching between servers. Map preview and creation use the same custom glibc settings as server startup.
+
+On 64-bit Windows, a memory cap limits committed memory for each game or generator process through a [Windows job object](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects). Zero inherits the host limit. A parent job can impose a lower cap. A low value can cause a game to terminate.
+
+Windows **Save & stop** needs RCON and matching log entries for loading the world, starting its manual save and finishing it. A competing manager save returns a busy error. If confirmation times out, the game keeps running and further saves through the manager wait for the pending result. Check the game log before retrying.
 
 For an isolated acceptance test, build both the Go executable and the web assets with `npm ci` and `npm run build`. Copy the built `app` directory beside the executable. Use a fresh configuration, data directory, server root, game ports and copies of saves. Verify that stopping one game leaves a second game running. Test both sharing modes with a second VPN device and verify that it cannot open the full manager.
 
