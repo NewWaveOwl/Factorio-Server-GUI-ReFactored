@@ -5,11 +5,14 @@ mod inspect;
 mod migration;
 mod mods;
 mod tree;
+mod worlds;
 
 const USAGE: &str = "Usage: refactored inspect --source <snapshot> --dry-run
        refactored import --source <snapshot> --destination <new-lab>
        refactored verify-login --destination <lab>  (JSON on stdin)
-       refactored discover --source <snapshot> --server <id> --cache <directory> --trust-game";
+       refactored discover --source <snapshot> --server <id> --cache <directory> --trust-game
+       refactored worlds --lab <private-directory> [--trust-game]  (JSON on stdin)
+       refactored worlds --lab <private-directory> --watch";
 
 fn output(result: inspect::Check<impl serde::Serialize>) -> ExitCode {
     match result {
@@ -28,6 +31,19 @@ fn output(result: inspect::Check<impl serde::Serialize>) -> ExitCode {
 async fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
+        [cmd, flag, dir, watch]
+            if cmd == "worlds" && flag == "--lab" && !dir.is_empty() && watch == "--watch" =>
+        {
+            output(worlds::watch(Path::new(dir)))
+        }
+        [cmd, flag, dir, rest @ ..]
+            if cmd == "worlds"
+                && flag == "--lab"
+                && !dir.is_empty()
+                && (rest.is_empty() || matches!(rest, [v] if v == "--trust-game")) =>
+        {
+            output(worlds::run(Path::new(dir), !rest.is_empty()))
+        }
         [help] if help == "--help" || help == "-h" => {
             println!("{USAGE}");
             ExitCode::SUCCESS

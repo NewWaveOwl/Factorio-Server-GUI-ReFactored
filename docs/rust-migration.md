@@ -309,6 +309,8 @@ Retire the eight explicit actions with client migration instructions and no redi
 
 ### M4 recovery before deletion
 
+The [M4 local manager](../rust/WORLDS.md) implements this sequence in a private lab. It reuses M3 for disposable game launches. The 28 M4 router inventory entries remain planned for authenticated integration. The local admin commands expose no HTTP routes or viewer data.
+
 1. Create and verify a backup of a stable save using the same archive checks as recovery publication. Record its source instance, world, timestamp, game version, mod manifest and file hash. Preserve an independent recovery copy outside the affected instance root. Treat the backup schedule and pinned metadata separately from save ZIPs.
 2. Restore as a new save in a clean, stopped destination with the required binary and mods. Preserve the source and any existing destination saves. Start the isolated game, check the world and join, save and restart. Demonstrate that a failed restore leaves the prior destination playable. Test pinned backups and retention across a restart.
 3. Add map preview and creation with identical validated inputs, mod set and memory cap. Stage uploads and settings changes. Reject path escapes, oversized or corrupt archives and unexpected overwrites. Publish only complete results. Preserve unknown settings.

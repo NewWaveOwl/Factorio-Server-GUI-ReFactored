@@ -9,7 +9,7 @@ pub mod process;
 mod publication;
 mod rcon;
 mod selection;
-pub use selection::Selection;
+pub use selection::{Selection, allowed as save_name_allowed};
 pub mod fleet;
 
 use std::{

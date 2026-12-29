@@ -1,0 +1,106 @@
+# M4 · Backups, recovery and world management
+
+Use this workflow as the local administrator of **both** instances in a new private lab. Each invocation reads one JSON object from stdin and prints one JSON result. The manager takes an exclusive file lock for the transaction. The lab has its own index, instance directories, recovery vault, exports and temporary game jobs.
+
+Keep the entire lab and copied installation private. Use trusted disposable game and mod directories outside the lab. The game and mods can run native or scripted code. Never point this at a live manager, service directory or a production save. Do not forward requests from a browser. Network authorization, viewer projections and live data binding remain integration work.
+
+## Try it
+
+Build from `rust/` with the repository toolchain. The following uses PowerShell. On Linux use `target/release/refactored` and a memory cap of zero.
+
+```powershell
+cargo build --release --locked
+$cli = "target/release/refactored.exe"
+$lab = "target/world-lab"
+'{"op":"init"}' | & $cli worlds --lab $lab
+$add = '{"op":"add","install":"D:/copies/game","mods":"D:/copies/pack","version":"2.1.28","cap_mib":8192}'
+$one = ($add | & $cli worlds --lab $lab | ConvertFrom-Json).server
+$two = ($add | & $cli worlds --lab $lab | ConvertFrom-Json).server
+@{op="upload";server=$one;file="D:/copies/Factory.zip";name="Factory.zip"} |
+    ConvertTo-Json | & $cli worlds --lab $lab
+$backup = (@{op="backup";server=$one;name="Factory.zip"} |
+    ConvertTo-Json | & $cli worlds --lab $lab | ConvertFrom-Json).backup
+$action = @{kind="restore";source=$one;backup=$backup;destination=$two;name="Recovered.zip"}
+$plan = (@{op="plan";action=$action} | ConvertTo-Json -Depth 8 |
+    & $cli worlds --lab $lab | ConvertFrom-Json)
+$plan | ConvertTo-Json -Depth 8
+```
+
+Review the server IDs, name, scope and digest. Apply only the reviewed action. A change in the index or recovery scope invalidates confirmation.
+
+```powershell
+@{op="apply";action=$action;confirmation=$plan.confirmation} |
+    ConvertTo-Json -Depth 8 | & $cli worlds --lab $lab
+@{op="rehearse";source=$one;backup=$backup;destination=$two} |
+    ConvertTo-Json | & $cli worlds --lab $lab --trust-game
+```
+
+Restore publishes a new save. Rehearsal independently restores the same archive into a disposable working directory using the destination configuration. It checks the copy, starts the world, queries authenticated loopback RCON, publishes a save and confirms exit twice, including a restart from the published ZIP. The indexed saves are unchanged. A player joining from a client is a separate manual qualification.
+
+## Operations
+
+All fields are top-level JSON properties unless shown inside an object. Use the opaque identities returned by the manager. Requests are limited to 64 KiB.
+
+| `op` | Fields and behavior |
+| --- | --- |
+| `init`, `list` | Create a new lab or list existing server IDs. |
+| `add` | `install`, `mods`, `version`, optional `cap_mib`. Register the installation, copy the pack and check enabled dependencies. Use the standard platform executable in `bin/x64`. |
+| `status` | `server`. List logical saves, selected world, settings, configuration, catalog and schedule. |
+| `settings` | `server`, `patch`. Edit `name`, `description`, `max_players` or `auto_pause` for subsequent game jobs. Preserve other template data and opaque mod settings. M3 owns credentials, visibility and saving policy. |
+| `upload` | `server`, unused ZIP `name`, external regular `file`. A valid archive can still require different mods. Rehearse before relying on it. |
+| `select`, `download`, `backup` | `server`, `name`. Use a logical filename or `Load Latest` for newest publication, then ascending name on ties. Selection drives scheduled backups. Downloads return a generated filename in `exports/`. |
+| `backups` | Optional `server` filter. Includes the source, world, Unix timestamp, game version, mod manifest, configuration fingerprints, SHA-256, label, pin and rehearsal proof. |
+| `metadata`, `export` | `source`, `backup`. Metadata accepts `pinned` and/or `label`. Export writes a checked copy to `exports/`. |
+| `schedule` | `server`, `interval_seconds` from 60 through 31536000 and `keep` from 1 through 1000. Set both to zero to disable. |
+| `tick` | `server`. Run one due job. For automatic scheduling run `refactored worlds --lab LAB --watch` in the foreground. It checks every ten seconds. Restart to resume. No service is installed. |
+| `rehearse` | `source`, `backup`, `destination`. Requires `--trust-game`. |
+| `plan`, `apply` | Both take an `action` object. Apply also requires the returned `confirmation`. |
+| `discover` | `server`. Run a fresh prototype dump. Requires `--trust-game`. Failure clears prior controls and preview. |
+| `preview`, `create` | `server`, unused ZIP `name`, `draft`. Both require `--trust-game`. Creation also takes the returned `preview` token. |
+
+### Map editor
+
+Use the output of `discover` for the current instance. Each planet lists its own available controls. A true value permits richness. Unsupported or scripted surfaces have no editable controls. An example draft using no overrides follows.
+
+```json
+{
+  "planet": "nauvis",
+  "settings": {
+    "seed": 91234, "width": 0, "height": 0,
+    "starting_area": 1, "peaceful_mode": false,
+    "autoplace_controls": {}
+  }
+}
+```
+
+Use zero for infinite dimensions or 64–2000000 tiles. Starting area ranges from 0.17 to 6. For each control supply frequency and size, plus optional supported richness, each from 0 through 6. Preview returns a decoded and validated 512 × 512 PNG filename under `exports/`. Reuse the same name, draft, catalog, game, settings, pack and memory limit to create. Changes to the installation or copied mods require a new registration. The [Factorio command line](https://wiki.factorio.com/Command_line_parameters) supports planet choice for previews. Creation is limited to the standard starting planet. Existing terrain is unchanged.
+
+### Recovery and cleanup
+
+| Action kind | Required fields | Scope |
+| --- | --- | --- |
+| `restore` | `source`, `backup`, `destination`, `name` | A new ZIP in a stopped, matching instance. |
+| `delete_save` | `server`, `name` | One exact logical save. |
+| `wipe` | `server` | All indexed saves, selection, pending preview and schedule. |
+| `delete_instance` | `server` | Retire the identity and remove its indexed saves. The vault, copied mods, unrecognized files and shared installation stay intact. |
+| `delete_backup` | `source`, `backup` | One unpinned copy with another rehearsed recovery point for the same content. |
+
+Save deletion, wipe and retirement require a verified independent backup that passed rehearsal for every affected save. Empty scopes are refused. The manager checks stopped state and recovery again at execution. Scheduled retention runs only after publication. It groups identical content by source, name and configuration, excludes pins and manual copies from the count, and protects a rehearsed copy even when that exceeds the requested count.
+
+The vault is outside every instance. Keep an independent off-host copy for disk failure. The [M3 archive checks](crates/runtime/README.md) and a 1 GiB file limit apply. ZIPs are staged and flushed before the index changes. Only indexed files participate in selection. If interrupted, preserve unreferenced files until reviewed. Failed cleanup can leave an orphan after the index commits. If `runs/SERVER` remains, reconcile the process and ownership marker before retiring that working copy. Never remove a live game's files.
+
+**Rollback** — Stop the watcher, confirm all game jobs have exited, preserve needed exports and retire the isolated lab. No Go database, production routes or installed services change.
+
+## Verification
+
+```sh
+cargo build --locked --workspace --bins --examples
+cargo build --locked -p server-runtime --features lab --bin lab-engine
+python tests/worlds.py
+```
+
+For a real game run from `rust/`, build release first. Supply a new output directory for each vanilla and modded run. This copies the game and generates a fresh world. Keep the lab private and allow disk space for the installation, two pack copies and the working copy.
+
+```sh
+python tests/worlds_lab.py --trust-game target/release/refactored.exe NEW_ROOT INSTALL PACK 2.1.28 --cap 8192
+```
