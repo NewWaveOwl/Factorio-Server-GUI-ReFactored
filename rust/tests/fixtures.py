@@ -42,13 +42,25 @@ def instance(root, number, world, modded):
         "root": base,
         "version_dir": directory,
         "factorio_binary": f"{directory}/bin/x64/factorio",
+        "base_mod_dir": f"{directory}/data/base",
         "saves_dir": f"{base}/saves",
         "mods_dir": f"{base}/mods",
+        "mod_pack_dir": f"{base}/mod_packs",
+        "config_dir": f"{base}/config",
+        "config_file": f"{base}/config/config.ini",
         "settings_file": f"{base}/config/server-settings.json",
+        "admin_file": f"{base}/config/server-adminlist.json",
+        "logs_dir": f"{base}/logs",
+        "console_log_file": f"{base}/logs/factorio-server-console.log",
+        "factorio_log": f"{base}/logs/factorio-current.log",
+        "mod_settings_dat": f"{base}/mods/mod-settings.dat",
+        "backups_dir": f"data/backups/{number}",
+        "backup_schedule_file": f"data/backups/{number}/backup-schedule.json",
     }
     binary = root / paths["factorio_binary"]
     binary.parent.mkdir(parents=True, exist_ok=True)
     binary.write_bytes(b"placeholder only")
+    (root / paths["base_mod_dir"]).mkdir(parents=True, exist_ok=True)
     write_json(root / paths["settings_file"], {"game_password": SECRET})
     mods = [{"name": "base", "enabled": True}]
     if modded:

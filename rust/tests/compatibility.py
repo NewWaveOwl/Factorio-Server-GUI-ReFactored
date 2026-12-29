@@ -2,10 +2,12 @@
 import hashlib
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import tempfile
 import unittest
+import warnings
 import zipfile
 from contextlib import closing
 from pathlib import Path
@@ -16,6 +18,15 @@ TARGET = Path(os.environ.get("CARGO_TARGET_DIR", "target")) / "debug"
 SUFFIX = ".exe" if os.name == "nt" else ""
 CLI = TARGET / ("refactored" + SUFFIX)
 CHILD = TARGET / "examples" / ("fake_factorio" + SUFFIX)
+
+
+def link_directory(source, target):
+    if os.name == "nt":
+        # A junction needs no developer mode or elevation on Windows.
+        import _winapi
+        _winapi.CreateJunction(str(target), str(source))
+    else:
+        source.symlink_to(target, target_is_directory=True)
 
 
 def fingerprint(root):
@@ -115,13 +126,105 @@ class Inspection(unittest.TestCase):
     def test_linked_directory(self):
         source = self.root / "servers/instances/1/mods"
         target = source.rename(source.with_name("other-mods"))
-        if os.name == "nt":
-            # A junction needs no developer mode or elevation on Windows.
-            import _winapi
-            _winapi.CreateJunction(str(target), str(source))
-        else:
-            source.symlink_to(target, target_is_directory=True)
+        link_directory(source, target)
         self.assertIn("unsafe snapshot path", str(self.inspect(1)))
+
+    def test_instance_identity_follows_filesystem_case_rules(self):
+        catalog = json.loads(self.catalog.read_text(encoding="utf-8"))
+        original = catalog["servers"][0]
+        instances = self.root / "servers/instances"
+        (instances / "1").rename(instances / "A")
+        alias = (instances / "a").exists()
+        if not alias:
+            shutil.copytree(instances / "A", instances / "a")
+        for name, port in [("A", 34197), ("a", 34200)]:
+            paths = {k: v.replace("instances/1", f"instances/{name}")
+                         .replace("backups/1", f"backups/{name}")
+                     for k, v in original["paths"].items()}
+            row = dict(original, id=name, paths=paths, port=port, rcon_port=port + 10000)
+            if name == "A":
+                catalog["servers"][0] = row
+            else:
+                catalog["servers"].append(row)
+        write_json(self.catalog, catalog)
+        if alias:
+            self.assertIn("duplicate physical instance", str(self.inspect(1)))
+        else:
+            self.assertEqual(self.inspect()["servers"], 3)
+
+    def test_paths_are_owned_by_their_instance_even_when_absent(self):
+        first, second = json.loads(self.catalog.read_text(encoding="utf-8"))["servers"]
+        for field, value in second["paths"].items():
+            if value != first["paths"][field]:
+                with self.subTest(field=field):
+                    self.edit(0, paths={**first["paths"], field: value})
+                    self.inspect(1)
+        self.edit(0, paths={**first["paths"], "base_mod_dir": "data/mods"})
+        self.inspect(1)
+        self.edit(0, paths={**first["paths"], "unknown_file": "data/sqlite.db"})
+        self.inspect(1)
+
+    def test_missing_optional_file_under_external_link(self):
+        external = self.root.parent / "outside"
+        external.mkdir()
+        (self.root / "data/backups").mkdir()
+        link_directory(self.root / "data/backups/1", external)
+        paths = json.loads(self.catalog.read_text(encoding="utf-8"))["servers"][0]["paths"]
+        del paths["backups_dir"]  # Only the absent schedule references this junction.
+        self.edit(0, paths=paths)
+        self.assertIn("unsafe snapshot path", str(self.inspect(1)))
+
+    def test_optional_path_type_and_missing_parent(self):
+        self.inspect()
+        logs = self.root / "servers/instances/1/logs"
+        logs.mkdir()
+        (logs / "factorio-current.log").mkdir()
+        self.assertIn("wrong catalog path type", str(self.inspect(1)))
+
+    def test_manual_windows_install_requires_matching_configuration(self):
+        conf = self.root / "conf.json"
+        config = json.loads(conf.read_text(encoding="utf-8"))
+        manual = "manual install"
+        binary = f"{manual}/bin/x64/factorio.exe"
+        (self.root / binary).parent.mkdir(parents=True)
+        (self.root / binary).write_bytes(b"placeholder")
+        (self.root / manual / "data/base").mkdir(parents=True)
+        paths = json.loads(self.catalog.read_text(encoding="utf-8"))["servers"][0]["paths"]
+        self.edit(0, paths=dict(paths, version_dir=manual, factorio_binary=binary,
+                                base_mod_dir=f"{manual}/data/base"))
+        self.inspect(1)
+        write_json(conf, dict(config, factorio_dir=manual))
+        self.inspect()
+        write_json(conf, dict(config, factorio_dir="servers/instances/2"))
+        self.inspect(1)
+
+    def test_go_save_formats(self):
+        samples = Path(__file__).resolve().parents[2] / "src/factorio_testfiles"
+        for name in ("test_1_1.zip", "test_1_1_14.zip"):
+            with self.subTest(archive=name):
+                shutil.copyfile(samples / name, self.save)
+                self.inspect()
+
+    def test_duplicate_level_entries(self):
+        for other in ("world/level-init.dat", "other/level-init.dat"):
+            with self.subTest(other=other), warnings.catch_warnings():
+                warnings.filterwarnings("ignore", message="Duplicate name:")
+                with zipfile.ZipFile(self.save, "w") as archive:
+                    archive.writestr("world/level-init.dat", b"first")
+                    archive.writestr(other, b"second")
+                self.inspect(1)
+                self.save.write_bytes(self.save.read_bytes().replace(b"first", b"wrong"))
+                self.inspect(1)
+
+    def test_numbered_level_segments(self):
+        for segment in ("level.dat0", "level.dat12"):
+            with self.subTest(segment=segment):
+                with zipfile.ZipFile(self.save, "w") as archive:
+                    archive.writestr("world/level-init.dat", b"header")
+                    archive.writestr(f"world/{segment}", b"segment-data")
+                self.inspect()
+                self.save.write_bytes(self.save.read_bytes().replace(b"segment-data", b"broken-bytes"))
+                self.inspect(1)
 
     def test_corrupt_level_checksum(self):
         with zipfile.ZipFile(self.save, "w") as archive:

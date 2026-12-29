@@ -1,5 +1,6 @@
 mod database;
 mod files;
+mod layout;
 mod saves;
 
 use serde::{Deserialize, Serialize};
@@ -12,6 +13,7 @@ type Check<T> = Result<T, &'static str>;
 
 #[derive(Deserialize)]
 struct Config {
+    factorio_dir: Option<String>,
     servers_root: String,
     sq_lite_database_file: String,
     fsm_data_dir: String,
@@ -82,6 +84,7 @@ async fn inspect(root: &Path, report: &mut Report) -> Check<()> {
         return Err("unsupported catalog version");
     }
 
+    let mut layout = layout::Layout::new(&root, &servers, &config)?;
     let mut ids = HashSet::new();
     let mut game_ports = HashSet::new();
     let mut rcon_ports = HashSet::new();
@@ -98,13 +101,12 @@ async fn inspect(root: &Path, report: &mut Report) -> Check<()> {
         if server.rcon_port == 0 || !rcon_ports.insert(server.rcon_port) {
             report.block(row, "zero or duplicate RCON port");
         }
-        match files::instance(&root, &servers, server) {
+        match layout.instance(server) {
             Ok(count) => report.saves += count,
             Err(problem) => report.block(row, problem),
         }
     }
 
-    files::directory(&root, &config.fsm_data_dir)?;
     let db = files::file(&root, &config.sq_lite_database_file, "missing database")?;
     report.database = Some(database::inspect(&root, &db, &ids).await?);
     Ok(())
