@@ -1,8 +1,8 @@
 # Factorio Server ReFactored · Rust migration plan
 
-**Revised proposal · `rust-migrations` · 29 December 2026**
+**Implementation plan · `rust-development` → `rust-production`**
 
-**Status** — Planning only. The Go manager remains the production baseline. All Rust features, commands, tests and performance targets below are proposed.
+**Status** — M0 is in progress. [Step 1](../rust/README.md) adds synthetic fixtures, a scripted test process, CI and a read-only inspector for rebased snapshots. The Go manager remains the production baseline. Import, process control and the dashboard are still planned.
 
 [Roadmap](#delivery-sequence) · [Architecture](#architecture) · [MVVM](#mvvm-frontend) · [Mods](#mod-compatibility) · [Access](#access-and-vpn-behavior) · [Data transfer](#data-transfer) · [Performance](#performance-targets) · [Release and rollback](#verification-and-release)
 
@@ -20,7 +20,7 @@ The compatibility baseline is [master at ca13cda](https://github.com/NewWaveOwl/
 
 Changes since `ca4c416` affect Windows save recovery, dashboard refresh, save selection and the proposed access and mod workflows. The merged design describes future Rust behavior. Verify the current Go behavior independently in M0.
 
-Keep the existing Go/React work on its own branch. Develop in `rust/` on short branches such as `rust/m0-compatibility` and `rust/m2-dashboard`. Target `rust-migrations` for milestone PRs. Each PR includes its tests, route dispositions, evidence and rollback instructions. Keep production releases independent until M8 approval. Review newer Go changes explicitly at each milestone.
+Develop one reviewable step at a time in `rust/` on `rust-development`. Open each PR against `rust-production`, starting from the reviewed plan at `f9aa706`. Each PR includes its tests, route dispositions, evidence and rollback instructions. Keep production releases independent until M8 approval. Review newer Go changes explicitly at each milestone.
 
 Use the [screen index](app-design.md#screen-index) for acceptance tests. The approved [Figma screens](https://www.figma.com/design/9zfrhgDdZbRJP8Lcs9NgRf/Factorio-Server-GUI-Renewed?node-id=0-1) define the new dashboard and roles. The existing app also has backup, mod, user and maintenance workflows. Port those even where Figma has no screen yet. Keep the **Server / Flat 10** logo, app name and viewer/admin layouts. Use real status, empty, loading, stale and unavailable states everywhere the prototype uses samples.
 
@@ -43,7 +43,7 @@ The evidence in each row is required before enabling that capability. Run game t
 
 ### First implementation PR
 
-Start with M0 and a narrow slice of M1. Add a Cargo workspace, synthetic fixture generator, fake game process, CI and the proposed command below.
+Step 1 covers the test harness and a narrow slice of M1. Run this command from the [Cargo workspace](../rust/README.md) after building the CLI.
 
 ```text
 refactored inspect --source <snapshot> --dry-run
