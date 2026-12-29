@@ -22,6 +22,7 @@ import (
 )
 
 type Server struct {
+	MemoryMiB      int                    `json:"memory_mib"`
 	Cmd            *exec.Cmd              `json:"-"`
 	ID             string                 `json:"id"`
 	Name           string                 `json:"name"`
@@ -79,6 +80,32 @@ func GetFactorioServer() (f *Server) {
 }
 
 func (server *Server) Run() error {
+	if err := server.startProcess(); err != nil {
+		return err
+	}
+	return server.waitProcess()
+}
+
+// Start returns once the child is launched. Map loading and RCON follow asynchronously.
+func (server *Server) Start() error {
+	if err := server.startProcess(); err != nil {
+		return err
+	}
+	go server.waitProcess()
+	return nil
+}
+
+func (server *Server) startProcess() error {
+	if !server.reserve() {
+		return errors.New("server is busy")
+	}
+	defer server.release()
+	if server.GetRunning() {
+		return errors.New("server is already running")
+	}
+	if err := validateLimit(server.MemoryMiB); err != nil {
+		return err
+	}
 	var err error
 	if manager := GetServerManager(); manager != nil {
 		if err := manager.EnsureServerVersion(server); err != nil {
@@ -185,9 +212,6 @@ func (server *Server) Run() error {
 		return err
 	}
 
-	go server.parseRunningCommand(server.StdOut)
-	go server.parseRunningCommand(server.StdErr)
-
 	// Ждём завершения синка модов если он идёт
 	if IsModsSyncingForServer(server.ID) {
 		log.Println("Waiting for mod sync to complete before starting server...")
@@ -197,14 +221,19 @@ func (server *Server) Run() error {
 		log.Println("Mod sync complete, starting server")
 	}
 
-	err = server.Cmd.Start()
+	err = startLimited(server.Cmd, server.MemoryMiB)
 	if err != nil {
 		log.Printf("Factorio process failed to start: %s", err)
 		return err
 	}
+	go server.parseRunningCommand(server.StdOut)
+	go server.parseRunningCommand(server.StdErr)
 	server.SetRunning(true)
+	return nil
+}
 
-	err = server.Cmd.Wait()
+func (server *Server) waitProcess() error {
+	err := server.Cmd.Wait()
 	log.Printf("Factorio process is closed")
 	server.RconConnected = false
 	server.SetRunning(false)
