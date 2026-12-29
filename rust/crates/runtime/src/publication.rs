@@ -62,7 +62,11 @@ impl Stage {
     }
 
     // Never remove the old destination first. A failed rename leaves both files for review.
-    pub fn publish(self, before_commit: impl FnOnce() -> io::Result<()>) -> io::Result<Handle> {
+    pub fn publish(
+        self,
+        probe: impl FnOnce() -> io::Result<()>,
+        before_commit: impl FnOnce(&Path) -> io::Result<()>,
+    ) -> io::Result<Handle> {
         self.check()?;
         let file = regular(&self.target)?;
         if file == self.original {
@@ -73,11 +77,13 @@ impl Stage {
         drop(writer);
         let stamp = fs::metadata(&self.target)?.modified()?;
         save_archive::validate_publication(&self.target).map_err(io::Error::other)?;
-        before_commit()?;
+        probe()?;
         self.check()?;
         if file != regular(&self.target)? || stamp != fs::metadata(&self.target)?.modified()? {
             return Err(io::Error::other("staged file changed"));
         }
+        // Drain after all blocking probes and file checks, directly before replacement.
+        before_commit(&self.target)?;
         fs::rename(&self.target, &self.destination)?;
         let _ = fs::remove_dir(self.target.parent().unwrap());
         Ok(file)

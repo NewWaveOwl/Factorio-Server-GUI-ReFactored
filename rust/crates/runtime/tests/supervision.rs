@@ -1,14 +1,31 @@
 use server_runtime::{State, game::Game, instance::Instance};
 use std::{fs, io::Write, path::Path, time::Duration};
 
+fn segment(data: &[u8]) -> Vec<u8> {
+    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::none());
+    encoder.write_all(data).unwrap();
+    encoder.finish().unwrap()
+}
+
 fn archive(value: &[u8]) -> Vec<u8> {
+    split_archive(value.len() as u64, &[segment(value)])
+}
+
+// Repacking computes a valid outer ZIP CRC even when the inner zlib data is damaged.
+fn split_archive(expected: u64, parts: &[Vec<u8>]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut zip = rawzip::ZipArchiveWriter::new(&mut out);
-    for (name, data) in [
-        ("level-init.dat", &b"init"[..]),
-        ("level.datmetadata", b"metadata"),
-        ("level.dat0", value),
-    ] {
+    let metadata = expected.to_le_bytes();
+    let files = parts
+        .iter()
+        .enumerate()
+        .rev()
+        .map(|(i, data)| (format!("level.dat{i}"), data.as_slice()))
+        .chain([
+            ("level-init.dat".into(), &b"init"[..]),
+            ("level.datmetadata".into(), metadata.as_slice()),
+        ]);
+    for (name, data) in files {
         let (mut file, config) = zip
             .new_file(format!("World/{name}"))
             .compression_method(rawzip::CompressionMethod::STORE)
@@ -23,7 +40,7 @@ fn archive(value: &[u8]) -> Vec<u8> {
     out
 }
 
-fn setup(dir: &Path, cap: u32) -> (Instance, Game) {
+fn prepare(dir: &Path, cap: u32) -> Instance {
     let root = dir.join("work");
     for folder in ["bin/x64", "data/base", "pack"] {
         fs::create_dir_all(dir.join(folder)).unwrap();
@@ -45,6 +62,11 @@ fn setup(dir: &Path, cap: u32) -> (Instance, Game) {
     fs::write(root.join("lab-fixture"), []).unwrap();
     fs::write(root.join("seed.zip"), archive(b"original")).unwrap();
     fs::write(root.join("next.zip"), archive(b"replacement")).unwrap();
+    instance
+}
+
+fn setup(dir: &Path, cap: u32) -> (Instance, Game) {
+    let instance = prepare(dir, cap);
     instance.generate().unwrap();
     let mut game = Game::start(&instance).unwrap();
     game.wait_ready(Duration::from_secs(8)).unwrap();
@@ -135,4 +157,116 @@ fn rejected_disconnected_or_corrupt_saves_never_quit_or_replace_the_original() {
             .count()
             >= 6
     );
+}
+
+fn rejected_attempt(mode: &str, data: Vec<u8>, lost: bool) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("work");
+    let (instance, mut game) = setup(tmp.path(), 0);
+    let original = fs::read(instance.world()).unwrap();
+    fs::write(dir.join("mode"), mode).unwrap();
+    fs::write(dir.join("next.zip"), data).unwrap();
+    let first = game.stop();
+    let state = game.poll().unwrap();
+    fs::write(dir.join("mode"), "").unwrap();
+    fs::write(dir.join("next.zip"), archive(b"valid retry")).unwrap();
+    let retry = lost.then(|| game.stop());
+    if lost {
+        assert!(dir.join(".runtime-owner").exists());
+        assert!(Game::start(&instance).is_err());
+        assert!(game.save().is_err());
+    }
+    // Let the fixture exit independently. An unknown world cannot be stopped by the manager.
+    fs::write(dir.join("exit-fixture"), []).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while !matches!(game.poll().unwrap(), State::Stopped | State::Failed) {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!dir.join(".runtime-owner").exists());
+    assert!(first.is_err(), "accepted {mode}");
+    if let Some(result) = retry {
+        assert!(result.is_err(), "retry forgot world loss");
+        assert_eq!(state, State::Unknown);
+    } else {
+        assert_eq!(state, State::Running);
+    }
+    assert_eq!(fs::read(instance.world()).unwrap(), original);
+    assert!(!dir.join("quit").exists());
+}
+
+#[test]
+fn missing_final_segment_cannot_publish() {
+    rejected_attempt("", split_archive(6, &[segment(b"abc")]), false);
+}
+
+#[test]
+fn truncated_inner_stream_with_valid_zip_crc_cannot_publish() {
+    let mut tail = segment(b"def");
+    tail.pop(); // Only the checksum is truncated. All six payload bytes still inflate.
+    rejected_attempt("", split_archive(6, &[segment(b"abc"), tail]), false);
+}
+
+#[test]
+fn failure_after_finish_cancels_publication() {
+    rejected_attempt("late-failure", archive(b"valid"), false);
+}
+
+#[test]
+fn world_change_blocks_retry() {
+    rejected_attempt("change-world", archive(b"valid"), true);
+}
+
+#[test]
+fn world_change_during_health_check_blocks_publication_and_retry() {
+    rejected_attempt("change-on-probe", archive(b"valid"), true);
+}
+
+#[test]
+fn missing_executable_releases_generator_and_server_reservations() {
+    check_failed_launch(0);
+    #[cfg(all(windows, target_pointer_width = "64"))]
+    check_failed_launch(512);
+}
+
+fn check_failed_launch(cap: u32) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let instance = prepare(dir, cap);
+    let exe = dir.join(format!("bin/x64/factorio{}", std::env::consts::EXE_SUFFIX));
+    let backup = dir.join("offline");
+    let marker = dir.join("work/.runtime-owner");
+    fs::rename(&exe, &backup).unwrap();
+    assert!(instance.generate().is_err());
+    assert!(!marker.exists());
+    fs::rename(&backup, &exe).unwrap();
+    instance.generate().unwrap();
+    fs::rename(&exe, &backup).unwrap();
+    assert!(Game::start(&instance).is_err());
+    assert!(!marker.exists());
+    fs::rename(&backup, &exe).unwrap();
+    let mut game = Game::start(&instance).unwrap();
+    game.wait_ready(Duration::from_secs(8)).unwrap();
+    game.stop().unwrap();
+    game.wait_stopped(Duration::from_secs(5)).unwrap();
+    assert!(!marker.exists());
+}
+
+#[test]
+fn publication_requires_exactly_one_complete_stream_per_segment() {
+    let dir = tempfile::tempdir().unwrap();
+    let save = dir.path().join("split.zip");
+    let first = segment(&vec![42; 65000]);
+    let last = segment(b"end");
+    let check = |size, tail: Vec<u8>| {
+        fs::write(&save, split_archive(size, &[first.clone(), tail])).unwrap();
+        save_archive::validate_publication(&save).is_ok()
+    };
+    assert!(check(65003, last.clone()));
+    assert!(!check(65004, last.clone()));
+    assert!(!check(65002, last.clone()));
+    assert!(!check(65003, [last.clone(), segment(b"extra")].concat()));
+    let mut bad_checksum = last;
+    *bad_checksum.last_mut().unwrap() ^= 1;
+    assert!(!check(65003, bad_checksum));
 }

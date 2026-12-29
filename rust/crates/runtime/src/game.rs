@@ -51,8 +51,7 @@ impl Game {
             .port();
         let mut life = Lifecycle::stopped(instance.root.display().to_string());
         let generation = life.start().map_err(invalid)?;
-        let mut lease = Lease::reserve(instance, "start")?;
-        let mut process = Process::spawn(
+        let (mut lease, mut process) = Lease::reserve(instance, "start")?.spawn(
             instance
                 .command()
                 .args([
@@ -124,7 +123,7 @@ impl Game {
                 match self.events.recv_timeout(Duration::from_millis(100)) {
                     Ok(Event::Loaded(path)) if path == self.world => self.loaded = true,
                     Ok(Event::Loaded(_)) => {
-                        return Err(io::Error::other("unexpected loaded world"));
+                        return self.world_lost();
                     }
                     Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
                         self.poll()?;
@@ -158,11 +157,31 @@ impl Game {
             .query("/players online count", deadline)
     }
 
-    fn drain(&mut self) -> io::Result<()> {
+    // Never let consuming a load event restore the previous world's authority.
+    // Only a confirmed exit and a fresh generation can establish it again.
+    fn world_lost<T>(&mut self) -> io::Result<T> {
+        self.loaded = false;
+        self.life.lost(&self.generation).map_err(invalid)?;
+        self.record("world-unconfirmed")?;
+        Err(io::Error::other("unexpected loaded world"))
+    }
+
+    fn track(&mut self, event: Event, target: Option<&std::path::Path>) -> io::Result<bool> {
+        if matches!(event, Event::Loaded(_)) {
+            return self.world_lost();
+        }
+        self.tracker.event(event, target)
+    }
+
+    fn drain(&mut self, target: Option<&std::path::Path>) -> io::Result<()> {
         loop {
             match self.events.try_recv() {
                 Ok(event) => {
-                    self.tracker.event(event, None)?;
+                    self.track(event, target)?;
+                    // A completed cycle cannot acquire a second start or finish.
+                    if target.is_some() {
+                        return Err(io::Error::other("contradictory save event"));
+                    }
                 }
                 Err(TryRecvError::Empty) if self.tracker.idle() => return Ok(()),
                 Err(TryRecvError::Empty) => return Err(io::Error::other("save in progress")),
@@ -185,7 +204,7 @@ impl Game {
         if self.poll()? != State::Running {
             return Err(io::ErrorKind::NotConnected.into());
         }
-        self.drain()?;
+        self.drain(None)?;
         let stage = Stage::new(&self.world, &self.owner)?;
         let now = Instant::now();
         let request = self.life.request_stop(now).map_err(invalid)?;
@@ -218,7 +237,7 @@ impl Game {
                 .checked_duration_since(Instant::now())
                 .ok_or(io::ErrorKind::TimedOut)?;
             let event = self.events.recv_timeout(left).map_err(invalid)?;
-            if self.tracker.event(event, Some(&stage.target))? {
+            if self.track(event, Some(&stage.target))? {
                 break;
             }
         }
@@ -230,15 +249,17 @@ impl Game {
         {
             return Err(io::Error::other("save incomplete"));
         }
+        self.drain(Some(&stage.target))?;
         self.record("publishing")?;
-        self.owner = stage.publish(|| {
-            self.drain()?;
-            console.query("/players online count", deadline)?;
-            if self.poll()? != State::Saving || Instant::now() >= deadline {
-                return Err(io::Error::other("game or deadline changed"));
-            }
-            Ok(())
-        })?;
+        self.owner = stage.publish(
+            || console.query("/players online count", deadline).map(|_| ()),
+            |target| {
+                if self.poll()? != State::Saving || Instant::now() >= deadline {
+                    return Err(io::Error::other("game or deadline changed"));
+                }
+                self.drain(Some(target))
+            },
+        )?;
         self.record(if stop { "published-quit" } else { "published" })?;
         if self
             .life

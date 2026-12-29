@@ -41,15 +41,29 @@ pub(crate) fn check_cap(cap_mib: u32) -> io::Result<()> {
     Ok(())
 }
 
+pub(crate) struct SpawnFailure {
+    pub error: io::Error,
+    pub may_be_running: bool,
+}
+
+impl SpawnFailure {
+    fn no_child(error: io::Error) -> Self {
+        Self {
+            error,
+            may_be_running: false,
+        }
+    }
+}
+
 impl Process {
-    pub fn spawn(command: &mut Command, cap_mib: u32) -> io::Result<Self> {
-        check_cap(cap_mib)?;
+    pub fn spawn(command: &mut Command, cap_mib: u32) -> Result<Self, SpawnFailure> {
+        check_cap(cap_mib).map_err(SpawnFailure::no_child)?;
         #[cfg(all(windows, target_pointer_width = "64"))]
         if cap_mib != 0 {
             return windows::launch(command, cap_mib);
         }
         Ok(Self {
-            child: command.spawn()?,
+            child: command.spawn().map_err(SpawnFailure::no_child)?,
             #[cfg(all(windows, target_pointer_width = "64"))]
             job: None,
         })
@@ -82,6 +96,7 @@ mod tests {
                 Process::spawn(&mut Command::new("missing"), cap)
                     .err()
                     .unwrap()
+                    .error
                     .kind(),
                 io::ErrorKind::InvalidInput
             );
@@ -91,6 +106,7 @@ mod tests {
             Process::spawn(&mut Command::new("missing"), 512)
                 .err()
                 .unwrap()
+                .error
                 .kind(),
             io::ErrorKind::Unsupported
         );

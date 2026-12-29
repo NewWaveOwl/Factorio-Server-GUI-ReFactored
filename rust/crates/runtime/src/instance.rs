@@ -107,8 +107,7 @@ impl Instance {
         if self.world().try_exists()? {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
-        let mut lease = Lease::reserve(self, "generate")?;
-        let mut process = Process::spawn(
+        let (mut lease, mut process) = Lease::reserve(self, "generate")?.spawn(
             self.command().arg("--create").arg(self.world()),
             self.cap_mib,
         )?;
@@ -172,7 +171,7 @@ fn copy_mods(source: &Path, dest: &Path) -> io::Result<()> {
 }
 
 // A surviving marker means process ownership must be reconciled manually.
-// Drop never removes it. Only a confirmed child exit can release the slot.
+// Drop never removes it. Release requires a failed launch with no child or a confirmed exit.
 pub(crate) struct Lease {
     path: PathBuf,
     file: File,
@@ -182,10 +181,28 @@ impl Lease {
     pub fn reserve(instance: &Instance, action: &str) -> io::Result<Self> {
         instance.check_directories()?;
         let path = instance.root.join(".runtime-owner");
-        let mut file = File::create_new(&path)?;
-        writeln!(file, "{} {action}", nonce()?)?;
-        file.sync_all()?;
-        Ok(Self { path, file })
+        let id = nonce()?;
+        let file = File::create_new(&path)?;
+        let mut lease = Self { path, file };
+        if let Err(error) =
+            writeln!(lease.file, "{id} {action}").and_then(|()| lease.file.sync_all())
+        {
+            lease.release()?;
+            return Err(error);
+        }
+        Ok(lease)
+    }
+
+    pub fn spawn(self, command: &mut Command, cap: u32) -> io::Result<(Self, Process)> {
+        match Process::spawn(command, cap) {
+            Ok(process) => Ok((self, process)),
+            Err(failure) => {
+                if !failure.may_be_running {
+                    self.release()?;
+                }
+                Err(failure.error)
+            }
+        }
     }
     pub fn record(&mut self, phase: &str, pid: u32) -> io::Result<()> {
         writeln!(self.file, "{pid} {phase}")?;

@@ -108,11 +108,11 @@ fn resume(pid: u32) -> io::Result<()> {
     }
 }
 
-pub(super) fn launch(command: &mut Command, mib: u32) -> io::Result<Process> {
-    let job = Job::new(mib)?;
+pub(super) fn launch(command: &mut Command, mib: u32) -> Result<Process, super::SpawnFailure> {
+    let job = Job::new(mib).map_err(super::SpawnFailure::no_child)?;
     let result = command.creation_flags(CREATE_SUSPENDED).spawn();
     command.creation_flags(0);
-    let mut child = result?;
+    let mut child = result.map_err(super::SpawnFailure::no_child)?;
     let bind = || {
         let process = child.as_raw_handle();
         // SAFETY: both handles are owned here and the child is still suspended.
@@ -124,9 +124,13 @@ pub(super) fn launch(command: &mut Command, mib: u32) -> io::Result<Process> {
     };
     if let Err(error) = bind() {
         // Only abort our own unstarted child on setup failure. Never escalate a game timeout.
-        child.kill()?;
-        child.wait()?;
-        return Err(error);
+        if let Err(error) = child.kill().and_then(|()| child.wait()) {
+            return Err(super::SpawnFailure {
+                error,
+                may_be_running: true,
+            });
+        }
+        return Err(super::SpawnFailure::no_child(error));
     }
     Ok(Process {
         child,

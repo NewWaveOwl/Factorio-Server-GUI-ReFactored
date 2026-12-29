@@ -1,9 +1,9 @@
-use flate2::read::DeflateDecoder;
+use flate2::{Decompress, FlushDecompress, Status, read::DeflateDecoder};
 use rawzip::{CompressionMethod, ZipArchive};
 use std::collections::HashSet;
 use std::{
     fs,
-    io::{self, Read},
+    io::{self, BufRead, BufReader, Read},
     path::Path,
 };
 
@@ -33,6 +33,8 @@ pub fn validate_publication(path: &Path) -> Check<()> {
 struct SplitLevel {
     root: Option<String>,
     segments: usize,
+    expected: Option<u64>,
+    inflated: u64,
     extra_bytes: u64,
     names: HashSet<String>,
 }
@@ -65,7 +67,7 @@ impl SplitLevel {
     fn complete(&self, levels: &HashSet<String>) -> bool {
         self.segments > 0
             && levels.contains("level-init.dat")
-            && levels.contains("level.datmetadata")
+            && self.expected == Some(self.inflated)
             && (0..self.segments).all(|i| levels.contains(&format!("level.dat{i}")))
     }
 }
@@ -123,11 +125,15 @@ fn check(path: &Path, publication: bool) -> Check<()> {
         }
         let local = archive.get_entry(entry.wayfinder()).map_err(|_| INVALID)?;
         let reader = local.reader();
+        let split = publication.then_some(&mut split);
         match entry.compression_method() {
-            CompressionMethod::STORE => verify(local.verifying_reader(reader), size)?,
-            CompressionMethod::DEFLATE => {
-                verify(local.verifying_reader(DeflateDecoder::new(reader)), size)?
-            }
+            CompressionMethod::STORE => verify(local.verifying_reader(reader), size, name, split)?,
+            CompressionMethod::DEFLATE => verify(
+                local.verifying_reader(DeflateDecoder::new(reader)),
+                size,
+                name,
+                split,
+            )?,
             _ => return Err("unsupported save compression"),
         }
         if level {
@@ -145,9 +151,53 @@ fn check(path: &Path, publication: bool) -> Check<()> {
     Ok(())
 }
 
-fn verify(reader: impl Read, size: u64) -> Check<()> {
-    // Allow the verifier to reach EOF for the CRC check, but bound output
-    // even when an entry understates its uncompressed size.
-    let read = io::copy(&mut reader.take(size + 1), &mut io::sink()).map_err(|_| INVALID)?;
-    (read == size).then_some(()).ok_or(INVALID)
+fn verify(reader: impl Read, size: u64, name: &str, split: Option<&mut SplitLevel>) -> Check<()> {
+    // Read through the outer verifier to EOF for the ZIP CRC, allowing one
+    // extra byte to detect entries that understate their length.
+    let mut limited = reader.take(size + 1);
+    match split {
+        Some(level) if name == "level.datmetadata" => {
+            let mut bytes = [0; 8];
+            limited.read_exact(&mut bytes).map_err(|_| INVALID)?;
+            let expected = u64::from_le_bytes(bytes);
+            if !(1..=MAX_LEVEL_BYTES).contains(&expected) {
+                return Err(INVALID);
+            }
+            level.expected = Some(expected);
+        }
+        Some(level) if is_segment(name) => {
+            level.inflated += inflate(&mut limited, MAX_LEVEL_BYTES - level.inflated)?;
+        }
+        _ => {}
+    }
+    io::copy(&mut limited, &mut io::sink()).map_err(|_| INVALID)?;
+    (limited.limit() == 1).then_some(()).ok_or(INVALID)
+}
+
+// Each numbered file is itself one complete zlib stream. Counting output
+// alone misses a truncated trailer even if the ZIP entry has a valid CRC.
+fn inflate(reader: impl Read, budget: u64) -> Check<u64> {
+    let mut input = BufReader::new(reader);
+    let mut z = Decompress::new(true);
+    let mut output = [0; 16384];
+    loop {
+        let before = (z.total_in(), z.total_out());
+        let chunk = input.fill_buf().map_err(|_| INVALID)?;
+        let status = z
+            .decompress(chunk, &mut output, FlushDecompress::None)
+            .map_err(|_| INVALID)?;
+        input.consume((z.total_in() - before.0) as usize);
+        if z.total_out() > budget {
+            return Err(INVALID);
+        }
+        if status == Status::StreamEnd {
+            if z.total_out() == 0 || !input.fill_buf().map_err(|_| INVALID)?.is_empty() {
+                return Err(INVALID);
+            }
+            return Ok(z.total_out());
+        }
+        if before == (z.total_in(), z.total_out()) {
+            return Err(INVALID);
+        }
+    }
 }

@@ -17,6 +17,7 @@ windows-sys = { version = "0.61", features = [
 ] }
 
 [dev-dependencies]
+flate2 = "1"
 tempfile = "3"
 rawzip = "0.5.3"
 

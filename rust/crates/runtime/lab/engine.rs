@@ -45,8 +45,15 @@ fn serve(mut s: TcpStream) -> io::Result<bool> {
     }
     respond(&mut s, id, 0, "")?;
     respond(&mut s, id, 2, "")?;
+    let mut change_on_probe = false;
     while let Ok((id, 2, cmd)) = receive(&mut s) {
         if cmd == "/players online count" {
+            if change_on_probe {
+                println!("4.3 Loading map Other.zip: 100 bytes.");
+                io::stdout().flush()?;
+                // Hold the reply while the independent stdout reader receives the event.
+                std::thread::sleep(Duration::from_millis(100));
+            }
             respond(&mut s, id, 0, "Online players (0):")?;
         } else if cmd == "/quit" {
             fs::write("quit", [])?;
@@ -59,6 +66,13 @@ fn serve(mut s: TcpStream) -> io::Result<bool> {
             assert!(token.len() == 32 && token.bytes().all(|b| b.is_ascii_hexdigit()));
             let path = env::current_dir()?.join("saves").join(name);
             let mode = fs::read_to_string("mode").unwrap_or_default();
+            change_on_probe = mode == "change-on-probe";
+            if mode == "change-world" {
+                println!("3.9 Loading map Other.zip: 100 bytes.");
+                io::stdout().flush()?;
+                respond(&mut s, id, 0, "Saving the map")?;
+                continue;
+            }
             respond(&mut s, id + 1, 0, "Saving the map")?;
             if mode == "reject" {
                 respond(&mut s, id, 0, "Failed to save")?;
@@ -73,6 +87,9 @@ fn serve(mut s: TcpStream) -> io::Result<bool> {
             );
             fs::copy("next.zip", &path)?;
             println!("4.1 Info AppManagerStates.cpp:6: Saving finished");
+            if mode == "late-failure" {
+                println!("4.2 Error ParallelScenarioSaver.cpp:158: Saving scenario failed");
+            }
             io::stdout().flush()?;
             if mode == "disconnect" {
                 return Ok(false);
@@ -102,6 +119,9 @@ fn main() -> io::Result<()> {
     io::stdout().flush()?;
     let deadline = Instant::now() + Duration::from_secs(30);
     while Instant::now() < deadline {
+        if Path::new("exit-fixture").exists() {
+            return Ok(());
+        }
         match listener.accept() {
             Ok((s, _)) => {
                 s.set_nonblocking(false)?;
