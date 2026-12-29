@@ -2,14 +2,14 @@
 use serde::Deserialize;
 use server_runtime::{
     Selection,
-    fleet::{Action, Fleet, Policy},
+    fleet::{Action, Fleet, Outcome, Policy},
     instance::Instance,
     logs::LogCursor,
 };
 use std::collections::BTreeMap;
 use std::{
     fs,
-    io::{self, BufRead},
+    io::{self, BufRead, Write},
     sync::mpsc,
     thread,
     time::Duration,
@@ -44,21 +44,38 @@ fn register(fleet: &mut Fleet, id: &str, instance: Instance, config: Config) -> 
     )
 }
 
-fn print_batch(id: &str, logs: &mut LogCursor) -> bool {
+fn print_batch(id: &str, logs: &mut LogCursor) -> io::Result<bool> {
     let batch = logs.read();
+    let mut out = io::stdout().lock();
     if batch.missed > 0 {
-        println!("[{id}] {} lines missed", batch.missed);
+        writeln!(out, "[{id}] {} lines missed", batch.missed)?;
     }
     for line in batch.lines {
-        println!("[{id}] {line}");
+        writeln!(out, "[{id}] {line}")?;
     }
-    batch.closed
+    out.flush()?;
+    Ok(batch.closed)
 }
 
-fn follow(id: String, mut logs: LogCursor) -> mpsc::Sender<()> {
+// A failed log write must wake the operator loop even when stdin is idle.
+type Event = io::Result<Option<String>>;
+
+fn follow(
+    id: String,
+    mut logs: LogCursor,
+    events: mpsc::SyncSender<Event>,
+) -> io::Result<mpsc::Sender<()>> {
     let (stop, rx) = mpsc::channel();
-    thread::spawn(move || {
-        while !print_batch(&id, &mut logs) {
+    thread::Builder::new().spawn(move || {
+        loop {
+            match print_batch(&id, &mut logs) {
+                Ok(true) => break,
+                Err(e) => {
+                    let _ = events.send(Err(e));
+                    break;
+                }
+                Ok(false) => {}
+            }
             if !matches!(
                 rx.recv_timeout(Duration::from_millis(150)),
                 Err(mpsc::RecvTimeoutError::Timeout)
@@ -66,17 +83,22 @@ fn follow(id: String, mut logs: LogCursor) -> mpsc::Sender<()> {
                 break;
             }
         }
-    });
-    stop
+    })?;
+    Ok(stop)
 }
 
-fn all(fleet: &mut Fleet, action: Action) -> bool {
-    let mut success = true;
-    let report = |id: &str, result| match result {
-        Ok(outcome) => println!("{id} {outcome:?}"),
-        Err(e) => {
-            success = false;
-            eprintln!("{id} {e}");
+fn batch(fleet: &mut Fleet, action: Action, output: &mut io::Result<()>) -> Vec<String> {
+    let mut failed = Vec::new();
+    let report = |id: &str, result: io::Result<Outcome>| {
+        // Always consume every result, even if the first report broke the pipe.
+        if result.is_err() {
+            failed.push(id.to_owned());
+        }
+        if output.is_ok() {
+            *output = match result {
+                Ok(outcome) => writeln!(io::stdout(), "{id} {outcome:?}"),
+                Err(e) => writeln!(io::stderr(), "{id} {e}"),
+            };
         }
     };
     if action == Action::Stop {
@@ -84,57 +106,75 @@ fn all(fleet: &mut Fleet, action: Action) -> bool {
     } else {
         fleet.bulk(action, report);
     }
-    success
+    failed
 }
 
+fn all(fleet: &mut Fleet, action: Action) -> io::Result<()> {
+    let mut output = Ok(());
+    batch(fleet, action, &mut output);
+    output
+}
+
+// Command failures are recoverable. Only terminal or worker failures end the session.
 fn dispatch(
     fleet: &mut Fleet,
     line: &str,
     stream: &mut Option<mpsc::Sender<()>>,
+    events: &mpsc::SyncSender<Event>,
 ) -> io::Result<()> {
-    let (id, cmd) = line.split_once(' ').ok_or(io::ErrorKind::InvalidInput)?;
-    let action = match cmd {
-        "start" => Action::Start,
-        "save" => Action::Save,
-        "stop" => Action::Stop,
-        "restart" => Action::Restart,
-        "status" => {
-            println!("{id} {:?}", fleet.status(id)?);
-            return Ok(());
-        }
-        "logs" => {
-            print_batch(id, &mut fleet.logs(id, 25)?);
-            return Ok(());
-        }
-        "follow" => {
-            *stream = Some(follow(id.into(), fleet.logs(id, 10)?));
-            return Ok(());
-        }
-        cmd if cmd.starts_with('/') => {
-            let reply = fleet.console(id, cmd)?;
-            if reply.is_empty() {
-                println!("{id} Command returned no text");
-            } else {
-                println!("{id} {reply}");
-            }
-            return Ok(());
-        }
-        cmd if cmd.starts_with("select ") => return fleet.select(id, selection(&cmd[7..])),
-        _ => return Err(io::ErrorKind::InvalidInput.into()),
+    let Some((id, cmd)) = line.split_once(' ') else {
+        return writeln!(io::stderr(), "Expected an instance and command");
     };
-    if id == "all" {
-        all(fleet, action);
-    } else {
-        println!("{id} {:?}", fleet.execute(id, action)?);
+    let result = match cmd {
+        "status" => fleet.status(id).map(|s| format!("{s:?}")),
+        "logs" | "follow" => match fleet.logs(id, if cmd == "logs" { 25 } else { 10 }) {
+            Ok(mut logs) => {
+                if cmd == "logs" {
+                    print_batch(id, &mut logs)?;
+                } else {
+                    *stream = Some(follow(id.into(), logs, events.clone())?);
+                }
+                return Ok(());
+            }
+            Err(e) => Err(e),
+        },
+        cmd if cmd.starts_with('/') => fleet.console(id, cmd).map(|reply| {
+            if reply.is_empty() {
+                "Command returned no text".into()
+            } else {
+                reply
+            }
+        }),
+        cmd if cmd.starts_with("select ") => fleet
+            .select(id, selection(&cmd[7..]))
+            .map(|()| "Selected".into()),
+        _ => {
+            let action = match cmd {
+                "start" => Action::Start,
+                "save" => Action::Save,
+                "stop" => Action::Stop,
+                "restart" => Action::Restart,
+                _ => return writeln!(io::stderr(), "Unknown command"),
+            };
+            if id == "all" {
+                return all(fleet, action);
+            }
+            fleet
+                .execute(id, action)
+                .map(|outcome| format!("{outcome:?}"))
+        }
+    };
+    match result {
+        Ok(reply) => writeln!(io::stdout(), "{id} {reply}"),
+        Err(e) => writeln!(io::stderr(), "Command failed: {e}"),
     }
-    Ok(())
 }
 
 pub fn run(
     config: &str,
     one: Instance,
     two: Option<Instance>,
-    input: impl BufRead,
+    input: impl BufRead + Send + 'static,
 ) -> io::Result<()> {
     let mut settings: BTreeMap<String, Config> = if config == "-" {
         BTreeMap::new()
@@ -159,48 +199,65 @@ pub fn run(
     if !settings.is_empty() {
         return Err(io::Error::other("unknown instance in lab configuration"));
     }
-    all(&mut fleet, Action::Autostart);
-    println!(
-        "Use one or two with status, start, save, stop, restart, select NAME, logs, follow or /players. Use all for lifecycle actions. exit saves and stops all."
-    );
     session(&mut fleet, input)
 }
 
-fn session(fleet: &mut Fleet, input: impl BufRead) -> io::Result<()> {
-    let mut stream = None;
-    for input in input.lines() {
-        let line = match input {
-            Ok(line) => line,
-            Err(error) => return close(fleet, Err(error)),
-        };
-        match line.as_str() {
-            "unfollow" => stream = None,
-            "exit" => {
-                if all(fleet, Action::Stop) {
-                    return Ok(());
-                }
-                eprintln!("Shutdown incomplete. Check status before retrying.");
-            }
-            _ => {
-                if let Err(error) = dispatch(fleet, &line, &mut stream) {
-                    eprintln!("Command failed: {error}");
-                }
-            }
-        }
-    }
-    close(fleet, Ok(()))
+fn start(fleet: &mut Fleet) -> io::Result<()> {
+    all(fleet, Action::Autostart)?;
+    writeln!(
+        io::stdout(),
+        "Use one or two with status, start, save, stop, restart, select NAME, logs, follow or /players. Use all for lifecycle actions. exit saves and stops all."
+    )
 }
 
-// EOF and terminal errors both end this operator session.
-fn close(fleet: &mut Fleet, input_result: io::Result<()>) -> io::Result<()> {
-    if all(fleet, Action::Stop) {
-        input_result
-    } else {
-        if let Err(error) = input_result {
-            eprintln!("Console input failed: {error}");
+fn session(fleet: &mut Fleet, input: impl BufRead + Send + 'static) -> io::Result<()> {
+    let (events, rx) = mpsc::sync_channel(0);
+    let tx = events.clone();
+    thread::Builder::new().spawn(move || {
+        for line in input.lines() {
+            let failed = line.is_err();
+            if tx.send(line.map(Some)).is_err() || failed {
+                return;
+            }
         }
-        Err(io::Error::other(
-            "input closed with unresolved games. Inspect the ownership markers",
-        ))
+        let _ = tx.send(Ok(None));
+    })?;
+    let mut stream = None;
+    let mut terminal = start(fleet);
+    loop {
+        // Keep all fallible terminal work inside this loop. A read, write or
+        // live-log error must still pass through the same shutdown as EOF.
+        let event = terminal.and_then(|()| rx.recv().map_err(io::Error::other)?);
+        match event {
+            Ok(Some(line)) if line == "unfollow" => {
+                stream = None;
+                terminal = Ok(());
+            }
+            Ok(Some(line)) if line != "exit" && line != "all stop" => {
+                terminal = dispatch(fleet, &line, &mut stream, &events);
+            }
+            end => {
+                let interactive = matches!(end, Ok(Some(_)));
+                let stop_only = matches!(&end, Ok(Some(line)) if line == "all stop");
+                terminal = end.map(|_| ());
+                let unresolved = batch(fleet, Action::Stop, &mut terminal);
+                if stop_only && terminal.is_ok() {
+                    continue;
+                }
+                if unresolved.is_empty() {
+                    return terminal;
+                }
+                if !interactive || terminal.is_err() {
+                    return Err(io::Error::other(format!(
+                        "console closed with unresolved games {}. Inspect ownership markers",
+                        unresolved.join(", ")
+                    )));
+                }
+                writeln!(
+                    io::stderr(),
+                    "Shutdown incomplete. Check status before retrying."
+                )?;
+            }
+        }
     }
 }

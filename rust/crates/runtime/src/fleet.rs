@@ -68,6 +68,11 @@ impl Managed {
         if !matches!(state, State::Starting | State::Running) {
             self.health = Health::Unchecked;
         }
+        // A marker outside our child handle needs reconciliation, even if
+        // it appeared after registration or after the previous game exited.
+        if matches!(state, State::Stopped | State::Failed) && self.instance.has_owner_marker()? {
+            return Ok(State::Unknown);
+        }
         Ok(state)
     }
 
@@ -187,6 +192,12 @@ impl Fleet {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         policy.validate()?;
+        if instance.has_owner_marker()? {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "existing runtime ownership marker requires reconciliation",
+            ));
+        }
         let inner = Arc::new(Mutex::new(Managed {
             instance,
             selection,

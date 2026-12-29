@@ -1,3 +1,4 @@
+mod boundaries;
 mod recovery;
 use super::{archive, prepare};
 use server_runtime::{

@@ -10,7 +10,7 @@ Run from `rust/` on Windows or Linux. The automated tests use the scripted examp
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo test --workspace --locked --all-features
-cargo build --locked --bins --examples
+cargo build --locked --workspace --bins --examples
 python tests/compatibility.py
 ```
 
@@ -60,7 +60,7 @@ exit
 ```
 
 - Select an existing ZIP by filename or use `Load Latest` while stopped. `Load Latest` selects the newest modification time, breaking ties by ascending UTF-8 filename as in Go. Each start batch resolves choices within the respective saves directories before launching. Restart uses the running world. Selections are local to this session.
-- Use `one`, `two` or `all` for start, save, restart and stop. Each result is independent. Busy games reject conflicting operations. Exit, end of input and read failures including invalid UTF-8 attempt a safe stop of each game. Shutdown waits for in-flight watchdog probes independently and reports input errors after cleanup. If a stop fails, `exit` keeps the session open. If input is already closed, inspect any unresolved children manually.
+- Use `one`, `two` or `all` for start, save, restart and stop. Each result is independent. Busy games reject conflicting operations. Exit, end of input, invalid UTF-8 and failed terminal writes trigger a safe stop of each game. A failed live log write also wakes the operator loop while input is idle. Shutdown waits for each watchdog probe independently. If a report fails, cleanup continues for the remaining games. If a stop fails, `exit` keeps the session open. If input is already closed, inspect any unresolved children manually.
 - Target a single game for `/players`, `/players online`, `/players online count`, `/time`, `/evolution`, `/seed` or `/shout MESSAGE`. RCON may return no text. Both `/save` and `/server-save` go through validated publication. Raw quit, load, script, multiline and named save commands are blocked.
 - `logs` shows up to 25 recent lines. `follow` starts with up to 10 lines and closes on a new world or exit. Subscribe again after restart. A slow reader sees a gap count when the 256-line buffer rolls over. Filters redact known launch secrets, common credential labels, path separators, control characters and lines over 2048 bytes. Treat all output as private because arbitrary mod or player text may contain other sensitive information.
 
@@ -74,7 +74,7 @@ exit
 | M3.4 | Every save uses a unique same-volume staging directory. Require matching manual start, engine completion and RCON acknowledgement. Check the connection, file identities, child and queued engine events immediately before atomic replacement. A new world load invalidates this generation, including retries. Authorize quit only after publication. | Both arrival orders, ambiguous output, CRC corruption, empty or truncated data, connection loss before replacement and a locked Windows destination. |
 | M3.5 | For 64-bit Windows, bind the suspended generator or server to its own Job Object, verify membership and the configured process cap, then resume it. Sample working set and private bytes from the process handle. | Real 6144 and 8192 MiB runs plus a 512 MiB fixture beside an uncapped fixture. Zero inherits host policy. Other nonzero values must be 512–1048576 MiB. Unsupported platforms reject caps and leave memory counters unavailable. |
 | M3.6 | Per-game autostart, optional RCON watchdog and independent bulk actions. | Tied save timestamps, duplicate requests, startup recovery on the original PID, partial stop failure, reauthentication and peer isolation tests. |
-| M3.7 | Local command allowlist and bounded per-generation log streams. | Invalid input during operation, safe shutdown during a probe, save validation, command rejection, redaction, gap reporting, reload and restart isolation tests. |
+| M3.7 | Local command allowlist and bounded per-generation log streams. | Invalid input, disconnected output pipes with two games, safe shutdown during a probe, save validation, command rejection, redaction, gap reporting, reload and restart isolation tests. |
 
 The offline inspector keeps its legacy ZIP compatibility rules. Publication uses stricter [split-level checks](../save-archive/src/lib.rs) with one root, contiguous numbered segments, ZIP CRC reads and one complete zlib stream per numbered segment. The total inflated size must equal the unsigned little-endian byte count in the eight-byte metadata entry. Truncated trailers, extra streams and mismatched sizes block publication even when the ZIP CRCs pass. Limits are 65,536 entries, 512 MiB of level entries, 512 MiB of inflated segment data and 512 MiB of other files. ZIP integrity cannot prove a world is playable. The example reopens the result with the same game and mods.
 
@@ -82,4 +82,4 @@ The offline inspector keeps its legacy ZIP compatibility rules. Publication uses
 
 A failed save leaves the running process under its owner and preserves unconfirmed `.fsm-save-*` files for review. A timeout never escalates to a kill. After a lost handle, an interrupted run or an unconfirmed quit, inspect the marker, process identity, ports and copies manually. A PID alone cannot prove ownership. Do not retry on the same root or delete it while a process may still be using it. An interrupted example can leave a game running.
 
-This is a single-owner lab. Durable operation replay after manager restart, authenticated dispatch from the dashboard, imported instance binding, Linux-specific shutdown and custom launchers still require integration. For rollback, confirm the test processes exited and revert the runtime changes. No production data conversion is involved.
+This is a single-owner lab. Fleet registration rejects an existing `.runtime-owner` marker. If a marker appears later without a matching child handle, status becomes `Unknown` and shutdown reports the conflict. Durable operation replay after manager restart, authenticated dispatch from the dashboard, imported instance binding, Linux-specific shutdown and custom launchers still require integration. For rollback, confirm the test processes exited and revert the runtime changes. No production data conversion is involved.

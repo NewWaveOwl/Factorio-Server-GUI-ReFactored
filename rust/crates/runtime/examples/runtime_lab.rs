@@ -2,20 +2,26 @@
 #[path = "runtime_lab/control.rs"]
 mod control;
 use server_runtime::{State, game::Game, instance::Instance};
-use std::{io, path::Path, time::Duration};
+use std::{
+    io::{self, Write},
+    path::Path,
+    time::Duration,
+};
 
+// Rehearsal diagnostics are best effort. A closed pipe must never abandon
+// a running game or prevent the second game from completing its shutdown.
 fn launch(instance: &Instance) -> io::Result<Game> {
     let mut game = Game::start(instance)?;
-    println!("Started {:?}", game.resources()?);
+    let _ = writeln!(io::stdout(), "Started {:?}", game.resources()?);
     game.wait_ready(Duration::from_secs(180))?;
-    println!("RCON ready {:?}", game.resources()?);
+    let _ = writeln!(io::stdout(), "RCON ready {:?}", game.resources()?);
     Ok(game)
 }
 
 fn shutdown(mut game: Game) -> io::Result<()> {
     game.stop()?;
     game.wait_stopped(Duration::from_secs(30))?;
-    println!("Confirmed exit after publication");
+    let _ = writeln!(io::stdout(), "Confirmed exit after publication");
     Ok(())
 }
 
@@ -45,24 +51,28 @@ fn main() -> io::Result<()> {
         let instance =
             Instance::create(Path::new(install), Path::new(pack), &root.join(name), cap)?;
         instance.generate()?;
-        println!("Generated and validated {name}");
+        writeln!(io::stdout(), "Generated and validated {name}")?;
         Ok(instance)
     };
     let one = prepare("one", mods)?;
     let two = others.first().map(|m| prepare("two", m)).transpose()?;
     if let Some(config) = control {
-        return control::run(config, one, two, io::stdin().lock());
+        return control::run(config, one, two, io::BufReader::new(io::stdin()));
     }
     let mut game = launch(&one)?;
     let mut peer = two.as_ref().map(launch).transpose()?;
     game.save()?;
-    println!("Published manual save");
+    let _ = writeln!(io::stdout(), "Published manual save");
     shutdown(game)?;
     if let Some(second) = peer.as_mut() {
         if second.poll()? != State::Running || second.players()?.is_empty() {
             return Err(io::Error::other("second instance lost"));
         }
-        println!("Peer still responding {:?}", second.resources()?);
+        let _ = writeln!(
+            io::stdout(),
+            "Peer still responding {:?}",
+            second.resources()?
+        );
     }
     shutdown(launch(&one)?)?;
     if let (Some(second), Some(instance)) = (peer, two) {

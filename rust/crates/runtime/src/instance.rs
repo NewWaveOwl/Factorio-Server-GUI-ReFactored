@@ -89,6 +89,16 @@ impl Instance {
         Ok(())
     }
 
+    pub(crate) fn has_owner_marker(&self) -> io::Result<bool> {
+        self.check_directories()?;
+        // Even a dangling link blocks the exclusive reservation.
+        match fs::symlink_metadata(self.root.join(".runtime-owner")) {
+            Ok(_) => Ok(true),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
     pub fn world(&self) -> PathBuf {
         self.root.join("saves/World.zip")
     }
