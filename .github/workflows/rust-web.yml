@@ -36,7 +36,7 @@ jobs:
       - run: python bundle.py
       - name: Check viewer in Chromium and WebKit
         run: |
-          python -m pip install playwright==1.60.0
+          python -m pip install playwright==1.60.0 requests
           python -m playwright install --with-deps --only-shell chromium webkit
           python browser_test.py
       - name: Exercise embedded mod workshop
@@ -45,3 +45,24 @@ jobs:
           cd ../..
           cargo build --locked --example fake_discovery
           python tests/workshop_browser.py
+      - name: Test embedded dashboard and isolated access policies
+        working-directory: rust
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --features dashboard --locked --all-targets -- -D warnings
+          cargo test --features dashboard --locked
+          cargo build --features dashboard --locked --bins --examples
+          python tests/dashboard.py
+      - name: Exercise HTTPS sharing inside a disposable Linux network namespace
+        working-directory: rust
+        run: |
+          sudo unshare --net -- bash -eu -c '
+            ip link set lo up
+            ip link add vpn0 type veth peer name vpn1
+            ip address add 192.0.2.1/24 dev vpn0
+            ip address add 192.0.2.2/24 dev vpn1
+            ip address add 192.0.2.3/24 dev vpn1
+            ip link set vpn0 up
+            ip link set vpn1 up
+            exec runuser -u "$1" -- "$2" tests/vpn.py
+          ' isolated "$USER" "$(command -v python)"

@@ -1,5 +1,7 @@
 # M2 · Read-only viewer preview
 
+The instructions here serve static samples. For account management, server-scoped API data and WebSocket updates, use the [embedded dashboard lab](../../DASHBOARD.md).
+
 This standalone Leptos application exercises the [viewer overview](https://www.figma.com/design/9zfrhgDdZbRJP8Lcs9NgRf/Factorio-Server-GUI-Renewed?node-id=11-66) with two fictional running servers. All numbers are sample snapshots. The browser loads only local static assets. Refresh requests a new sample from the in-memory client. No manager, authentication, VPN, WebSocket or Factorio process is involved.
 
 ## Run locally
@@ -29,6 +31,23 @@ python browser_test.py
 
 The browser tests serve `dist/` on an ephemeral loopback port. Chromium and WebKit check failed JavaScript and WASM downloads, 390 px, 414 px and 1160 px layouts, asset dimensions, keyboard focus, refresh and rapid switching with a controlled clock.
 
+## M2.3 · Dashboard navigation
+
+The viewer uses native fragment links so the static host can serve every bookmark. The six destinations share one server selection and one refresh task. Back and Forward follow navigation history. Reload keeps the page and starts a fresh sample session on Orbit Works. The URL carries no account or session state.
+
+| Fragment | Preview |
+| --- | --- |
+| `#overview` | Server metrics, ten-minute sample resource history, map preview, activity and players |
+| `#map`, `#map/Atlas` | Select a player from the list or map to inspect position and time online |
+| `#production` | Compare sample science pack production and consumption per minute |
+| `#research` | Current research, queue and a link back to production |
+| `#mods` | Six example entries from the modded sample and an empty vanilla list |
+| `#saves` | Current save, earlier saves and available backups |
+
+Switching servers clears the player selection. Iron Valley has no map or telemetry fixture and reports those gaps explicitly. The graph and terrain use static design assets, with markers positioned from sample coordinates. Live data, history controls, map layers, search and management actions remain outside this preview.
+
+The navigation wraps into a grid on narrow screens. `browser_test.py` runs the navigation journeys in Chromium and WebKit at 390, 1160 and 1360 px, in addition to the existing overview checks.
+
 ## M2.2 · Reusable components
 
 The [viewer overview](src/views.rs) is the working example. Its components share the Figma viewer palette, type styles, spacing and bevels in [theme.css](theme.css). Keep reusable styles in [components.css](components.css) and page layout in [overview.css](overview.css).
@@ -52,8 +71,8 @@ The web crate has its own Cargo workspace and lockfile so that browser dependenc
 - `viewmodels.rs` owns selection, request identity, retries and display state. Switching servers cancels the previous task. A transient failure keeps only the selected server's last result and retries after five seconds. Denial clears that result and stops retries.
 - `views.rs` and `components.rs` render the current state and send commands to the ViewModel.
 
-The full navigation, history chart, map, account flows, VPN integration and native embedding remain separate steps. To remove this preview, stop its local static server and revert this change. There is no runtime data to migrate.
+Account flows, VPN integration and native embedding remain separate steps. Reverting M2.3 restores the M2.2 overview. There is no runtime data to migrate.
 
 ## Assets
 
-The logo and overview SVGs come from the project's Figma viewer frame. The local Latin WOFF2 files come from Fontsource 5.3.1 packages for Titillium Web, Barlow and Roboto Mono. Their licenses are included in `assets/`.
+The logo, icons, sample terrain, plots and sprite strips come from the project's [Figma viewer frames](../../../docs/app-design.md#dashboard). The local Latin WOFF2 files come from Fontsource 5.3.1 packages for Titillium Web, Barlow and Roboto Mono. Their licenses are included in `assets/`.

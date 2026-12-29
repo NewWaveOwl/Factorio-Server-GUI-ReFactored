@@ -1,0 +1,213 @@
+mod admin;
+mod forms;
+
+use super::{Brand, Page, Route, navigation};
+use crate::components::Metric;
+use crate::viewmodels::live::{LiveVm, Refresh, Screen};
+use leptos::prelude::*;
+use serde_json::{Value, json};
+
+fn text(data: &Value, key: &str) -> String {
+    data[key].as_str().unwrap_or_default().to_owned()
+}
+
+fn metric(data: &Value, key: &str) -> String {
+    data[key]
+        .as_number()
+        .map_or_else(|| "—".into(), ToString::to_string)
+}
+
+fn report(
+    page: Page,
+    title: &'static str,
+    mut rows: Vec<(String, String)>,
+    empty: &'static str,
+    preview: bool,
+) -> impl IntoView {
+    let total = rows.len();
+    if preview {
+        rows.truncate(6)
+    }
+    view! {
+        <section class="panel">
+            <h2>{title}
+                {preview.then(||view!{<a href=page.href()>{format!("View all ({total})")}</a>})}
+            </h2>
+            {rows.is_empty().then(||view!{<p>{empty}</p>})}
+            <ul>{rows.into_iter().map(|(name,value)|view!{<li>{name}<small>{value}</small></li>}).collect_view()}</ul>
+        </section>
+    }
+}
+
+fn details(page: Page, data: &Value, status: &Value) -> impl IntoView + use<> {
+    let server = &data["server"];
+    let rows = |page: Page| -> Vec<(String, String)> {
+        match page {
+            Page::Overview => [
+                ("State", text(status, "state")),
+                ("Source", text(status, "source")),
+                ("Reading age (seconds)", metric(status, "age")),
+                ("Discovered prototypes", metric(server, "prototypes")),
+                ("Selected save", text(server, "selected")),
+                ("Sharing interface", text(data, "network")),
+            ]
+            .into_iter()
+            .map(|(k, v)| (k.into(), if v.is_empty() { "—".into() } else { v }))
+            .collect(),
+            Page::Mods => server["mods"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .map(|(name, v)| {
+                    (
+                        name.clone(),
+                        v.as_str().unwrap_or("Unknown version").to_owned(),
+                    )
+                })
+                .collect(),
+            Page::Saves => ["saves", "backups"]
+                .into_iter()
+                .flat_map(|kind| {
+                    server[kind]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(move |item| {
+                            (
+                                text(item, "name"),
+                                format!("{} · {} bytes", kind, metric(item, "bytes")),
+                            )
+                        })
+                })
+                .collect(),
+            _ => vec![],
+        }
+    };
+    let empty = |page: Page| match page {
+        Page::Mods if server["mods"].is_object() => "No enabled mods",
+        Page::Mods => "Mod information unavailable",
+        Page::Saves => "No saves or backups in this snapshot",
+        _ => "No telemetry for this report. A catalog snapshot contains no live game statistics.",
+    };
+    view! {
+        {(page==Page::Overview).then(||view!{
+            <div class="metrics">
+                <Metric label="Players" icon="Users" value=metric(status,"players") unit=""/>
+                <Metric label="Updates per second" icon="GaugeHigh1" value=metric(status,"ups") unit="UPS"/>
+                <Metric label="CPU load" icon="Microchip" value=metric(status,"cpu_percent") unit="%"/>
+                <Metric label="Memory" icon="Memory" value=metric(status,"memory_mib") unit="MiB"/>
+            </div>
+        })}
+        {report(page,page.label(),rows(page),empty(page),false)}
+        {(page==Page::Overview).then(||view!{
+            {report(Page::Mods,"Enabled mods",rows(Page::Mods),empty(Page::Mods),true)}
+            {report(Page::Saves,"Saves & backups",rows(Page::Saves),empty(Page::Saves),true)}
+        })}
+    }
+}
+
+fn tools(vm: LiveVm, data: &Value, elevated: bool) -> impl IntoView + use<> {
+    let guest = text(data, "user").is_empty();
+    let role = text(data, "role");
+    let interfaces = data["interfaces"].as_array().cloned().unwrap_or_default();
+    let title = format!(
+        "{} · {}",
+        text(&data["server"], "name"),
+        text(&data["server"], "version")
+    );
+    view! {
+        <div class="tools">
+            <strong>{title}</strong>
+            <span>{role}</span>
+            {(!interfaces.is_empty()).then(||view!{
+                <select aria-label="Monitor interface locally" on:change=move |ev|vm.monitor.set(event_target_value(&ev))>
+                    <option value="">"VPN monitor · display only"</option>
+                    {interfaces.into_iter().map(|item|{
+                        let label=format!("{} · {} · {}",text(&item,"name"),text(&item,"address"),if item["up"]==true{"Up"}else{"Down"});
+                        view!{<option selected=vm.monitor.get_untracked()==label value=label.clone()>{label.clone()}</option>}
+                    }).collect_view()}
+                </select>
+            })}
+            <button class="action" on:click=move |_|vm.show(Screen::Dashboard)>"Dashboard"</button>
+            {elevated.then(||view!{<button class="action" on:click=move |_|{
+                vm.show(Screen::Users);vm.submit("admin",json!({}));
+            }>"Users & access"</button>})}
+            {guest.then(||view!{<button class="action" on:click=move |_|vm.show(Screen::Request)>"Request admin access"</button>})}
+            {(!guest).then(||view!{<button class="action" on:click=move |_|vm.show(Screen::Password)>"Password"</button>})}
+            <button class="action" on:click=move |_|vm.submit("logout",json!({}))>"Sign out"</button>
+        </div>
+    }
+}
+
+fn signed_in(vm: LiveVm, route: ReadSignal<Route>, role: &str) -> impl IntoView + use<> {
+    let elevated = matches!(role, "admin" | "owner");
+    view! {
+        {move ||vm.snapshot.with(|data|tools(vm,data,elevated))}
+        {move ||match vm.screen.get(){
+            Screen::Users if elevated=>view!{<div class="panels">{move ||if vm.panel.get().is_null(){
+                view!{<p>"Loading accounts…"</p>}.into_any()
+            }else{admin::users(vm).into_any()}}</div>}.into_any(),
+            Screen::Dashboard | Screen::Users=>view!{
+                <div class="toolbar">{navigation(route)}</div>
+                <div class="panels reports">{move ||vm.snapshot.with(|model|details(route.get().page,model,&vm.status.get()))}</div>
+            }.into_any(),
+            Screen::Request=>view!{<div class="panels">{move ||forms::request(vm)}</div>}.into_any(),
+            Screen::Password=>view!{<div class="panels"><section class="panel">
+                <h2>"Change password"</h2>
+                <forms::Form vm=vm action="password" label="Change password">
+                    {forms::password("current_password","Your password")}{forms::credentials(false)}
+                </forms::Form>
+            </section></div>}.into_any()
+        }}
+    }
+}
+
+pub fn dashboard() -> impl IntoView {
+    let vm = LiveVm::new();
+    let route = Route::observe();
+    // Remount forms even when a new session has the same role and username.
+    // Catalog and interface updates within one session keep existing drafts.
+    let identity = Memo::new(move |_| {
+        vm.snapshot.with(|v| {
+            (!v.is_null()).then(|| {
+                (
+                    text(v, "instance"),
+                    text(v, "session_id"),
+                    text(v, "user"),
+                    text(v, "role"),
+                )
+            })
+        })
+    });
+    view! {
+        <div class="live">
+            <header><Brand/><small class="sample">"ISOLATED PREVIEW"</small></header>
+            <div class="toolbar">
+                <select aria-label="Server" disabled=move ||vm.busy.get()
+                    on:change=move |ev|vm.select(event_target_value(&ev))>
+                    {move ||vm.list.get()["servers"].as_array().into_iter().flatten().map(|s|{
+                        let id=text(s,"id");
+                        view!{<option value=id.clone() selected=vm.instance.get()==id>{text(s,"label")}</option>}
+                    }).collect_view()}
+                </select>
+                {move ||identity.get().is_some().then(||view!{
+                    <button class="action" aria-disabled=move ||(vm.refresh.get()!=Refresh::Idle).to_string()
+                        on:click=move |_|vm.refresh_now()>"Refresh"</button>
+                })}
+                <span role="status">{move ||match vm.refresh.get(){
+                    Refresh::Retrying=>"Stale · Retrying in 5s".to_owned(),
+                    Refresh::Fetching=>"Refreshing…".to_owned(),
+                    Refresh::Idle=>vm.notice.get(),
+                }}</span>
+            </div>
+            <main>{move ||match identity.get(){
+                Some((_,_,_,role))=>signed_in(vm,route,&role).into_any(),
+                None=>view!{<div class="panels">{move ||if vm.refresh.get()==Refresh::Idle {
+                    forms::login(vm).into_any()
+                } else {
+                    view!{<p>"Checking session…"</p>}.into_any()
+                }}</div>}.into_any()
+            }}</main>
+        </div>
+    }
+}

@@ -94,3 +94,14 @@ pub async fn verify_login(target: &Path) -> Check<serde_json::Value> {
     database::verify(&mut db, credentials).await?;
     Ok(serde_json::json!({"password_matches":true,"session_created":false}))
 }
+
+#[cfg(feature = "dashboard")]
+pub(crate) async fn dashboard_source(
+    target: &Path,
+) -> Check<(std::path::PathBuf, SqliteConnection)> {
+    let root = tree::source(target)?;
+    let ready = files::directory(&root, "ready")?;
+    let key = fs::read_to_string(files::file(&root, "intent", CONFLICT)?).map_err(|_| CONFLICT)?;
+    let (_, db) = verified(&ready, &key).await?;
+    Ok((files::directory(&ready, "snapshot")?, db))
+}

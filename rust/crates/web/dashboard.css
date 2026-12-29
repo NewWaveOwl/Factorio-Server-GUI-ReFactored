@@ -1,0 +1,136 @@
+/* Shared dashboard navigation */
+.toolbar nav {
+    display: flex;
+    flex: 1;
+    gap: 6px;
+}
+.toolbar nav a, .open-map, .heading a {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 0 8px;
+    font: var(--heading);
+    text-decoration: none;
+    border-radius: 3px;
+    background: #a5a3a1;
+    color: var(--ink);
+    box-shadow: inset 1px 2px #ffffff54, inset -1px -3px #0006, 0 2px 2px #0009;
+}
+.toolbar nav a { flex: auto; min-height: var(--control-height); white-space: nowrap; }
+.toolbar nav a:hover, .open-map:hover, .heading a:hover { filter: brightness(1.13); }
+.toolbar nav [aria-current], .open-map { background: var(--gold); }
+.open-map, .heading a { margin-left: auto; font-size: 15px; min-height: 30px; padding-inline: 14px; }
+.sprite {
+    display: inline-block;
+    flex: none;
+    width: 24px;
+    aspect-ratio: 1;
+    background-size: 187.5% 100%;
+    background-repeat: no-repeat;
+}
+
+/* Sample map, centered on spawn */
+.terrain {
+    position: relative;
+    aspect-ratio: 944 / 636;
+    background: center / 100% 100% url(assets/32TileGrid.svg),
+                center / cover url(assets/NauvisTerrain.png);
+    box-shadow: inset 1px 2px 4px #0009;
+}
+.terrain.compact {
+    aspect-ratio: 514 / 228;
+    background: center / cover url(assets/NauvisTerrain.png);
+}
+.marker {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    text-decoration: none;
+    color: var(--accent);
+}
+.marker span {
+    position: absolute;
+    bottom: 100%;
+    padding: 1px 10px;
+    background: #191817eb;
+    border-radius: 3px;
+    font: 700 16px/1.4 var(--display);
+}
+.marker::after {
+    content: "";
+    width: 15px;
+    height: 15px;
+    background: currentColor;
+    border: 2px solid var(--ink);
+    border-radius: 50%;
+    box-shadow: 0 2px 5px #000b;
+}
+.marker[aria-current], .marker:hover { box-shadow: 0 0 0 2px currentColor; background: #19181799; }
+.marker[aria-current] span { outline: 1px solid; bottom: 115%; }
+.compact .marker::after { width: 10px; height: 10px; }
+.compact .marker span { bottom: 84%; font-size: 14px; }
+
+/* Orbit Works has a single ten-minute history fixture. */
+.history { background: #111112; padding: 8px 18px 8px 50px; }
+.legend, .ticks { display: flex; gap: 16px; color: var(--muted); font-size: 14px; }
+.legend { justify-content: end; }
+.legend span::before { content: "●"; color: var(--blue); margin-right: 6px; }
+.legend span + span::before { color: var(--gold); }
+.plot {
+    position: relative;
+    aspect-ratio: 722 / 208;
+    margin-block: 8px;
+    background: url(assets/CpuHistory.svg), url(assets/MemoryHistory.svg), url(assets/PlotGrid.svg);
+    background-size: 100% 100%;
+}
+.scale {
+    position: absolute;
+    right: calc(100% + 8px);
+    top: -7px;
+    bottom: -7px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    font: 500 12px var(--mono);
+    color: var(--muted);
+    text-align: right;
+}
+.ticks { justify-content: space-between; }
+.empty { background: var(--panel); color: var(--muted); padding: 24px; margin: 0; text-align: center; }
+main > .empty { width: min(1320px, 100% - 40px); margin: 0 auto 24px; }
+.project { display: flex; gap: var(--gutter); padding: var(--gutter); align-items: center; }
+.project .sprite { width: 74px; background-color: var(--track); }
+.project div { flex: 1; }
+.project h3 { font: var(--heading); color: var(--title); margin: 0; }
+.project progress { width: 100%; display: block; accent-color: var(--green); margin: 8px 0; }
+.panel .mod-row code, .panel .save code { margin-left: 8px; font-size: 14px; min-width: 7ch; text-align: right; }
+.save.current { color: var(--gold); background: #574937; border-left: 4px solid var(--gold); }
+
+@media (max-width: 1359px) {
+    .toolbar nav { flex: 1 0 100%; order: 1; }
+}
+@media (max-width: 840px) {
+    .toolbar nav { display: grid; grid-template-columns: repeat(3, 1fr); }
+    .toolbar nav a { font-size: 16px; }
+}
+@media (max-width: 540px) {
+    .toolbar { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+    .toolbar .server-picker { justify-self: start; }
+    .toolbar .server-picker select { min-width: min(194px, 52vw); padding-inline: 38px; }
+    .history { padding-inline: 40px 12px; }
+    .scale { font-size: 10px; }
+    .scale span:not(:first-child, :last-child) { display: none; }
+    .toolbar .status { justify-self: end; text-align: right; }
+    .toolbar nav { grid-column: 1/-1; grid-template-columns: repeat(2, 1fr); }
+    .toolbar nav a { gap: 5px; padding-inline: 2px; }
+    .toolbar .action { justify-self: start; }
+    .panel .mod-row, .panel .save { font-size: 14px; padding-inline: 10px; gap: 5px; }
+    .panel .mod-row code, .panel .save code { font-size: 12px; min-width: 7ch; margin-left: 0; }
+    .marker span { font-size: 14px; padding-inline: 6px; }
+    .compact .marker span { padding-inline: 4px; font-size: 12px; }
+}

@@ -5,6 +5,7 @@ from pathlib import Path
 from threading import Thread
 
 from playwright.sync_api import expect, sync_playwright
+from navigation_test import check_navigation
 
 ROOT = Path(__file__).resolve().parent
 
@@ -128,5 +129,8 @@ if __name__ == "__main__":
                     for width in (390, 414, 1160):
                         check_overview(browser, url, width)
                         print(f"{engine.name} viewer passed at {width}px")
+                    for width in (390, 1160, 1360):
+                        check_navigation(browser, url, width)
+                        print(f"{engine.name} navigation passed at {width}px")
         finally:
             http.shutdown()
