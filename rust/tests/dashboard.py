@@ -18,6 +18,7 @@ import requests
 from playwright.sync_api import sync_playwright
 
 import dashboard_recovery
+import telemetry
 from compatibility import CLI, TARGET, SUFFIX, fingerprint
 from fixtures import SECRET, generate, write_json
 
@@ -358,6 +359,9 @@ class Dashboard(unittest.TestCase):
                         dashboard_recovery.policy(self, browser, server, otp)
                 finally:
                     browser.close()
+
+    def test_telemetry(self):
+        telemetry.verify(self)
 
     def test_embedded_browser(self):
         self.imported()

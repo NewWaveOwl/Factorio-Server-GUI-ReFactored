@@ -195,8 +195,10 @@ impl LiveVm {
             if !self.current(epoch) {
                 return;
             }
-            self.status
-                .update(|status| status["state"] = json!("stale"));
+            self.status.update(|status| {
+                status["state"] = json!("stale");
+                status["telemetry"] = Value::Null;
+            });
             self.reload(&id, epoch).await;
             // A manual retry may already own the snapshot request.
             loop {
