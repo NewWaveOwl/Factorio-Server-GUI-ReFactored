@@ -102,7 +102,20 @@ See the [screen index and admin request walkthrough](app-design.md) for the view
 
 ### Admin requests
 
-Provide **Become an admin** in the viewer header and sign-in dialog. Accept a name and issue a server-scoped pending request. Track the requesting session separately from the public reference. Keep the viewer read-only. In **Users → New admin requests**, require an existing admin to verify the request against a specific account, reauthenticate and record a single approve or decline decision. Display names and references cannot establish identity. Require a fresh sign-in before using the new role. Test duplicate submissions, concurrent decisions, expiry, bans and cross-server access.
+The [request walkthrough](app-design.md#walk-through-an-admin-request) uses local accounts and a private handoff. No email service is required. Allow local first-owner setup exactly once on an uninitialized installation. Preserve existing owners during import and never expose bootstrap to remote viewers.
+
+| State | Required server behavior |
+| --- | --- |
+| Pending | Accept a unique username and confirmed password of at least eight characters. Reserve the username and store only a [password hash](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html). Bind the pending account to the request ID and server ID. Never replace a password or promote an existing account by name. |
+| Code issued | Generate an unpredictable six-digit code with a secure random source. Deliver it privately to the requester. Store a keyed verifier, keep the key separate from the database and exclude codes and passwords from admin responses, URLs and logs. Use a separate session-bound status lookup. |
+| Waiting for review | Require an authorized admin on the same server to enter the code received over a trusted private channel. Enforce a 15-minute lifetime and a proposed three failed attempts per request across all reviewers. Limit submissions and retries separately. Use the server clock. |
+| Verified | Consume the code atomically. Require the reviewer to confirm the sender’s identity and reauthenticate before approval. A code match alone grants no rights. Bind the decision to the verified request, reviewer and server. |
+| Approved | Activate only the pending account for this server in a single transaction. Require a fresh password sign-in and any server-required 2FA enrollment before granting management access. Keep the original viewer session read-only. |
+| Declined, locked or expired | Grant no rights. Invalidate the code and retire pending credentials. Permit a new request subject to rate limits. Never reopen a terminal request. |
+
+Follow the [OWASP guidance on single-use codes](https://cheatsheetseries.owasp.org/cheatsheets/Multifactor_Authentication_Cheat_Sheet.html) and [per-request authorization](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html). Record request, reviewer, account, server, timestamp and outcome without secrets. Reject self-approval, duplicate submissions, banned accounts, revoked reviewers and cross-server actions.
+
+**Acceptance tests.** Exercise both 2FA states, password length boundaries, leading zeroes, code replay, expiry at 15 minutes and a third failed attempt after reconnecting. Race two verifications and opposing decisions. Confirm only one outcome commits, an existing username cannot be claimed, and a pending viewer cannot reach admin APIs or subscriptions.
 
 ## Migration contracts
 

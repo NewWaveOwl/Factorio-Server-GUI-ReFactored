@@ -17,13 +17,19 @@ Use at least **8 characters** for a new or changed password, including temporary
 
 ## Walk through an admin request
 
-1. Open **Become an admin** from the viewer header or **Admin sign in** dialog. Enter a name and send the request. The prototype uses Mira. The request remains scoped to Orbit Works.
-2. Keep the request reference and stay in viewer mode. A name or a reference alone grants no permissions.
-3. In the same prototype session, use **Admin sign in → Sign in → Admin panel → Users → New admin requests**. Review Mira’s request. Vega is a second sample request available without submitting first.
-4. Verify the requester through a trusted contact and match the reference to a verified manager account. If the user has no account, invite them to enroll before approval. Never grant privileges by matching a display name.
-5. After administrator verification, approve or decline. Approval changes only the verified account’s role on the selected server. The viewer still has to sign in. Declining preserves the existing role.
+**First run.** Create the first owner locally on the host. Only an uninitialized installation offers this step. The owner can review requests immediately. No email service is needed.
 
-**Implementation checks.** Rate-limit submissions, prevent duplicate pending requests, expire old requests and restrict status lookups to the requester. Require an authorized admin to review each decision. Reject self-approval, stale requests, banned accounts and cross-server approvals. Record the server, request, reviewer, target account and outcome. Test permissions on the server following [OWASP authorization guidance](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html).
+1. As a viewer, open **Become an admin** from the header or admin sign-in dialog. Choose a unique username, enter a password of at least eight characters, confirm it and select **Send request**. The new account stays pending with no management permissions.
+2. Share only the six-digit code with an existing admin in a trusted private conversation. Never send the password. The code is valid once, for 15 minutes, on the requested server.
+3. As an existing admin, open **Admin panel → Users → New admin requests**. Confirm that you know the sender through that conversation. Choose **Verify code** for the matching username and enter the digits on the keypad. A matching code links the conversation to a request. The admin still decides whether to trust the requester.
+4. Review the permissions, verify your own admin credentials and select **Approve admin** or **Decline**. Approval activates only the pending account on that server. It cannot change an existing account by matching its name.
+5. As the requester, open **Request status → Admin sign in** and use the new credentials. If the server requires 2FA, enroll an authenticator and verify a fresh code before accessing admin tools. The approval code cannot serve as a sign-in factor.
+
+### Try it in Figma
+
+Use a single prototype session to switch roles. The name and password fields are examples. Submit Mira’s sample request, select **Done**, then use **Admin sign in → Sign in** to review it as the owner. Enter **482917** on the keypad. Vega’s preloaded example uses **713608**. After approving Mira, sign out and check **Request status** as the viewer.
+
+Try **Preview expiry** on the pending screen or enter three incorrect codes. Both leave the user without management access. Restart the prototype to reset its examples. The clock and credential fields are simulated. No credentials or real accounts are created. See the [implementation and test requirements](rust-migration.md#admin-requests).
 
 ## Screen index
 
@@ -51,12 +57,18 @@ Each link opens the corresponding frame in Figma. The dashboard has separate vie
 | --- | --- |
 | [Viewer sign-in](https://www.figma.com/design/9zfrhgDdZbRJP8Lcs9NgRf/Factorio-Server-GUI-Renewed?node-id=47-690) | Enter the optional server-specific viewer password. Sign out after enabling it to preview this screen. |
 | [Admin sign-in](https://www.figma.com/design/9zfrhgDdZbRJP8Lcs9NgRf/Factorio-Server-GUI-Renewed?node-id=12-1416) | Use an account password and the server’s second factor when enabled. |
-| [Become an admin](https://www.figma.com/design/9zfrhgDdZbRJP8Lcs9NgRf/Factorio-Server-GUI-Renewed?node-id=47-725) | Enter a display name and request management access to this server. |
-| [Request pending](https://www.figma.com/design/9zfrhgDdZbRJP8Lcs9NgRf/Factorio-Server-GUI-Renewed?node-id=47-760) | See the submitted name, reference and waiting status. |
+| [Create the server owner](https://www.figma.com/design/9zfrhgDdZbRJP8Lcs9NgRf/Factorio-Server-GUI-Renewed?node-id=54-687) | Initialize the first owner locally without an approval request. |
+| [Become an admin](https://www.figma.com/design/9zfrhgDdZbRJP8Lcs9NgRf/Factorio-Server-GUI-Renewed?node-id=47-725) | Choose a username and confirm the password for a pending account. |
+| [Request pending](https://www.figma.com/design/9zfrhgDdZbRJP8Lcs9NgRf/Factorio-Server-GUI-Renewed?node-id=47-760) | Share a private one-time code. The code disappears after verification. |
 | [Request status](https://www.figma.com/design/9zfrhgDdZbRJP8Lcs9NgRf/Factorio-Server-GUI-Renewed?node-id=47-786) | Check the decision without accessing the admin queue. |
-| [New admin requests](https://www.figma.com/design/9zfrhgDdZbRJP8Lcs9NgRf/Factorio-Server-GUI-Renewed?node-id=47-803) | Review incoming names, references and outcomes from User administration. |
-| [Review Mira](https://www.figma.com/design/9zfrhgDdZbRJP8Lcs9NgRf/Factorio-Server-GUI-Renewed?node-id=47-868) | Verify the newly submitted request against the target account and decide. |
-| [Review Vega](https://www.figma.com/design/9zfrhgDdZbRJP8Lcs9NgRf/Factorio-Server-GUI-Renewed?node-id=47-924) | Try the approval or decline flow with a preloaded request. |
+| [New admin requests](https://www.figma.com/design/9zfrhgDdZbRJP8Lcs9NgRf/Factorio-Server-GUI-Renewed?node-id=47-803) | Review usernames, request ages and decisions. The queue never reveals passwords or codes. |
+| [Verify Mira](https://www.figma.com/design/9zfrhgDdZbRJP8Lcs9NgRf/Factorio-Server-GUI-Renewed?node-id=47-868) | Enter the six-digit code for a newly submitted request. |
+| [Verify Vega](https://www.figma.com/design/9zfrhgDdZbRJP8Lcs9NgRf/Factorio-Server-GUI-Renewed?node-id=47-924) | Try a separate, preloaded request with its own code and attempt counter. |
+| [Approve or decline Mira](https://www.figma.com/design/9zfrhgDdZbRJP8Lcs9NgRf/Factorio-Server-GUI-Renewed?node-id=55-616) | Confirm the admin’s identity and decide on Mira’s verified request. |
+| [Approve or decline Vega](https://www.figma.com/design/9zfrhgDdZbRJP8Lcs9NgRf/Factorio-Server-GUI-Renewed?node-id=55-713) | Review the scope of Vega’s requested permissions and record the decision. |
+| [Invalid code](https://www.figma.com/design/9zfrhgDdZbRJP8Lcs9NgRf/Factorio-Server-GUI-Renewed?node-id=55-810) | Explain expiry or lockout and how to request a fresh code. |
+| [First admin sign-in](https://www.figma.com/design/9zfrhgDdZbRJP8Lcs9NgRf/Factorio-Server-GUI-Renewed?node-id=56-655) | Sign in with the approved account’s own username and password. |
+| [Set up two-factor authentication](https://www.figma.com/design/9zfrhgDdZbRJP8Lcs9NgRf/Factorio-Server-GUI-Renewed?node-id=56-692) | When server 2FA is on, pair an authenticator and verify its first code. |
 
 ### Server policies and VPN
 
