@@ -57,6 +57,18 @@ Use a single deployable manager with internal modules. Share data types between 
 
 **One or all.** Capture the selected save for each stopped instance before bulk start. Validate each selection against that instance. Leave running games alone. Bulk stop reports saved, stopped, skipped and failed games individually. Do not let one timeout block all unrelated games.
 
+### Mod compatibility is a core architectural requirement
+
+Factorio Server ReFactored must adapt to each server's actual game content. Build discovery into M1 and M2 so that the M4 map editor and M6 statistics screens work with modded data from the start. M5 owns installation and refresh of that data.
+
+1. **Discover the active configuration.** Use the server's pinned Factorio executable in an isolated working directory with the same enabled mods, versions, DLC and startup settings. Use [Factorio's prototype dump](https://wiki.factorio.com/Command_line_parameters) where supported. Respect the [settings, prototype and runtime stages](https://lua-api.factorio.com/latest/auxiliary/data-lifecycle.html). Use a version-compatible runtime adapter for save-specific surfaces and scripted behavior. Never execute mod Lua in the manager process.
+2. **Build one catalog per configuration.** Key entries by prototype type and internal name. Keep localized names, icons, dependencies, constraints and supported operations. Invalidate cached data when the binary, mod files, enabled set or startup settings change. Keep runtime observations scoped to the instance and save. If discovery fails, mark stale data and block affected writes until revalidated.
+3. **Generate the editor from the catalog.** Show planet and surface choices with their applicable [map generation settings](https://lua-api.factorio.com/latest/prototypes/PlanetPrototype.html). Expose frequency, size and richness only where the [autoplace control](https://lua-api.factorio.com/latest/prototypes/AutoplaceControl.html) supports them. Use the same catalog for browser controls and backend validation. Preview and create with the same seed, mod set and settings. Invalidate the preview if inputs change. Never assume a planet supports a custom starting location or that a setting changes already generated terrain.
+4. **Respect setting scope.** Render typed inputs with the declared defaults, allowed values and ranges. Distinguish [startup, runtime-global and per-player settings](https://lua-api.factorio.com/latest/classes/LuaSettings.html). Indicate when a restart is required. Preserve unknown fields and opaque mod data during edits, imports and restores.
+5. **Carry content into the dashboard.** Resolve added technologies, science packs, items, fluids, resource statistics and icons by their actual IDs. For custom scripts without a supported interface, show what is unavailable and allow a dedicated adapter. Keep unaffected features usable.
+
+**Release test** — Run a vanilla instance and a modded instance side by side. Include a new resource, a planet or surface, a control without richness, a startup setting that changes content, a modded technology and a scripted feature without an adapter. Verify discovery, preview, creation, load, statistics and a settings round trip. Change the mod set and repeat. Fail the test on cross-server leakage, lost values, obsolete controls or silent replacement with vanilla defaults.
+
 ## Access and VPN behavior
 
 [PR #1 currently allows some guest actions](../src/api/play.go). Replace that permission at the service boundary. The VPN determines which clients can reach a shared dashboard. An authenticated manager role determines who may change the game. Factorio's in-game admin list stays separate.
