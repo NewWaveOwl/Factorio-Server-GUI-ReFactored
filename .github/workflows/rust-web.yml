@@ -2,7 +2,7 @@ name: Rust viewer
 
 on:
   pull_request:
-    branches: [rust-production]
+    branches: [rust-production, rust-m2]
   push:
     branches: [rust-production]
 

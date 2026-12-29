@@ -1,4 +1,4 @@
-# M2.1 · Read-only viewer preview
+# M2 · Read-only viewer preview
 
 This standalone Leptos application exercises the [viewer overview](https://www.figma.com/design/9zfrhgDdZbRJP8Lcs9NgRf/Factorio-Server-GUI-Renewed?node-id=11-66) with two fictional running servers. All numbers are sample snapshots. The browser loads only local static assets. Refresh requests a new sample from the in-memory client. No manager, authentication, VPN, WebSocket or Factorio process is involved.
 
@@ -28,6 +28,20 @@ python browser_test.py
 ```
 
 The browser tests serve `dist/` on an ephemeral loopback port. Chromium and WebKit check failed JavaScript and WASM downloads, 390 px, 414 px and 1160 px layouts, asset dimensions, keyboard focus, refresh and rapid switching with a controlled clock.
+
+## M2.2 · Reusable components
+
+The [viewer overview](src/views.rs) is the working example. Its components share the Figma viewer palette, type styles, spacing and bevels in [theme.css](theme.css). Keep reusable styles in [components.css](components.css) and page layout in [overview.css](overview.css).
+
+| Component | How to use it |
+| --- | --- |
+| `Brand`, `Icon` | Use the bundled Server / Flat logo and decorative SVGs beside text labels. |
+| `ServerPicker` | Supply the available servers and a selection callback. The control passes the selected ID. |
+| `StatusBadge`, `ActionButton` | Bind display text and availability through read-only signals. During a pending operation the action retains focus and ignores activation. |
+| `Panel` | Supply a title, icon, optional caption and children. The title names the accessible region. |
+| `Metric`, `Meter` | Display the original value and unit. Supply a meter for a known limit. The bar clamps to 0–100% and disappears for non-finite values or invalid limits. |
+
+Choose the accent from the metric or player data. Reordering cards or list entries must preserve the corresponding colors. The browser tests verify this using copies of the CPU card and Atlas row. The activity caption demonstrates a per-server value, five minutes on Orbit Works and ten on Iron Valley.
 
 ## Boundaries
 

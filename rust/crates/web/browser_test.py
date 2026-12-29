@@ -21,7 +21,31 @@ def check_load_failure(browser, url, resource):
     page.route(f"**/{resource}", lambda route: route.abort())
     page.goto(url)
     expect(page.get_by_role("alert")).to_contain_text("Unable to load the preview")
+    page.evaluate("document.fonts.ready")
     page.close()
+
+
+def check_components(page):
+    activity = page.get_by_role("region", name="Recent activity")
+    expect(activity).to_contain_text("Autosave every 5 min")
+    cpu = page.get_by_role("region", name="CPU load")
+    expect(cpu.locator(".track div")).to_have_css("background-color", "rgb(255, 195, 98)")
+    atlas = page.locator(".player").filter(has_text="Atlas")
+    expect(atlas.locator("b")).to_have_css("color", "rgb(84, 206, 245)")
+    # Render copies in the first slot without disturbing Leptos-owned nodes.
+    for component, selector, prop in (
+        (cpu, ".track div", "backgroundColor"),
+        (atlas, "b", "color"),
+    ):
+        assert component.evaluate("""(node, [selector, prop]) => {
+            const copy = node.cloneNode(true);
+            const color = el => getComputedStyle(el.querySelector(selector))[prop];
+            const original = color(node);
+            node.parentElement.prepend(copy);
+            const first = color(copy);
+            copy.remove();
+            return original === first;
+        }""", [selector, prop])
 
 
 def check_overview(browser, url, width):
@@ -43,12 +67,13 @@ def check_overview(browser, url, width):
     assert refresh.bounding_box() == position
     expect(page.locator(".player")).to_have_count(4)
     expect(page.locator("footer")).to_contain_text("30 mods")
+    check_components(page)
     page.evaluate("document.fonts.ready")
-    page.wait_for_function("""Array.from(document.images).every(
-        img => img.complete && img.naturalWidth && (
-            !img.getClientRects().length ||
-            (Math.abs(img.width - img.naturalWidth) <= 1 &&
-             Math.abs(img.height - img.naturalHeight) <= 1)))""", timeout=5000)
+    page.evaluate("Promise.all(Array.from(document.images, img => img.decode()))")
+    assert page.evaluate("""Array.from(document.images).every(img =>
+        !img.getClientRects().length ||
+        (Math.abs(img.width - img.naturalWidth) <= 1 &&
+         Math.abs(img.height - img.naturalHeight) <= 1))""")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.keyboard.press("Tab")
     expect(server).to_be_focused()
@@ -60,6 +85,7 @@ def check_overview(browser, url, width):
     page.clock.run_for(150)
     expect(page.get_by_text("No players online")).to_be_visible()
     expect(page.locator("footer")).to_contain_text("Vanilla")
+    expect(page.get_by_role("region", name="Recent activity")).to_contain_text("Autosave every 10 min")
     # Start the slower modded fetch, then return to the vanilla fixture.
     server.select_option("orbit")
     expect(status).to_have_text("Loading…")
@@ -83,6 +109,8 @@ def check_overview(browser, url, width):
     expect(refresh).to_be_enabled()
     expect(refresh).to_be_focused()
     assert refresh.bounding_box() == position
+    # Refresh mounts new image elements. Finish their loads before closing the tab.
+    page.evaluate("Promise.all(Array.from(document.images, img => img.decode()))")
     assert not errors, errors
     page.close()
 

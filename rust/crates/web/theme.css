@@ -1,0 +1,45 @@
+@font-face { font-family: Titillium; font-weight: 700; src: url(assets/titillium-web-latin-700-normal.woff2); }
+@font-face { font-family: Barlow; font-weight: 500; src: url(assets/barlow-latin-500-normal.woff2); }
+@font-face { font-family: Barlow; font-weight: 600; src: url(assets/barlow-latin-600-normal.woff2); }
+@font-face { font-family: Mono; font-weight: 500; src: url(assets/roboto-mono-latin-500-normal.woff2); }
+
+/* Shared palette, type and surfaces from Figma's Viewer / Overview. */
+:root {
+    color-scheme: dark;
+    --canvas: #343233;
+    --header: #393739;
+    --toolbar: #242325;
+    --panel: #434142;
+    --panel-heading: #262526;
+    --track: #211f20;
+    --divider: #615f5f;
+    --text: #f3f1ec;
+    --title: #ffe4bb;
+    --muted: #c4c1bd;
+    --ink: #191817;
+    --gold: #ffc362;
+    --green: #90db73;
+    --blue: #54cef5;
+    --purple: #e3a1ff;
+    --display: Titillium, sans-serif;
+    --body: Barlow, sans-serif;
+    --mono: Mono, monospace;
+    --caption: 500 14px var(--body);
+    --heading: 700 18px/1.25 var(--display);
+    --control-height: 44px;
+    --gutter: 16px;
+    --gap: 10px;
+    --bevel: inset 1px 1px #ffffff30, inset -1px -2px #0007, 0 2px 3px #0008;
+}
+* { box-sizing: border-box; }
+body {
+    background: var(--canvas);
+    color: var(--text);
+    margin: 0;
+    font: 500 16px/1.25 var(--body);
+}
+:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+[data-accent="gold"] { --accent: var(--gold); }
+[data-accent="green"] { --accent: var(--green); }
+[data-accent="blue"] { --accent: var(--blue); }
+[data-accent="purple"] { --accent: var(--purple); }
