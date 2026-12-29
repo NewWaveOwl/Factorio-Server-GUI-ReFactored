@@ -33,5 +33,6 @@ jobs:
       - run: cargo build --locked --workspace --bins --examples
       - run: python tests/compatibility.py
       - run: python tests/migration.py
+      - run: python tests/workshop.py
       - run: cargo build --locked -p server-runtime --features lab --bin lab-engine
       - run: python tests/worlds.py

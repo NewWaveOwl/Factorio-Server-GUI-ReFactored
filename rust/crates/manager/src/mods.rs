@@ -2,7 +2,7 @@
 use crate::inspect::{Check, files};
 use flate2::read::DeflateDecoder;
 use rawzip::{CompressionMethod, ZipArchive};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, io::Read, path::Path};
 
 const INVALID: &str = "invalid installed mod metadata";
@@ -18,19 +18,19 @@ struct Choice {
     enabled: bool,
     version: Option<String>,
 }
-#[derive(Deserialize)]
-struct Info {
-    name: String,
+#[derive(Deserialize, Serialize, Clone)]
+pub(crate) struct Info {
+    pub(crate) name: String,
     // Bundled core metadata has no version. Only enabled selections require one.
     #[serde(default)]
-    version: String,
+    pub(crate) version: String,
     #[serde(default)]
-    factorio_version: String,
+    pub(crate) factorio_version: String,
     #[serde(default)]
-    dependencies: Vec<String>,
+    pub(crate) dependencies: Vec<String>,
 }
 
-fn info_zip(file: &Path) -> Check<Info> {
+pub(crate) fn info_zip(file: &Path) -> Check<Info> {
     let mut buffer = vec![0; rawzip::RECOMMENDED_BUFFER_SIZE];
     let archive = ZipArchive::from_file(fs::File::open(file).map_err(|_| INVALID)?, &mut buffer)
         .map_err(|_| INVALID)?;
@@ -68,7 +68,7 @@ fn info_zip(file: &Path) -> Check<Info> {
     result.ok_or(INVALID)
 }
 
-fn version(text: &str) -> Check<[u32; 3]> {
+pub(crate) fn version(text: &str) -> Check<[u32; 3]> {
     let mut result = [0; 3];
     for (i, n) in text.split('.').enumerate() {
         *result.get_mut(i).ok_or(INVALID)? = n.parse().map_err(|_| INVALID)?;
@@ -76,7 +76,7 @@ fn version(text: &str) -> Check<[u32; 3]> {
     Ok(result)
 }
 
-fn dependency(text: &str, active: &BTreeMap<String, String>) -> Check<()> {
+pub(crate) fn dependency(text: &str, active: &BTreeMap<String, String>) -> Check<()> {
     let text = text.trim();
     // The 2.1 lab loads successfully with absent "+" suggestions.
     let optional = text.starts_with(['?', '+']) || text.starts_with("(?)");

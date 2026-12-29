@@ -13,7 +13,7 @@ jobs:
   web:
     # Playwright 1.60 ships Chromium headless shell for Ubuntu 24.04.
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: rust/crates/web
@@ -39,6 +39,12 @@ jobs:
           python -m pip install playwright==1.60.0 requests
           python -m playwright install --with-deps --only-shell chromium webkit
           python browser_test.py
+      - name: Exercise embedded mod workshop
+        run: |
+          python workshop/build.py
+          cd ../..
+          cargo build --locked --example fake_discovery
+          python tests/workshop_browser.py
       - name: Test embedded dashboard and isolated access policies
         working-directory: rust
         run: |
