@@ -99,6 +99,8 @@ Keep dependencies pointing toward domain rules. The manager wires adapters into 
 
 ## MVVM frontend
 
+[M2.1 viewer preview](../rust/crates/web/README.md) runs independently of the native manager. Its first slice covers server selection, refresh, summary metrics, recent activity and online players using local samples. Authentication, network access and embedded delivery remain pending.
+
 A screen owns a ViewModel for its lifetime. Key cached data by instance identity, access scope and content revision. Discard responses that refer to a previous session or selection. Shared session and connection services live at the application root. Screens consume the same event stream without opening a socket per widget.
 
 | Layer under `crates/web/src/` | Responsibility | Example |

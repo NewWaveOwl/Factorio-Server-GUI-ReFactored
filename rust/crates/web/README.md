@@ -1,0 +1,45 @@
+# M2.1 · Read-only viewer preview
+
+This standalone Leptos application exercises the [viewer overview](https://www.figma.com/design/9zfrhgDdZbRJP8Lcs9NgRf/Factorio-Server-GUI-Renewed?node-id=11-66) with two fictional running servers. All numbers are sample snapshots. The browser loads only local static assets. Refresh requests a new sample from the in-memory client. No manager, authentication, VPN, WebSocket or Factorio process is involved.
+
+## Run locally
+
+From `rust/crates/web`, use the repository Rust toolchain, Python 3.13 and the wasm-bindgen CLI version matching this directory's lockfile.
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.131 --locked
+python bundle.py
+python -m http.server 8080 --bind 127.0.0.1 --directory dist
+```
+
+Open [the local viewer](http://127.0.0.1:8080/). Select **Iron Valley** for the vanilla server with no players. Switch back to **Orbit Works** for the modded sample. Use **Refresh** to keep the current summary visible while loading. The sample modpack labels demonstrate the design only and imply no game or mod compatibility.
+
+## Verify
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+python bundle.py
+python -m pip install playwright==1.60.0
+python -m playwright install chromium --only-shell
+python browser_test.py
+```
+
+The Chromium test serves `dist/` on an ephemeral loopback port. It checks 390 px and 1160 px layouts, asset dimensions, keyboard selection, refresh and rapid switching with a controlled clock.
+
+## Boundaries
+
+The web crate has its own Cargo workspace and lockfile so that browser dependencies build independently of the native inspector. The parent Rust toolchain file applies to both. Keep the CLI version and workflow checksum in sync with the web lockfile.
+
+- `models.rs` defines sample summaries, players and events. Static sample strings will give way to owned, authorized data at integration.
+- `services.rs` provides the asynchronous client interface and simulated snapshots.
+- `viewmodels.rs` owns selection, request identity, retries and display state. Switching servers cancels the previous task. A transient failure keeps only the selected server's last result and retries after five seconds. Denial clears that result and stops retries.
+- `views.rs` and `components.rs` render the current state and send commands to the ViewModel.
+
+The full navigation, history chart, map, account flows, VPN integration and native embedding remain separate steps. To remove this preview, stop its local static server and revert this change. There is no runtime data to migrate.
+
+## Assets
+
+The logo and overview SVGs come from the project's Figma viewer frame. The local Latin WOFF2 files come from Fontsource 5.3.1 packages for Titillium Web, Barlow and Roboto Mono. Their licenses are included in `assets/`.
