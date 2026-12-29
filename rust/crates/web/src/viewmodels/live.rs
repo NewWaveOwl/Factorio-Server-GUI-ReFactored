@@ -141,14 +141,29 @@ impl LiveVm {
     fn accept(self, id: &str, mut value: Value) -> bool {
         if value["schema"] != 1
             || value["instance"] != id
+            || !value["user"].is_string()
+            || !matches!(value["role"].as_str(), Some("admin" | "owner" | "viewer"))
             || !value["server"].is_object()
             || !value["status"].is_object()
         {
             return false;
         }
+        // Another tab can replace the shared cookie. Retire the previous
+        // identity and its outstanding requests before publishing the new one.
+        let changed = self.snapshot.with_untracked(|old| {
+            !old.is_null() && (old["user"] != value["user"] || old["role"] != value["role"])
+        });
+        if changed {
+            self.clear();
+        }
         self.status.set(value["status"].take());
         if self.snapshot.with_untracked(|previous| previous != &value) {
             self.snapshot.set(value);
+        }
+        if self.subscription.with_untracked(Option::is_none) {
+            self.challenge.set(Value::Null);
+            self.subscription
+                .set(Some((id.to_owned(), self.epoch.get_untracked())));
         }
         true
     }
@@ -289,10 +304,7 @@ impl LiveVm {
                         .set("Session closed. Sign in to continue.".into());
                 }
                 Ok(value) if !value["server"].is_null() => {
-                    if self.accept(&id, value) {
-                        self.challenge.set(Value::Null);
-                        self.subscription.set(Some((id, epoch)));
-                    } else {
+                    if !self.accept(&id, value) {
                         self.denied()
                     }
                 }

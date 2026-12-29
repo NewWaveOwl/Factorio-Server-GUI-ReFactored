@@ -8,10 +8,48 @@ def button(page, name):
     return page.get_by_role("button", name=name, exact=True)
 
 
-def sign_in(page):
-    page.locator('input[name="username"]').fill("owner")
+def sign_in(page, username="owner"):
+    page.locator('input[name="username"]').fill(username)
     page.locator('input[name="password"]').first.fill(SECRET)
     button(page, "Sign in").click()
+
+
+def shared_session(case, browser):
+    # Pages in the same context share the server's session cookie.
+    context = browser.new_context()
+    context.set_default_timeout(12000)
+    first, second = context.new_page(), context.new_page()
+    first.goto(case.base)
+    sign_in(first)
+    button(first, "Users & access").click()
+    button(first, "Save access policy").wait_for()
+    accounts = first.locator("li").filter(has_text="owner")
+    accounts.wait_for()
+    first.locator('input[name="username"]').fill("admin-draft")
+
+    second.goto(case.base)
+    button(second, "Open viewer").click()
+    button(first, "Request admin access").wait_for()
+    case.assertEqual(accounts.count(), 0)
+    case.assertEqual(first.locator('input[name="username"], select[name="mode"]').count(), 0)
+    case.assertEqual(button(first, "Users & access").count(), 0)
+    first.get_by_role("link", name="Overview", exact=True).wait_for()
+
+    # The replacement session must also receive subsequent access changes.
+    second.goto(case.base)
+    sign_in(second)
+    button(first, "Users & access").wait_for()
+    case.assertEqual(accounts.count(), 0)
+
+    # A different administrator must not inherit the first account's panel either.
+    button(first, "Users & access").click()
+    accounts.wait_for()
+    second.goto(case.base)
+    sign_in(second, "alternate")
+    first.get_by_role("link", name="Overview", exact=True).wait_for()
+    case.assertEqual(accounts.count(), 0)
+    button(first, "Users & access").wait_for()
+    context.close()
 
 
 def fallback(case, browser):

@@ -298,6 +298,21 @@ class Dashboard(unittest.TestCase):
                           [(reviewer, "approve"), (other, "decline")])
                 self.assertIn(self.post(guest, "track")["status"], ["approved", "declined"])
 
+    def test_browser_shared_session(self):
+        self.imported()
+        self.post(self.admin(), "member", username="alternate", role="admin", operation="create",
+                  current_password=SECRET, **credentials("temporary"))
+        self.post(self.client(), "login", username="alternate", password="temporary",
+                  **credentials(SECRET))
+        with sync_playwright() as runtime:
+            for engine in [runtime.chromium, runtime.webkit]:
+                with self.subTest(engine=engine.name):
+                    browser = engine.launch()
+                    try:
+                        dashboard_recovery.shared_session(self, browser)
+                    finally:
+                        browser.close()
+
     def test_browser_recovery(self):
         self.imported()
         with sync_playwright() as runtime:

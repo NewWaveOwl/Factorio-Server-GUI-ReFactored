@@ -106,10 +106,9 @@ fn details(page: Page, data: &Value, status: &Value) -> impl IntoView + use<> {
     }
 }
 
-fn tools(vm: LiveVm, data: &Value) -> impl IntoView + use<> {
+fn tools(vm: LiveVm, data: &Value, elevated: bool) -> impl IntoView + use<> {
     let guest = text(data, "user").is_empty();
     let role = text(data, "role");
-    let elevated = matches!(role.as_str(), "admin" | "owner");
     let interfaces = data["interfaces"].as_array().cloned().unwrap_or_default();
     let title = format!(
         "{} · {}",
@@ -140,17 +139,18 @@ fn tools(vm: LiveVm, data: &Value) -> impl IntoView + use<> {
     }
 }
 
-fn signed_in(vm: LiveVm, route: ReadSignal<Route>) -> impl IntoView {
+fn signed_in(vm: LiveVm, route: ReadSignal<Route>, role: &str) -> impl IntoView + use<> {
+    let elevated = matches!(role, "admin" | "owner");
     view! {
-        {move ||vm.snapshot.with(|data|tools(vm,data))}
+        {move ||vm.snapshot.with(|data|tools(vm,data,elevated))}
         {move ||match vm.screen.get(){
-            Screen::Dashboard=>view!{
+            Screen::Users if elevated=>view!{<div class="panels">{move ||if vm.panel.get().is_null(){
+                view!{<p>"Loading accounts…"</p>}.into_any()
+            }else{admin::users(vm).into_any()}}</div>}.into_any(),
+            Screen::Dashboard | Screen::Users=>view!{
                 <div class="toolbar">{navigation(route)}</div>
                 <div class="panels reports">{move ||vm.snapshot.with(|model|details(route.get().page,model,&vm.status.get()))}</div>
             }.into_any(),
-            Screen::Users=>view!{<div class="panels">{move ||if vm.panel.get().is_null(){
-                view!{<p>"Loading accounts…"</p>}.into_any()
-            }else{admin::users(vm).into_any()}}</div>}.into_any(),
             Screen::Request=>view!{<div class="panels">{move ||forms::request(vm)}</div>}.into_any(),
             Screen::Password=>view!{<div class="panels"><section class="panel">
                 <h2>"Change password"</h2>
@@ -193,10 +193,9 @@ pub fn dashboard() -> impl IntoView {
                     Refresh::Idle=>vm.notice.get(),
                 }}</span>
             </div>
-            <main>{move ||{
-                if identity.get().is_none(){
-                    view!{<div class="panels">{move ||forms::login(vm)}</div>}.into_any()
-                }else{signed_in(vm,route).into_any()}
+            <main>{move ||match identity.get(){
+                Some((_,_,role))=>signed_in(vm,route,&role).into_any(),
+                None=>view!{<div class="panels">{move ||forms::login(vm)}</div>}.into_any()
             }}</main>
         </div>
     }
