@@ -1,0 +1,18 @@
+[package]
+name = "refactored-web"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Resolve and compile browser dependencies independently of the native manager.
+[workspace]
+resolver = "3"
+
+[dependencies]
+leptos = { version = "0.8", features = ["csr"] }
+gloo-timers = { version = "0.3", features = ["futures"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
