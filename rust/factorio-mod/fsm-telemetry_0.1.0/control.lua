@@ -1,0 +1,112 @@
+-- Never serialize engine objects, commands, chat or credentials. Only the
+-- server writes files. This transient cache is never used to affect gameplay.
+local filename = "fsm-telemetry.json"
+local cache
+
+local function research(force)
+  local data = {force = force.name, queue = {}, packs = {}}
+  local current = force.current_research
+  if current then
+    data.current = current.name
+    data.level = current.level
+    data.progress = force.research_progress
+    for _, pack in pairs(current.research_unit_ingredients) do
+      data.packs[#data.packs + 1] = {name = pack.name, amount = pack.amount}
+    end
+  end
+  for _, next_tech in pairs(force.research_queue or {}) do
+    if next_tech ~= current then
+      data.queue[#data.queue + 1] = next_tech.name
+    end
+  end
+  return data
+end
+
+-- One sample per eight tiles. Do not generate terrain or reveal uncharted chunks.
+local function chart(force, surface)
+  local center = force.get_spawn_position(surface)
+  for _, p in pairs(force.connected_players) do
+    if p.physical_surface == surface then
+      center = p.physical_position
+      break
+    end
+  end
+  local x0, y0 = math.floor(center.x / 8) * 8 - 64, math.floor(center.y / 8) * 8 - 64
+  local cells = {}
+  for y = y0, y0 + 128, 8 do
+    for x = x0, x0 + 128, 8 do
+      local chunk = {math.floor(x / 32), math.floor(y / 32)}
+      local cell = "?"
+      if force.is_chunk_charted(surface, chunk) and surface.is_chunk_generated(chunk) then
+        cell = surface.get_tile(x, y).prototype.fluid and "~" or "."
+      end
+      cells[#cells + 1] = cell
+    end
+  end
+  return {x = x0, y = y0, cells = table.concat(cells)}
+end
+
+local function flows(area, kind, stats, budget)
+  local made, used = stats.input_counts, stats.output_counts
+  local function add(name)
+    budget.left = budget.left - 1
+    if budget.left < 0 then return false end
+    area.flows[#area.flows + 1] = {
+      name = name, kind = kind, made = made[name] or 0, used = used[name] or 0
+    }
+    return true
+  end
+  for name in pairs(made) do
+    if not add(name) then return false end
+  end
+  for name in pairs(used) do
+    if not made[name] and not add(name) then return false end
+  end
+  return true
+end
+
+local function statistics(tick)
+  local data = {stats_tick = tick, research = {}, areas = {}}
+  local budget = {left = 1024}
+  for _, force in pairs(game.forces) do
+    if force.name == "player" or #force.players > 0 then
+      data.research[#data.research + 1] = research(force)
+      for _, surface in pairs(game.surfaces) do
+        if #data.areas >= 32 then return nil end
+        local area = {force = force.name, surface = surface.name, flows = {}, chart = chart(force, surface)}
+        if not flows(area, "item", force.get_item_production_statistics(surface), budget)
+          or not flows(area, "fluid", force.get_fluid_production_statistics(surface), budget) then
+          return nil
+        end
+        data.areas[#data.areas + 1] = area
+      end
+    end
+  end
+  return data
+end
+
+local function snapshot(event)
+  if not cache or event.tick % 600 == 0 then cache = statistics(event.tick) end
+  if not cache or #game.connected_players > 256 then return nil end
+  local players = {}
+  for _, p in pairs(game.connected_players) do
+    local pos = p.physical_position
+    players[#players + 1] = {
+      name = p.name, force = p.force.name, surface = p.physical_surface.name,
+      x = pos.x, y = pos.y
+    }
+  end
+  return helpers.table_to_json{
+    schema = 1, world = tostring(game.default_map_gen_settings.seed),
+    tick = event.tick, sequence = event.tick / 120, stats_tick = cache.stats_tick,
+    players = players, research = cache.research, areas = cache.areas
+  }
+end
+
+script.on_nth_tick(120, function(event)
+  local ok, json = pcall(snapshot, event)
+  if not ok or not json or #json > 262144 then
+    json = '{"schema":1,"unavailable":true}'
+  end
+  helpers.write_file(filename, json .. "\n", false, 0)
+end)
