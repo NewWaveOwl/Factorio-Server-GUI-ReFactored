@@ -1,75 +1,165 @@
 # Factorio Server ReFactored · Rust migration plan
 
-**Proposal for review · No runtime changes**
+**Revised proposal · `rust-migrations` · 29 December 2026**
 
-Build the new manager alongside the existing Go and React app. Ship the first usable preview as a read-only Rust dashboard on a separate port. Prove that the new manager can import a copy of the installation and run two isolated games safely before it controls a real world. Keep the old release available through the rollback rehearsal.
+**Status** — Planning only. The Go manager remains responsible for production. All Rust features, commands, tests and performance targets below are proposed.
+
+[Roadmap](#delivery-sequence) · [Architecture](#architecture) · [MVVM](#mvvm-frontend) · [Access](#access-and-vpn-behavior) · [Data transfer](#data-transfer) · [Performance](#performance-targets) · [Release and rollback](#verification-and-release)
+
+## Decision and scope
+
+Build the new manager alongside the existing Go and React app. Ship the first usable preview on a separate port with read-only game monitoring. Account and sharing changes in the preview affect its isolated database and configuration only. Prove that the new manager can import a copy of the installation and run two isolated games safely before it controls a real world. Keep the old release available through the rollback rehearsal.
 
 **Target** — One native Rust manager per host, serving a Rust web interface over the VPN. Windows x64 first, with Linux and Docker required for full replacement. Factorio remains the official game executable. A small optional Lua mod supplies in-game data. The browser still uses HTML, CSS and generated WebAssembly loader code. No Go service, React runtime, Node server or desktop application is required in the final installation.
 
 [Review the dashboard](https://www.figma.com/proto/9zfrhgDdZbRJP8Lcs9NgRf/Factorio-Server-GUI-Renewed?node-id=11-66&scaling=scale-down-width) · [Track the 133 API entries](rust-route-inventory.csv) · [Inspect the baseline PR](https://github.com/NewWaveOwl/Factorio-Server-GUI-ReFactored/pull/1)
 
-## Scope and baseline
+### Baseline and branch strategy
 
-The inventory uses commit `a38afb0` on `feature/vpn-control-room`. It covers [the router table](../src/api/routes.go), including older aliases for the default server. It excludes uncommitted edits. Refresh the comparison at kickoff and before cutover, particularly save selection in bulk start, the Linux launcher, RCON and shutdown handling. Record the deployed build separately. A draft PR is not evidence of what runs on the host.
+The compatibility baseline is [PR #1 at ca4c416](https://github.com/NewWaveOwl/Factorio-Server-GUI-ReFactored/commit/ca4c4167c026d7de59a8d3d1f4e025cd8455a558). This supersedes `a38afb0` from [the original planning PR](https://github.com/NewWaveOwl/Factorio-Server-GUI-ReFactored/pull/2). The [router table](../src/api/routes.go) still has 133 entries, including aliases. M0 must also capture per-game save choices during bulk start, Windows save correlation, custom glibc launch options for games and generators, and the warning when the trusted admin IP is absent. Record the deployed release separately and repeat the comparison before cutover.
+
+Keep the existing Go/React work on its own branch. Develop in `rust/` on short branches such as `rust/m0-compatibility` and `rust/m2-dashboard`. Target `rust-migrations` for milestone PRs. Each PR includes its tests, route dispositions, evidence and rollback instructions. Keep production releases independent until M8 approval. Review newer Go changes explicitly at each milestone.
 
 The approved [Figma screens](https://www.figma.com/design/9zfrhgDdZbRJP8Lcs9NgRf/Factorio-Server-GUI-Renewed?node-id=0-1) define the new dashboard and roles. The existing app also has backup, mod, user and maintenance workflows. Port those even where Figma has no screen yet. Keep the **Server / Flat 10** logo, app name and viewer/admin layouts. Use real status, empty, loading, stale and unavailable states everywhere the prototype uses samples.
 
 ## Delivery sequence
 
-Each row is a review milestone. Split large rows into small, independently tested PRs. The evidence column is the condition for moving on. M6 feasibility work can start after M2 on a disposable world.
+The evidence in each row is required before enabling that capability. Run game tests on disposable copies through M7. M2.5 is a feasibility decision for M6 and can run alongside M3. A failed telemetry experiment narrows the supported statistics without blocking core server management.
 
 | Stage | Deliverable | Evidence required |
 | --- | --- | --- |
-| M0 · Baseline | Pin the actual release and PR revisions. Record sanitized fixtures, current launch options, HTTP responses, socket events, permissions and UI journeys. Build a fake Factorio child for CI. | Two test roots with distinct saves, ports and IDs. Tests reproduce a successful save, a timeout and an interrupted operation without touching a live game. |
+| M0 · Compatibility | Pin deployed and PR revisions. Capture sanitized launch options, API responses, socket events, permissions and UI journeys. Build a fake Factorio child and a benchmark harness. | Two roots with distinct saves, IDs and ports. Reproduce save success, late confirmation, timeout and interruption. Record performance baselines and audit GET side effects. |
 | M1 · Import | Cargo workspace, CLI, tracing, configuration reader, SQLite importer, path validation and dry-run report. | Import the same snapshot twice. Counts, IDs, pinned versions, file hashes and login results match. Source contents remain unchanged. Invalid references block activation. |
-| M2 · First preview | Axum service and Leptos dashboard. Show instance list, Overview, safe settings, VPN selector, admin sign-in and read-only event stream. | A second VPN device can browse allowed stats. Viewer write attempts fail through HTTP and WebSocket. Switching the monitored VPN changes only that browser. Revocation closes existing streams. |
-| M3 · Game processes | Admin instance creation, edit, wipe/delete, start, save, stop, restart, force kill, bulk actions, memory caps, autostart, watchdog, RCON, console and logs. | Run two copied games. Stop one without interrupting the other. Prove save completion, timeout behavior, crash recovery, memory limits and partial bulk failures. |
-| M4 · Worlds and backups | Game/server settings, seed and resource controls, preview, map creation, save selection, upload/download, deletion, scheduled backups and cross-instance restore. | Start the restored ZIP in a separate instance. Compare preview and creation inputs. Failed writes preserve the previous save, settings and schedule. |
+| M2 · MVVM preview | Serve the embedded Leptos dashboard, Overview, VPN selector, sign-in, user management, local recovery and a read-only status stream. Limit administrative writes to the isolated manager's accounts and sharing policy. | A second VPN device sees only shared data. Test account recovery, last admin protection, revocation and denied writes. Replay late events and disconnect the status source. No preview code can issue game commands. |
+| M2.5 · Telemetry prototype | Use a disposable modded world to try player coordinates, one research sample and one production counter. Render one map layer and chart. | Record version compatibility, join requirements, save portability and cost. Decide which measurements to ship, defer or mark unavailable. Verify the dashboard works with the exporter absent. |
+| M3 · Game processes | Instance creation and editing, start, save, stop, restart, explicit force kill, bulk actions, memory limits, autostart, watchdog, RCON, console and logs. Keep wipe and deletion disabled. | Start two copied games using different saves. Stop one without interrupting the other. Test late saves, timeouts, manager crashes, memory caps, shared resources and partial bulk failures. |
+| M4 · Recovery and worlds | Deliver backup and restore first. Then settings, map preview and creation, save selection, upload/download, scheduling and retention. Enable destructive actions last. | Load a restored save in a separate instance. Test cross-instance restoration and interrupted writes. Prove destructive requests fail without a valid recovery point. Compare preview and creation inputs. |
 | M5 · Versions and mods | Pinned versions and channels, download cache, installs, portal login, library, dependencies, presets, packs, sharing, manifests, mod settings and sync from saves. | Reproduce an installed modded world from its manifest. Test missing dependencies, canceled downloads, interrupted Apply, and a shared version still used by another game. |
 | M6 · Live statistics | Optional Lua exporter, history, map, players, research, production, consumption, resources and local icon resolution. | Compare against in-game values at matching ticks, force, surface and time window. Test mod absent, unsupported versions, paused games, world reloads and overhead on a large save. |
-| M7 · Release candidate | User management, remaining admin UI, help, localization, diagnostics, Windows launcher, Linux startup, Docker images and upgrade instructions. | Clean install and upgrade on Windows and Linux/Docker. Complete every inventory row or approve its replacement. Pass browser, permission, restore and packaging tests. |
+| M7 · Release candidate | Remaining admin screens, help, locale upload, diagnostics, Windows launcher, Linux startup, Docker images and upgrades. | Install and upgrade on clean Windows and Linux hosts and persistent Docker volumes. Test embedded assets, browser flows, accounts, packaging, restore and every route disposition. |
 | M8 · Cutover | Rehearse rollback, then migrate one real instance in a planned maintenance window. Expand after the trial passes. | Reconnect players, verify the new save, complete a scheduled backup and restore it. Roll back a copy including progress made after the switch. |
 
-**First implementation PR** — Start with M0 and a narrow slice of M1. Add the workspace, fixture generator, CI and a proposed `refactored inspect --source <snapshot> --dry-run` command. Print counts, conflicts and missing files. Exclude secret values. No listener, process management, migration writes or live credentials in this PR. The first visual review comes at M2.
+### First implementation PR
 
-### How to split the work
+Start with M0 and a narrow slice of M1. Add a Cargo workspace, synthetic fixture generator, fake game process, CI and the proposed command below.
 
-M5 accounts for 71 of the 133 table entries, including aliases. Split it into version management, library and portal, manifest and dependency resolution, then packs and save synchronization. M4 has 26 entries. Separate settings and world generation from backup and restore so a map editor change cannot hold up recovery testing. Treat process ownership in M3 and telemetry compatibility in M6 as early experiments even though they have fewer routes.
+```text
+refactored inspect --source <snapshot> --dry-run
+```
+
+Open a sanitized snapshot read-only. Report counts, conflicts, missing files, path escapes and unresolved references without printing sensitive values. A clean snapshot succeeds. A blocking conflict produces a nonzero exit and a useful report. Compare the source tree and database before and after both cases. Exclude listeners, live credentials, process control, migration writes and automatic downloads.
+
+### Work breakdown
+
+| Milestone | Existing router rows | Suggested PR boundaries |
+| --- | ---: | --- |
+| M2 | 18 | Account recovery and roles, VPN policy, dashboard and status |
+| M3 | 15 | Process ownership, save/stop, bulk controls, limits and console |
+| M4 | 28 | Backup and restore, world editor, save transfer, deletion safeguards |
+| M5 | 71 | Versions, library and portal, dependencies and manifests, packs and save sync |
+| M7 | 1 | Locale upload, then platform packaging outside the router |
+| **Total** | **133** | Includes default-server aliases. Other contracts are listed separately. |
 
 Estimate the remaining work after M2 using measured delivery time for a complete screen, an imported data set and a tested operation. Before scheduling cutover, also measure the largest world's copy, startup, save and restore times. Route counts describe coverage and cannot predict downtime.
 
 ## Architecture
 
-| Component | Proposed implementation | Responsibility |
-| --- | --- | --- |
-| `domain` | Rust types and Serde | IDs, permissions, lifecycle rules, validation, sanitized viewer responses and versioned event formats. No database rows or secrets in browser types. |
-| `manager` | Tokio, Axum, tracing | HTTP, WebSocket, login, policy checks, operations, audit trail and embedded web assets. One origin for UI and API. |
-| `storage` | SQLite via SQLx, versioned migrations | Import, users, mod relationships, operations and bounded telemetry history. Keep Factorio files in their native formats. |
-| `runtime` | Tokio processes and platform adapters | Instance ownership, RCON, OS limits, network interfaces, filesystem operations and backup scheduler. |
-| `web` | Leptos compiled to WASM, CSS, SVG/Canvas | One responsive dashboard with viewer and admin states, keyboard navigation, charts, map and localization. |
-| `telemetry` | Rust reader plus optional versioned Lua mod | Collect game observations, check freshness, aggregate and publish safe data. Keep game scripts independent of manager credentials. |
+Ship a modular monolith. Axum serves the embedded Leptos application, HTTP API and WebSocket endpoint from one origin. The browser uses Model–View–ViewModel (MVVM). The backend follows Clean Architecture, with application services calling domain rules and using interfaces for storage, process control and event delivery.
 
-Use a single deployable manager with internal modules. Share data types between the API and browser, keeping platform dependencies native-only. Build browser assets separately in CI and embed them in the release. Pin Rust and dependencies. Compare cold load, memory and interaction latency on the actual VPN before committing to the UI bundle size.
+```text
+Browser     Leptos View → ViewModel → client services → HTTP / WebSocket
+                  ↑           ↑               ↓
+                  └── signals ┴── typed browser models
+
+Manager     Axum → application services → domain rules
+                         ↓
+               repository and runtime interfaces
+                  ├── SQLx / SQLite and native files
+                  ├── one Tokio actor per game instance
+                  └── status and optional telemetry readers
+```
+
+### Cargo workspace
+
+| Proposed path under `rust/` | Responsibility |
+| --- | --- |
+| `crates/domain` | IDs, permissions, lifecycle transitions and validation. Pure Rust with no web, database or operating system dependency. |
+| `crates/contracts` | Versioned Serde requests, responses, errors and events shared with WASM. Separate viewer summaries from administrative data. |
+| `crates/application` | Use cases, authorization, operation IDs, audit decisions and interfaces for repositories, process commands, time and status sources. Depends on domain rules. |
+| `crates/manager` | Executable, CLI, configuration, tracing, Axum routes, session middleware, WebSocket transport, embedded assets and wiring of implementations. |
+| `crates/storage` and `migrations/` | SQLx repositories for accounts, mod relationships, operations and history. Transactional imports and native catalog/file adapters. |
+| `crates/runtime` | Tokio actors, process identity, RCON, file operations, platform resource limits, adapters and backup scheduling. |
+| `crates/web` and `assets/` | Leptos, WebAssembly, CSS, SVG and Canvas. Compile browser assets separately and embed them in the native executable. |
+| `crates/telemetry` and `factorio-mod/` | Bounded snapshot ingestion, validation and aggregation. Version the optional Lua exporter independently. |
+| `tests/` | Fixtures, fake game, compatibility, browser, integration and recovery suites. Keep real saves and proprietary assets outside the repository. |
+
+Keep dependencies pointing toward domain rules. The manager wires adapters into application interfaces. SQLx rows, process handles, private configuration and credentials stay native. Build the web crate independently in CI to catch native dependencies leaking into WASM. Pin the Rust toolchain and lockfile. Introduce each crate when its first use case lands.
+
+## MVVM frontend
+
+A screen owns a ViewModel for its lifetime. Shared session and connection services live at the application root. Screens consume the same event stream without opening a socket per widget.
+
+| Layer under `crates/web/src/` | Responsibility | Example |
+| --- | --- | --- |
+| `models/` | Represent validated data and freshness in plain Rust. | `ServerSummary`, `StatusSample`, `PlayerPosition` |
+| `services/` | Fetch typed snapshots, send authorized requests, decode events and manage reconnects. Provide fake implementations for tests. | `ServerClient`, `SessionClient`, `EventStream` |
+| `viewmodels/` | Own reactive signals, derived display state, form validation, pending operations, errors and user commands. | `DashboardVm`, `ServerVm`, `LiveMapVm` |
+| `views/` | Bind Leptos components to read-only signals and invoke ViewModel commands. Keep network calls and business rules out of views. | Overview, server detail, research, users |
+| `components/` | Reusable visual elements with typed inputs and callbacks. | Status badge, map canvas, chart, confirmation dialog |
+
+### Screen contracts
+
+| Screen | What the ViewModel owns | Acceptance test |
+| --- | --- | --- |
+| Overview and VPN | Selected server and monitored interface, current summaries, source age and reconnect state | Switching A to B while A is loading never replaces B with A's response. Changing the monitored VPN leaves host policy untouched. |
+| Sign-in and accounts | Session, role, visible actions, validation and recovery messages | Revoking an admin clears restricted state and closes privileged subscriptions. Reloading cannot restore cached admin data. |
+| Server control | Selected save per server, proposed memory cap, confirmation and operation progress | A double click produces one operation. A timeout keeps the last confirmed game state visible with an error. |
+| Worlds and backups | Draft settings, preview identity, restore destination and confirmation | Editing the seed invalidates an older preview. Changing destination resets confirmation. |
+| Mods and versions | Desired and installed versions, dependency conflicts, staged changes and progress | A missing dependency blocks Apply and leaves the installed set intact. |
+| Map, research and production | World, force, surface, selected player, time window and chart data | Changing world or rewinding the save discards incompatible samples. Missing data displays as unavailable. |
+
+**Example flow** — In M3, an administrator clicks **Save and stop**. The view calls `ServerVm.save_and_stop()`. The ViewModel marks that instance pending and the client sends its ID and an operation key. Axum authenticates the request. The application checks role and ownership and dispatches to the instance actor. The actor confirms a fresh save and process exit. The ViewModel displays **Stopped** only after receiving authoritative confirmation. A timeout displays the failure and never triggers a kill.
+
+Test ViewModels with a fake client, a controllable clock and deterministic events. Cancel subscriptions on disposal, discard late responses and resynchronize after sequence gaps. Browser tests cover keyboard navigation, focus, empty, loading, stale and error states, and the Figma layouts at 390 px and 1160 px. Review a working chart, map interaction and initial WASM load in M2 or M2.5 before expanding the UI.
+
+## Status and process ownership
+
+### M2 preview data
+
+[Go stores running state in memory](../src/factorio/server.go). The [catalog](../src/factorio/manager.go) describes configuration and the last selected save. A catalog alone cannot establish whether a game is running.
+
+1. Import a snapshot for the server list. Start with **Unknown** for process state. Use explicitly labeled event replay only in tests and demos.
+2. For live preview on an isolated host, use an optional adapter that reads a versioned status snapshot published by a test build of Go to a dedicated, access-controlled directory. Go replaces each snapshot atomically. Rust gets read-only access to that directory, with no command channel or administrator credentials. Keep this adapter disabled by default. If unavailable, retain **Unknown** and defer live status until M3.
+3. Each event carries a schema version, source, instance ID, generation, sequence and observation time. Record receipt time locally. Reject duplicates and old generations. On a gap request a fresh snapshot. After three missed heartbeats mark the last reading **Stale**, show its age and disable dependent actions. Never infer **Stopped** from a lost connection.
+4. At M3 handoff, stop the Go feed for that instance. Only its Rust actor may publish authoritative process state after verifying ownership. Never merge two owners' events. Validate the transition with out-of-order events and a manager restart.
+
+### M3 runtime
 
 **One owner per instance.** Give each server its own serialized operation queue, process handle, generation ID and bounded event stream. Reject conflicting operations as busy. Coordinate shared installs and catalog writes across instances. Persist operation IDs so retries cannot start a second game. After a manager crash, validate process identity, ports and ownership before resuming. If uncertain, block startup and report the conflict. Never target the default game for an unknown ID.
 
-**Process lifecycle.** Track stopped, starting, running, saving, stopping, failed and unknown. A restart waits for a confirmed stop and process exit. Bind RCON to loopback. On Windows, require a fresh engine save completion from the same game generation before quitting. Reject stale output and chat lookalikes. On timeout or disconnect leave the game running and report the failure. Never escalate automatically to kill. Test Linux shutdown separately. Preserve the per-instance Windows [Job Object](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects) limit for the game and generator, including zero for inherit, and check the effective cap. Report unsupported platforms explicitly. A cap is not reserved RAM.
+**Process lifecycle.** Track stopped, starting, running, saving, stopping, failed and unknown. A restart waits for a confirmed stop and process exit. Bind RCON to loopback. On Windows, require a fresh engine save completion from the same game generation before quitting. Reject stale output and chat lookalikes. On timeout or disconnect leave the game running and report the failure. Never escalate automatically to kill. Test Linux shutdown separately. Preserve the per-instance Windows [Job Object](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects) limit for the game and generator, including zero for inherit, and check the effective cap. Report unsupported platforms explicitly. Explain that the cap limits usage without reserving RAM.
 
 **One or all.** Capture the selected save for each stopped instance before bulk start. Validate each selection against that instance. Leave running games alone. Bulk stop reports saved, stopped, skipped and failed games individually. Do not let one timeout block all unrelated games.
 
+**Recovery from interruption** — Journal the operation ID, instance identity, generation and phase before triggering an external effect. On retry return the recorded result or reconcile current state. Serialize operations within each actor and use a separate lock for shared versions and catalog changes. Keep slow clients off the actor's command queue. On event overflow request a fresh snapshot. Recheck permissions before queued commands execute.
+
+**Specific baseline tests** — Reproduce [manual and late Windows saves](../src/factorio/server_windows.go), [bulk selection](../src/api/play.go) and [custom Linux launches](../src/factorio/server_linux.go). A delayed completion from a timed-out request cannot satisfy a later save. Require an explicit administrator confirmation for force kill and warn about unsaved progress.
+
 ## Access and VPN behavior
 
-[PR #1 currently allows some guest actions](../src/api/play.go). Replace that permission at the service boundary. The VPN determines which clients can reach a shared dashboard. An authenticated manager role determines who may change the game. Factorio's in-game admin list stays separate.
+[PR #1 currently allows some guest actions](../src/api/play.go). Replace that permission at the service boundary. The VPN policy determines which clients can reach a shared dashboard. An authenticated manager role determines who may change the game. Factorio's in-game admin list stays separate.
 
 | Action | Allowed VPN viewer | Signed-in manager admin |
 | --- | --- | --- |
-| View all game statistics, player map and non-sensitive settings for shared servers | Yes | Yes |
+| View statistics, player map and approved summary fields for shared servers | Yes | Yes |
 | Switch monitored VPN, server, surface, player or chart interval | Local preference | Local preference |
 | Change server VPN or sharing rules | No | Only from a trusted management address or localhost |
 | Start, stop, restart, save, create a map, change memory or edit settings | No | Yes |
 | Read raw logs, manage users, access console, download saves, manage mods and backups | No | Yes |
 
-- Import `private` as private and `admins` as login-only. Convert `everyone` to viewer-only sharing on the existing validated network. Never widen a network. Missing, malformed or ambiguous adapter rules keep sharing off until reviewed.
+**Account lifecycle in M2** — Support sign-in, logout, account listing, creation, password change and removal. Protect the last active administrator, including concurrent changes. Preserve recognized roles, give regular users viewer permissions and flag unknown roles for review without granting management rights. Provide a local recovery command for an authorized host operator with the manager stopped. Revoke affected sessions after a reset, removal or demotion. Record the operator, action, scope, result and time without logging secrets. Test recovery on an isolated installation before enabling network sharing.
+
+- Import `private` as trusted-host access only and `admins` as administrator login only. Convert `everyone` to viewer-only sharing on the existing validated network. An eligible peer gains read access only to the explicitly shared instances. Never widen a network. If the trusted management address is missing, keep recovery local and display a setup warning. Missing, malformed or ambiguous adapter rules keep sharing off until reviewed.
 - Show Radmin VPN, Tailscale, ZeroTier and WireGuard when available. Detect actual adapters, allow custom names, and clearly distinguish installed, interface up, reachable and unknown. Do not infer group membership from an IP. The selector in the header only changes the local display.
 - An admin can select the sharing interface and peer range in Settings. Show affected clients and keep local recovery available. Validate both the direct peer and local destination against the selected active adapter, then revoke obsolete sessions. Treat the game bind address as a separate setting with a restart preview.
 - Joining or disconnecting a provider is a separate optional integration. Verify each provider's supported control interface and permissions in a lab before offering it. Keep monitoring functional without elevated privileges. Never silently reroute the host or disconnect the active administrator.
@@ -80,7 +170,22 @@ Use a single deployable manager with internal modules. Share data types between 
 
 The [CSV](rust-route-inventory.csv) has one row per Go `apiRoutes` entry. `Go ServerOff` records the existing middleware flag. Recheck running-state requirements in each Rust operation. The target columns describe proposed behavior. `Viewer summary` means a filtered response. `App metadata` is limited to the admitted dashboard. `Own session` only affects the caller.
 
-Use versioned routes under `/api/v1` and explicit server IDs for every game operation. Consolidate old aliases after identifying consumers. For example, replace the two save-removal GETs with `DELETE /api/v1/servers/{id}/saves/{name}`. Retire all eight mutating GETs with clear migration instructions and no redirect that performs a write. Record replacement path, test and PR link for each row as work lands. Do not expose legacy routes to regain guest write access.
+Use versioned routes under `/api/v1` and explicit server IDs for game operations. Identify callers before consolidating aliases. Record replacement paths, tests and PR links as work lands. For privileged operations enforce target identity, current role, lifecycle and recovery requirements in the application service regardless of the old middleware flag. Never restore guest writes through a legacy alias.
+
+### GET requests and side effects
+
+Eight legacy GET entries explicitly request a change. Seven additional reads can initialize database rows, directories or files. These are known cases to test in M0. Audit the remaining handlers and their helpers on both populated and empty fixtures.
+
+| Go routes or actions | Rows | Required Rust behavior |
+| --- | ---: | --- |
+| Scoped and default save creation and removal | 4 | Use `POST /api/v1/servers/{id}/saves` and `DELETE /api/v1/servers/{id}/saves/{name}`. |
+| Default stop and kill | 2 | Use explicit server IDs and POST. Require separate force-kill confirmation. |
+| Manager and portal logout | 2 | Use separate POST requests for the caller's session and the administrator's portal logout. |
+| Manifest and preview | 2 | [GetManifest and PreviewApply](../src/factorio/mod_deploy.go) can call `EnsureManifest`. Return an empty in-memory manifest for a known server with no record. Show a missing-manifest warning in preview and block Apply until an explicit update. |
+| Scoped and default installed mod lists | 2 | [The Go loader](../src/factorio/mod_modSimple.go) can create `mod-list.json`. Return a computed default or missing state without writing it. |
+| Pack list, pack download and pack contents | 3 | [Pack discovery](../src/factorio/mod_modpack.go) can initialize directories and files. Return an empty collection for an absent library and a missing-resource error for an unknown pack. |
+
+Retire the eight explicit actions with client migration instructions and no redirect that performs a write. Keep the seven reads as GET. Run each twice on a read-only fixture. Compare domain rows, session state, file hashes and directory listings before and after, including failed requests. Keep audit output in a separate sink. Reject unknown IDs before deriving defaults.
 
 | Contracts outside that table | Destination and test |
 | --- | --- |
@@ -106,9 +211,26 @@ Use versioned routes under `/api/v1` and explicit server IDs for every game oper
 | Data directory backups | Cross-instance restores, schedules, pinning, retention and names. Keep deletion disabled until a restore test succeeds. |
 | Portal and RCON credentials | Import only from protected local storage at activation or require re-entry. Never commit credentials, snapshots, real player data or game binaries. |
 
+**Storage ownership** — Keep one authoritative store for each record. Use the staged native catalog for instance configuration, native files for Factorio settings and saves, and SQLite for manager accounts, mod metadata, operations and history. Use a journal to reconcile file publication and database transactions after interruption. Compare the recorded and actual state on restart before resuming. Keep dry-run inspection separate from the importer.
+
+## Worlds, backups and mods
+
+### M4 recovery before deletion
+
+1. Create and verify a backup of a stable save. Record its source instance, world, timestamp, game version, mod manifest and file hash. Preserve an independent recovery copy outside the affected instance root. Treat the backup schedule and pinned metadata separately from save ZIPs.
+2. Restore into a clean, stopped destination with the required binary and mods. Start the isolated game, check the world and join, save and restart. Demonstrate that a failed restore leaves the prior destination playable. Test pinned backups and retention across a restart.
+3. Add map preview and creation with identical validated inputs, mod set and memory cap. Stage uploads and settings changes. Reject path escapes, oversized or corrupt archives and unexpected overwrites. Publish only complete results. Preserve unknown settings.
+4. Enable wipe, instance deletion, save deletion, backup deletion and retention pruning only after restore tests pass. Recheck target identity, scope and recoverability at execution. Require a verified recovery point outside the deletion set for affected game data. Block removal of the last usable recovery copy. Require stopped games for wipe and instance deletion. Show the scope to the administrator and invalidate confirmation if the target changes. Apply retention only after a successful replacement backup.
+
+### M5 versions and mod management
+
+Keep installed binaries pinned by version and shared assets reference-counted or checked for use before removal. Resolve dependencies against the selected Factorio version and active expansions. Preview additions, removals and conflicts before Apply. Stage downloads and settings away from the active mods directory. Apply to a stopped target, verify files and update the manifest under a journal. Cancellation or failure must preserve the last playable set. Test a missing portal dependency, shared asset deletion, interrupted Apply and complete reconstruction of a modded world.
+
 ## Live game data
 
-Use the existing manager's status and logs for process health. For deeper statistics, test a small optional exporter on a **copy** with the exact Factorio and mod versions. Confirm multiplayer compatibility, player installation requirements, achievement implications and save portability before enabling it on any real world. Never inject console scripts or install a mod automatically.
+**M2.5 experiment** — Record the exact game build, enabled mods, world size and baseline update time. Test with and without the exporter on matching copies. Capture one sample per feature and compare it with the game at the same tick. Test joining with clients that match all other mods and differ only in exporter installation. Check whether the save reopens without the exporter. Keep an untouched original for every trial.
+
+**M6 delivery** — Use the owning manager's status for process health. Restrict raw logs to administrators. Document the tested versions, multiplayer requirements, achievement implications and save portability before enabling the exporter on any real world. Never inject console scripts or install a mod automatically.
 
 - **Map and players.** Use [LuaPlayer](https://lua-api.factorio.com/latest/classes/LuaPlayer.html) physical position and surface for markers. Prototype a bounded cache of charted terrain per force and surface. Verify marker alignment after travel and respawn. If only coordinates are available, show coordinates and hide the terrain layer.
 - **Research.** Read [LuaForce](https://lua-api.factorio.com/latest/classes/LuaForce.html) current technology, progress and queue. Handle no active research, repeatable technologies and modded science packs. Match the [Research screen](https://www.figma.com/design/9zfrhgDdZbRJP8Lcs9NgRf/Factorio-Server-GUI-Renewed?node-id=12-507).
@@ -116,9 +238,30 @@ Use the existing manager's status and logs for process health. For deeper statis
 - **Transport.** Test server-only [script output](https://lua-api.factorio.com/latest/classes/LuaHelpers.html#write_file) with a schema version, world identity, sequence and tick. Read bounded complete snapshots. Reject incomplete, stale or oversized data. Reset history boundaries on a new save or tick rollback. Limit retention and aggregate older points. Start with a two-second player refresh and ten-second statistics refresh, then tune against measured game update time.
 - **Icons.** Resolve technology, item and fluid icons from the operator's installed game and enabled mods. Cache only approved icon IDs and provide neutral fallbacks for missing assets. Keep proprietary game graphics out of Git, installers and container images. Review permissions before making assets available beyond the private deployment.
 
+## Performance targets
+
+These are initial engineering targets for review. M0 records the Go baseline and test hardware. M2 measures the first Rust build. Confirm or revise targets with recorded evidence before release. Keep the same hardware, browser, VPN path, game versions, mods and saves for comparisons. Report sample counts, median and 95th percentile (p95).
+
+| Metric | Proposed acceptance target | Measurement |
+| --- | --- | --- |
+| Cold dashboard | First usable Overview within 3 seconds at p95 | 30 cold loads on the reference VPN client. Record compressed WASM and asset sizes. |
+| Local UI response | Within 100 ms at p95 | 100 server selections or chart changes with cached data. Measure input to painted response. |
+| Status delivery | Within 1 second at p95 | 100 changes from manager receipt to browser display with two games and five viewers. Account for clock offset. |
+| Process supervision | No duplicate game processes or false save confirmations | 100 fake-child start/stop cycles including injected failures. Repeat critical cases with real copied games. |
+| Exporter overhead | At most 5% increase in p95 game update time | Compare matched 30-minute runs on a large modded save after warm-up, with exporter off and on. Reduce sampling or defer costly features if exceeded. |
+| Manager resources | Set CPU, memory and storage limits from M0 measurements | Track manager and game processes separately over the 24-hour trial. Investigate continued growth after caches and retention stabilize. |
+| Recovery window | Establish an approved time limit before production | Time full copy, import, first join, save, restore and rollback on the largest world. Reserve time to revert within the maintenance window. |
+
 ## Verification and release
 
 Run formatting, Clippy, workspace tests, the WASM build and browser tests in CI. Run native process tests on Windows and Linux and a container smoke test with persistent volumes. Keep real binaries and modded saves in an isolated private test environment. Build release artifacts on the fork with publishing disabled for test branches.
+
+| Check | Required evidence |
+| --- | --- |
+| Each milestone PR | Relevant Rust tests, unchanged Go compatibility checks, route diff, documented deviations and sanitized test output. |
+| Browser and access | ViewModel tests with fake services, real browser journeys for each role, direct HTTP and WebSocket denials, a second VPN device and revoked sessions. |
+| Native and packaging | Boot a single embedded Windows x64 executable and Linux binary without a development toolchain. Recreate the Docker container with persistent volumes. Check startup paths, permissions and upgrade recovery. |
+| Release review | Record the tested revision, checksums, compatibility matrix, measured budgets, unresolved issues, support instructions and rollback rehearsal. Keep test publishing disabled. |
 
 | Failure to rehearse | Required result |
 | --- | --- |
@@ -131,10 +274,10 @@ Run formatting, Clippy, workspace tests, the WASM build and browser tests in CI.
 
 ### Rehearsal, switch and rollback
 
-1. Record the installed Go release, active games and latest save per game. Test the old release against a restored copy. Measure copy time, restart time, disk headroom, baseline memory, CPU and game update time. Use the rehearsal to set downtime and performance limits.
+1. Record the installed Go release, active games and latest save per game. Test the old release against a restored copy. Measure copy time, restart time, disk headroom, baseline memory, CPU and game update time. Confirm the downtime and performance limits during rehearsal.
 2. Run the Rust candidate for a proposed 24-hour trial on isolated copies, including a backup cycle, two simultaneous games, a second VPN client, a modded save and a manager restart. Compare against baseline. Resolve unexplained regressions before switching.
-3. Schedule a maintenance window after review. Pause new writes and scheduled work. Save and stop the selected game with confirmation. Disable its Go autostart and watchdog ownership. If the old manager cannot isolate it, stop the old manager and its games cleanly for a whole-host switch. Never share writable databases, roots or schedulers between managers.
-4. Take the final snapshot and verify it. Import to the candidate root, apply production bindings and start one game with sharing restricted. Keep the same Factorio version and mod set. Check admin login, player join, viewer permissions, logs, save, restore on a copy and restart. Re-enable sharing, schedules and autostart deliberately. Expand one game at a time.
+3. Schedule a maintenance window after review. Pause new writes and scheduled work. Save and stop the selected game with confirmation. Disable its Go autostart, backup schedule and watchdog ownership. Confirm that Go cannot restart or modify the migrated instance after a host reboot. If the old manager cannot isolate it, stop the old manager and its games cleanly for a whole-host switch. Never share writable databases, roots or schedulers between managers.
+4. Take the final snapshot and verify it. Import to the candidate root, apply production bindings and start one game with sharing restricted. Keep the same Factorio version and mod set. Keep the optional exporter off during this first handoff. Check admin login, player join, viewer permissions, logs, save, restore on a copy and restart. Re-enable sharing, schedules and autostart deliberately. Expand one game at a time.
 5. **Rollback triggers** include failed login or join, inconsistent data, an unauthorized write, missing save confirmation, repeated crashes or unacceptable performance. Disable Rust writes and autostart, preserve diagnostic data, save if safe and release its ports. Archive all new saves and configuration changes separately.
 6. Restore the known-good Go installation and data into its original isolated layout. Validate the newest post-switch save with matching mods and binary on a copy before carrying it back. If incompatible, retain both versions and get explicit approval before discarding progress. Restore private access first so the old guest-edit behavior cannot return. Verify join, save, backup and administration again.
 

@@ -4,8 +4,8 @@ CreateServer,POST,/api/servers,CreateServerHandler,false,M3,Admin,POST,Port beha
 PreviewNextServer,GET,/api/servers/next,PreviewNextServerHandler,false,M3,Admin,GET,Port behavior,Planned
 GetServer,GET,/api/servers/{serverID},GetServerHandler,false,M2,Viewer summary,GET,Project safe fields,Planned
 UpdateServer,PATCH,/api/servers/{serverID},UpdateServerHandler,false,M3,Admin,PATCH,Port behavior,Planned
-DeleteServer,DELETE,/api/servers/{serverID},DeleteServerHandler,false,M3,Admin,DELETE,Port behavior,Planned
-ScopedServerStatus,GET,/api/servers/{serverID}/status,GetServerHandler,false,M2,Viewer summary,GET,Project safe fields,Planned
+DeleteServer,DELETE,/api/servers/{serverID},DeleteServerHandler,false,M4,Admin,DELETE,Require recovery check before deletion,Planned
+ScopedServerStatus,GET,/api/servers/{serverID}/status,GetServerHandler,false,M2,Viewer summary,GET,Explicit server ID / report source and freshness,Planned
 ScopedFactorioVersion,GET,/api/servers/{serverID}/facVersion,FactorioVersion,false,M2,Viewer summary,GET,Project safe fields,Planned
 ScopedStartServer,POST,/api/servers/{serverID}/start,StartServer,true,M3,Admin,POST,Port behavior,Planned
 ScopedStopServer,POST,/api/servers/{serverID}/stop,StopServer,false,M3,Admin,POST,Port behavior,Planned
@@ -14,15 +14,15 @@ ScopedSaveServer,POST,/api/servers/{serverID}/save,SaveServerHandler,false,M3,Ad
 ScopedListSaves,GET,/api/servers/{serverID}/saves/list,ListSaves,false,M4,Admin,GET,Port behavior,Planned
 ScopedDlSave,GET,/api/servers/{serverID}/saves/dl/{save},DLSave,false,M4,Admin,GET,Port behavior,Planned
 ScopedUploadSave,POST,/api/servers/{serverID}/saves/upload,UploadSave,false,M4,Admin,POST,Port behavior,Planned
-ScopedRemoveSave,GET,/api/servers/{serverID}/saves/rm/{save},RemoveSave,false,M4,Admin,DELETE,Retire mutating GET,Planned
+ScopedRemoveSave,GET,/api/servers/{serverID}/saves/rm/{save},RemoveSave,false,M4,Admin,DELETE,Retire mutating GET / require recovery check,Planned
 GetSaveBackupSchedule,GET,/api/servers/{serverID}/saves/backups/schedule,GetSaveBackupScheduleHandler,false,M4,Admin,GET,Port behavior,Planned
 UpdateSaveBackupSchedule,PUT,/api/servers/{serverID}/saves/backups/schedule,UpdateSaveBackupScheduleHandler,false,M4,Admin,PUT,Port behavior,Planned
-WipeServerInstance,POST,/api/servers/{serverID}/wipe,WipeServerInstanceHandler,true,M3,Admin,POST,Port behavior,Planned
+WipeServerInstance,POST,/api/servers/{serverID}/wipe,WipeServerInstanceHandler,true,M4,Admin,POST,Require recovery check before deletion,Planned
 GetVersionInfo,GET,/api/app/version,GetVersionInfoHandler,false,M2,App metadata,GET,Port behavior,Planned
 RunSaveBackup,POST,/api/servers/{serverID}/saves/backups/run,RunSaveBackupHandler,false,M4,Admin,POST,Port behavior,Planned
 ListSaveBackups,GET,/api/servers/{serverID}/saves/backups,ListSaveBackupsHandler,false,M4,Admin,GET,Port behavior,Planned
 ListAllSaveBackups,GET,/api/servers/{serverID}/saves/backups/all,ListAllSaveBackupsHandler,false,M4,Admin,GET,Port behavior,Planned
-DeleteSaveBackup,DELETE,/api/servers/{serverID}/saves/backups/{name},DeleteSaveBackupHandler,false,M4,Admin,DELETE,Port behavior,Planned
+DeleteSaveBackup,DELETE,/api/servers/{serverID}/saves/backups/{name},DeleteSaveBackupHandler,false,M4,Admin,DELETE,Require recovery check before deletion,Planned
 DownloadSaveBackup,GET,/api/servers/{serverID}/saves/backups/{name}/download,DownloadSaveBackupHandler,false,M4,Admin,GET,Port behavior,Planned
 RestoreSaveBackup,POST,/api/servers/{serverID}/saves/backups/{name}/restore,RestoreSaveBackupHandler,false,M4,Admin,POST,Port behavior,Planned
 TogglePinBackup,POST,/api/servers/{serverID}/saves/backups/{name}/pin,TogglePinBackupHandler,false,M4,Admin,POST,Port behavior,Planned
@@ -31,18 +31,18 @@ ScopedCreateSave,GET,/api/servers/{serverID}/saves/create/{save},CreateSaveHandl
 ScopedLogTail,GET,/api/servers/{serverID}/log/tail,LogTail,false,M3,Admin,GET,Port behavior,Planned
 ScopedLoadConfig,GET,/api/servers/{serverID}/config,LoadConfig,false,M4,Admin,GET,Port behavior,Planned
 ScopedUpdateConfig,POST,/api/servers/{serverID}/config/update,UpdateConfig,false,M4,Admin,POST,Port behavior,Planned
-ScopedGetServerSettings,GET,/api/servers/{serverID}/settings,GetServerSettings,false,M2,Viewer summary,GET,Project safe fields,Planned
+ScopedGetServerSettings,GET,/api/servers/{serverID}/settings,GetServerSettings,false,M2,Viewer summary,GET,Explicit server ID / allowlisted summary only,Planned
 ScopedUpdateServerSettings,POST,/api/servers/{serverID}/settings/update,UpdateServerSettings,false,M4,Admin,POST,Port behavior,Planned
 ModLibraryList,GET,/api/mods/library,ListModAssetsHandler,false,M5,Admin,GET,Port behavior,Planned
 ModLibraryUpload,POST,/api/mods/library/upload,UploadModToLibraryHandler,false,M5,Admin,POST,Port behavior,Planned
 ModLibraryPortalImport,POST,/api/mods/library/portal-import,ImportPortalModToLibraryHandler,false,M5,Admin,POST,Port behavior,Planned
 ModLibraryDelete,DELETE,/api/mods/library/{id},DeleteModAssetHandler,false,M5,Admin,DELETE,Port behavior,Planned
-ScopedGetManifest,GET,/api/servers/{serverID}/mods/manifest,GetManifestHandler,false,M5,Admin,GET,Port behavior,Planned
-ScopedUpdateManifest,PUT,/api/servers/{serverID}/mods/manifest,UpdateManifestHandler,false,M5,Admin,PUT,Port behavior,Planned
-ScopedPreviewManifest,GET,/api/servers/{serverID}/mods/manifest/preview,PreviewManifestHandler,false,M5,Admin,GET,Port behavior,Planned
-ScopedApplyManifest,POST,/api/servers/{serverID}/mods/manifest/apply,ApplyManifestHandler,false,M5,Admin,POST,Port behavior,Planned
+ScopedGetManifest,GET,/api/servers/{serverID}/mods/manifest,GetManifestHandler,false,M5,Admin,GET,Read only / no implicit manifest insert,Planned
+ScopedUpdateManifest,PUT,/api/servers/{serverID}/mods/manifest,UpdateManifestHandler,false,M5,Admin,PUT,Create or edit manifest explicitly,Planned
+ScopedPreviewManifest,GET,/api/servers/{serverID}/mods/manifest/preview,PreviewManifestHandler,false,M5,Admin,GET,Read only / no implicit manifest insert,Planned
+ScopedApplyManifest,POST,/api/servers/{serverID}/mods/manifest/apply,ApplyManifestHandler,false,M5,Admin,POST,Require stopped instance and validated manifest,Planned
 ManifestReset,POST,/api/servers/{serverID}/mods/manifest/reset,ResetManifestHandler,false,M5,Admin,POST,Port behavior,Planned
-ScopedListInstalledMods,GET,/api/servers/{serverID}/mods/list,ListInstalledModsHandler,false,M5,Admin,GET,Port behavior,Planned
+ScopedListInstalledMods,GET,/api/servers/{serverID}/mods/list,ListInstalledModsHandler,false,M5,Admin,GET,Explicit server ID / never create mod-list.json,Planned
 ScopedToggleMod,POST,/api/servers/{serverID}/mods/toggle,ModToggleHandler,true,M5,Admin,POST,Port behavior,Planned
 ScopedDeleteMod,POST,/api/servers/{serverID}/mods/delete,ModDeleteHandler,true,M5,Admin,POST,Port behavior,Planned
 ScopedDeleteAllMods,POST,/api/servers/{serverID}/mods/delete/all,ModDeleteAllHandler,true,M5,Admin,POST,Port behavior,Planned
@@ -66,7 +66,7 @@ ScopedUpdateModSettings,POST,/api/servers/{serverID}/mod-settings,UpdateModSetti
 ListSaves,GET,/api/saves/list,ListSaves,false,M4,Admin,GET,Use explicit server ID,Planned
 DlSave,GET,/api/saves/dl/{save},DLSave,false,M4,Admin,GET,Use explicit server ID,Planned
 UploadSave,POST,/api/saves/upload,UploadSave,false,M4,Admin,POST,Use explicit server ID,Planned
-RemoveSave,GET,/api/saves/rm/{save},RemoveSave,false,M4,Admin,DELETE,Retire mutating GET,Planned
+RemoveSave,GET,/api/saves/rm/{save},RemoveSave,false,M4,Admin,DELETE,Retire mutating GET / require recovery check,Planned
 CreateSave,GET,/api/saves/create/{save},CreateSaveHandler,true,M4,Admin,POST,Retire mutating GET,Planned
 LoadModsFromSave,POST,/api/saves/mods,LoadModsFromSaveHandler,true,M5,Admin,POST,Use explicit server ID,Planned
 GetModsFromSave,POST,/api/saves/mods/list,GetModsFromSaveHandler,true,M5,Admin,POST,Use explicit server ID,Planned
@@ -79,7 +79,7 @@ UpdateConfig,POST,/api/config/update,UpdateConfig,false,M4,Admin,POST,Use explic
 StartServer,POST,/api/server/start,StartServer,true,M3,Admin,POST,Use explicit server ID,Planned
 StopServer,GET,/api/server/stop,StopServer,false,M3,Admin,POST,Retire mutating GET,Planned
 KillServer,GET,/api/server/kill,KillServer,false,M3,Admin,POST,Retire mutating GET,Planned
-RunningServer,GET,/api/server/status,CheckServer,false,M2,Viewer summary,GET,Use explicit server ID,Planned
+RunningServer,GET,/api/server/status,CheckServer,false,M2,Viewer summary,GET,Explicit server ID / report source and freshness,Planned
 FactorioVersion,GET,/api/server/facVersion,FactorioVersion,false,M2,Viewer summary,GET,Use explicit server ID,Planned
 AvailableVersions,GET,/api/server/availableVersions,AvailableVersions,false,M5,Admin,GET,Use explicit server ID,Planned
 AvailableVersionsScoped,GET,/api/versions,AvailableVersions,false,M5,Admin,GET,Port behavior,Planned
@@ -93,11 +93,11 @@ RemoveFactorio,DELETE,/api/server/install,RemoveFactorio,true,M5,Admin,DELETE,Us
 GetInstallStatus,GET,/api/server/install/status,GetInstallStatus,false,M5,Admin,GET,Port behavior,Planned
 LogoutUser,GET,/api/logout,LogoutUser,false,M2,Own session,POST,Retire mutating GET,Planned
 StatusUser,GET,/api/user/status,GetCurrentLogin,false,M2,Own session,GET,Port behavior,Planned
-ListUsers,GET,/api/user/list,ListUsers,false,M7,Admin,GET,Port behavior,Planned
-AddUser,POST,/api/user/add,AddUser,false,M7,Admin,POST,Port behavior,Planned
-RemoveUser,POST,/api/user/remove,RemoveUser,false,M7,Admin,POST,Port behavior,Planned
-ChangePassword,POST,/api/user/password,ChangePassword,false,M7,Admin,POST,Port behavior,Planned
-GetServerSettings,GET,/api/settings,GetServerSettings,false,M2,Viewer summary,GET,Use explicit server ID,Planned
+ListUsers,GET,/api/user/list,ListUsers,false,M2,Admin,GET,Return account metadata only,Planned
+AddUser,POST,/api/user/add,AddUser,false,M2,Admin,POST,Assign explicit role,Planned
+RemoveUser,POST,/api/user/remove,RemoveUser,false,M2,Admin,POST,Protect last admin and revoke sessions,Planned
+ChangePassword,POST,/api/user/password,ChangePassword,false,M2,Admin,POST,Invalidate affected sessions,Planned
+GetServerSettings,GET,/api/settings,GetServerSettings,false,M2,Viewer summary,GET,Explicit server ID / allowlisted summary only,Planned
 UpdateServerSettings,POST,/api/settings/update,UpdateServerSettings,false,M4,Admin,POST,Use explicit server ID,Planned
 ModPortalListAllMods,GET,/api/mods/portal/list,ModPortalListModsHandler,false,M5,Admin,GET,Port behavior,Planned
 ModPortalGetModInfo,GET,/api/mods/portal/info/{mod},ModPortalModInfoHandler,false,M5,Admin,GET,Port behavior,Planned
@@ -106,19 +106,19 @@ ModPortalLogin,POST,/api/mods/portal/login,ModPortalLoginHandler,false,M5,Admin,
 ModPortalLoginStatus,GET,/api/mods/portal/loginstatus,ModPortalLoginStatusHandler,false,M5,Admin,GET,Port behavior,Planned
 ModPortalLogout,GET,/api/mods/portal/logout,ModPortalLogoutHandler,false,M5,Admin,POST,Retire mutating GET,Planned
 ModPortalInstallMultiple,POST,/api/mods/portal/install/multiple,ModPortalInstallMultipleHandler,true,M5,Admin,POST,Use explicit server ID,Planned
-ListInstalledMods,GET,/api/mods/list,ListInstalledModsHandler,false,M5,Admin,GET,Use explicit server ID,Planned
+ListInstalledMods,GET,/api/mods/list,ListInstalledModsHandler,false,M5,Admin,GET,Explicit server ID / never create mod-list.json,Planned
 ToggleMod,POST,/api/mods/toggle,ModToggleHandler,true,M5,Admin,POST,Use explicit server ID,Planned
 DeleteMod,POST,/api/mods/delete,ModDeleteHandler,true,M5,Admin,POST,Use explicit server ID,Planned
 DeleteAllMods,POST,/api/mods/delete/all,ModDeleteAllHandler,true,M5,Admin,POST,Use explicit server ID,Planned
 UpdateMod,POST,/api/mods/update,ModUpdateHandler,true,M5,Admin,POST,Use explicit server ID,Planned
 UploadMod,POST,/api/mods/upload,ModUploadHandler,true,M5,Admin,POST,Use explicit server ID,Planned
 DownloadMods,GET,/api/mods/download,ModDownloadHandler,false,M5,Admin,GET,Use explicit server ID,Planned
-ModPacksList,GET,/api/mods/packs/list,ModPackListHandler,false,M5,Admin,GET,Port behavior,Planned
+ModPacksList,GET,/api/mods/packs/list,ModPackListHandler,false,M5,Admin,GET,Read only / never initialize pack directories or files,Planned
 ModPackCreate,POST,/api/mods/packs/create,ModPackCreateHandler,false,M5,Admin,POST,Port behavior,Planned
 ModPackDelete,POST,/api/mods/packs/{modpack}/delete,ModPackDeleteHandler,false,M5,Admin,POST,Port behavior,Planned
-ModPackDownload,GET,/api/mods/packs/{modpack}/download,ModPackDownloadHandler,false,M5,Admin,GET,Port behavior,Planned
+ModPackDownload,GET,/api/mods/packs/{modpack}/download,ModPackDownloadHandler,false,M5,Admin,GET,Read only / never initialize pack directories or files,Planned
 LoadModPack,POST,/api/mods/packs/{modpack}/load,ModPackLoadHandler,true,M5,Admin,POST,Port behavior,Planned
-ModPackListMods,GET,/api/mods/packs/{modpack}/list,ModPackModListHandler,false,M5,Admin,GET,Port behavior,Planned
+ModPackListMods,GET,/api/mods/packs/{modpack}/list,ModPackModListHandler,false,M5,Admin,GET,Read only / never initialize pack directories or files,Planned
 ModPackToggleMod,POST,/api/mods/packs/{modpack}/mod/toggle,ModPackModToggleHandler,false,M5,Admin,POST,Port behavior,Planned
 ModPackDeleteMod,POST,/api/mods/packs/{modpack}/mod/delete,ModPackModDeleteHandler,false,M5,Admin,POST,Port behavior,Planned
 ModPackDeleteAllMod,POST,/api/mods/packs/{modpack}/mod/delete/all,ModPackModDeleteAllHandler,false,M5,Admin,POST,Port behavior,Planned
