@@ -1,11 +1,60 @@
 package api
 
 import (
+	"context"
+	"github.com/gorilla/sessions"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
+
+func TestVPNGuestRoutes(t *testing.T) {
+	old := sessionStore
+	sessionStore = sessions.NewCookieStore([]byte("test session key for httptest only"))
+	defer func() { sessionStore = old }()
+	room, _ := newRoom(t.TempDir(), net.ParseIP("192.0.2.3"))
+	room.interfaces = func() []adapterState {
+		return []adapterState{{"Test VPN", true, []string{"100.64.0.1"}}}
+	}
+	h := room.handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { t.Fatal("guest reached manager") }),
+		func(w http.ResponseWriter, r *http.Request, admin bool) {
+			if admin {
+				t.Fatal("guest received admin privileges")
+			}
+			w.WriteHeader(204)
+		})
+	for _, tc := range []struct {
+		mode, method, path string
+		want               int
+	}{
+		{"private", "GET", "/api/play/session", 403},
+		{"admins", "GET", "/api/play/session", 200},
+		{"admins", "GET", "/api/play/servers", 403},
+		{"admins", "POST", "/api/play/action", 403},
+		{"everyone", "GET", "/api/play/servers", 204},
+		{"everyone", "POST", "/api/play/action", 204},
+		{"everyone", "POST", "/api/play/access", 403},
+		{"everyone", "GET", "/api/servers/1/settings", 403},
+		{"everyone", "GET", "/ws", 403},
+		{"everyone", "POST", "/api/user/add", 403},
+		{"private", "GET", "/api/play/servers", 403},
+	} {
+		if err := room.setPolicy(vpnPolicy{"Test VPN", "100.64.0.0/10", tc.mode}); err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader("{}"))
+		req = req.WithContext(context.WithValue(req.Context(), http.LocalAddrContextKey, &net.TCPAddr{IP: net.ParseIP("100.64.0.1")}))
+		req.RemoteAddr = "100.64.0.2:4567"
+		req.Header.Set("X-FSM-Play", "1")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != tc.want {
+			t.Errorf("%+v returned %d", tc, w.Code)
+		}
+	}
+}
 
 func TestVPNPolicy(t *testing.T) {
 	dir := t.TempDir()

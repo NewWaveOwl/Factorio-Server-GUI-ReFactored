@@ -81,15 +81,16 @@ func (p vpnPolicy) matches(peer, local net.IP, states []adapterState) bool {
 }
 
 type playRoom struct {
-	file    string
-	trusted net.IP
-	mu      sync.RWMutex
-	policy  vpnPolicy
-	actions sync.Mutex
+	interfaces func() []adapterState
+	file       string
+	trusted    net.IP
+	mu         sync.RWMutex
+	policy     vpnPolicy
+	actions    sync.Mutex
 }
 
 func newRoom(dir string, trusted net.IP) (*playRoom, error) {
-	room := &playRoom{file: filepath.Join(dir, "vpn-access.json"), trusted: trusted, policy: vpnPolicy{"Radmin VPN", "26.0.0.0/8", "private"}}
+	room := &playRoom{file: filepath.Join(dir, "vpn-access.json"), trusted: trusted, policy: vpnPolicy{"Radmin VPN", "26.0.0.0/8", "private"}, interfaces: adapters}
 	raw, err := os.ReadFile(room.file)
 	if os.IsNotExist(err) {
 		return room, nil
@@ -186,7 +187,7 @@ func (room *playRoom) handler(legacy http.Handler, controls func(http.ResponseWr
 			return
 		}
 		local, _ := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr)
-		states := adapters()
+		states := room.interfaces()
 		vpn := local != nil && p.matches(ip, local.IP, states)
 		if !trusted && !vpn && !(room.trusted == nil && p.Mode == "private" && play) {
 			http.Error(w, "Forbidden", 403)
@@ -212,6 +213,7 @@ func (room *playRoom) handler(legacy http.Handler, controls func(http.ResponseWr
 		}
 		route := r.Method + " " + path
 		if route == "POST /api/play/login" {
+			r.Body = http.MaxBytesReader(w, r.Body, 4096)
 			LoginUser(w, r)
 			return
 		}
