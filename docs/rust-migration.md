@@ -2,7 +2,7 @@
 
 **Implementation plan · `rust-development` → `rust-production`**
 
-**Status** — M0 is in progress. [Step 1](../rust/README.md) added synthetic fixtures, a scripted test process, CI and a read-only inspector for rebased snapshots. [Step 2](../rust/README.md#step-2--go-compatibility-baseline) checks the route inventory, captures the first HTTP and WebSocket contracts and measures Go loopback latency. The Go manager remains the production baseline. Import, process control and the dashboard are still planned.
+**Status** — [M0 compatibility](rust-baseline.md) and [M1 offline import and discovery](../rust/README.md#step-4--offline-import-and-discovery) are implemented on `rust-development` for review. The Go manager remains in production. M2 is next. No candidate has permission to run a live server.
 
 [Roadmap](#delivery-sequence) · [Architecture](#architecture) · [MVVM](#mvvm-frontend) · [Mods](#mod-compatibility) · [Access](#access-and-vpn-behavior) · [Data transfer](#data-transfer) · [Performance](#performance-targets) · [Release and rollback](#verification-and-release)
 
@@ -58,6 +58,12 @@ The [inventory test](../src/api/route_inventory_test.go) compares all 133 route 
 The [list tests](../ui/play/servers.test.mjs) distinguish busy, denied and failed reads from an empty result. Go's current UI retries a denial. M2 must clear restricted data when access ends. The [save tests](../ui/play/saves.test.mjs) cover the running game's selection.
 
 [Step 3 evidence](rust-baseline.md) records the running build, GET audit, launch arguments, Windows recovery and local game and browser measurements.
+
+### Step 4 · M1 import and discovery
+
+The [importer](../rust/crates/manager/src/migration.rs) accepts a rebased version 1 catalog and standalone Go SQLite backup. The [migration](../rust/crates/manager/src/migration/001.sql) preserves the original records, records a source fingerprint and proposes memberships with activation and first-owner setup disabled. [Discovery](../rust/crates/manager/src/discovery.rs) runs only on explicit request, in a separate copy. [Regression tests](../rust/tests/migration.py) exercise both commands in CI. These CLI operations add no HTTP routes.
+
+In the Windows lab, two copied Factorio 2.1.28 installations shared one pinned game build. Discovery produced 2,855 prototypes with base alone and 13,659 with 31 enabled mods including base. Both copied worlds ran 60 benchmark ticks after staging. Replay returned the identical receipt. The lab used synthetic manager accounts and metadata. Live database conversion, deployment and rollback remain gated by M8.
 
 ### Work breakdown
 

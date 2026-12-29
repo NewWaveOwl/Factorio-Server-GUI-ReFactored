@@ -1,5 +1,5 @@
 mod database;
-mod files;
+pub(crate) mod files;
 mod layout;
 mod saves;
 
@@ -9,31 +9,31 @@ use std::{
     path::Path,
 };
 
-type Check<T> = Result<T, &'static str>;
+pub(crate) type Check<T> = Result<T, &'static str>;
 
 #[derive(Deserialize)]
-struct Config {
-    factorio_dir: Option<String>,
-    servers_root: String,
-    sq_lite_database_file: String,
-    fsm_data_dir: String,
+pub(crate) struct Config {
+    pub(crate) factorio_dir: Option<String>,
+    pub(crate) servers_root: String,
+    pub(crate) sq_lite_database_file: String,
+    pub(crate) fsm_data_dir: String,
 }
 
 #[derive(Deserialize)]
-struct Catalog {
-    version: u32,
-    servers: Option<Vec<Server>>,
+pub(crate) struct Catalog {
+    pub(crate) version: u32,
+    pub(crate) servers: Option<Vec<Server>>,
 }
 
 #[derive(Deserialize)]
-struct Server {
-    id: String,
-    version: String,
-    port: u16,
-    rcon_port: u16,
+pub(crate) struct Server {
+    pub(crate) id: String,
+    pub(crate) version: String,
+    pub(crate) port: u16,
+    pub(crate) rcon_port: u16,
     #[serde(default)]
-    last_save: String,
-    paths: BTreeMap<String, String>,
+    pub(crate) last_save: String,
+    pub(crate) paths: BTreeMap<String, String>,
 }
 
 // Only fixed diagnostics and row numbers cross the reporting boundary.
