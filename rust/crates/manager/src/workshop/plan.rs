@@ -75,6 +75,23 @@ impl Manifest {
     }
 }
 impl State {
+    pub(super) fn artifact(&self, m: &Manifest, name: &str, pin: &Pin) -> Check<Option<&Asset>> {
+        if self
+            .versions
+            .get(&m.version)
+            .ok_or(BAD)?
+            .bundled
+            .contains_key(name)
+        {
+            return Ok(None);
+        }
+        let asset = self.library.get(&format!("{name}@{}", pin.version));
+        // Factorio retains disabled selections after a ZIP is removed.
+        if pin.enabled && asset.is_none() {
+            return Err("missing enabled mod artifact");
+        }
+        Ok(asset)
+    }
     pub(super) fn info(&self, m: &Manifest, name: &str) -> Option<&Info> {
         let pin = m.mods.get(name)?;
         let game = self.versions.get(&m.version)?;
@@ -106,13 +123,13 @@ impl State {
         let series = m.version.rsplit_once('.').unwrap().0;
         let mut edges = Map::<BTreeSet<String>>::new();
         for (name, pin) in &m.mods {
+            if !pin.enabled {
+                continue;
+            }
             let Some(info) = self.info(m, name) else {
                 errors.push(format!("missing {name} {}", pin.version));
                 continue;
             };
-            if !pin.enabled {
-                continue;
-            }
             if !info.factorio_version.is_empty() && info.factorio_version != series {
                 errors.push(format!("{name} targets Factorio {}", info.factorio_version));
             }

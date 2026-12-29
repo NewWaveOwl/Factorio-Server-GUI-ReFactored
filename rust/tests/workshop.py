@@ -61,6 +61,138 @@ class Workshop(unittest.TestCase):
         rev = self.c.view()["revision"]
         return self.c.request(f"/api/upload/1/{rev}/{kind}", data, expected)
 
+    def restart(self):
+        self.c.stop()
+        self.c = Client(self.lab)
+        self.cmd = self.c.command
+
+    def install_extra(self):
+        self.upload(package({
+            "factorio/data/base/info.json": '{"name":"base","version":"2.1.29"}',
+            "factorio/bin/x64/factorio": b"placeholder",
+        }), "2.1.29")
+        self.cmd("install", version="2.1.29")
+        return self.servers / "versions/2.1.29"
+
+    def test_disabled_missing_pin_survives_apply_and_rollback(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp) / "source"
+            fixture(source)
+            path = Path("servers/instances/1/mods/mod-list.json")
+            original = json.loads((source / path).read_text())
+            original["mods"].append(dict(name="gone", version="1.2.0", enabled=False, extra=9))
+            write_json(source / path, original)
+            lab = Path(temp) / "lab"
+            client = Client(lab, source)
+            try:
+                client.command("reset")
+                self.assertTrue(client.view()["preview"]["can_apply"])
+                client.command("pin", name="example", version="1.0.0")
+                client.command("apply")
+                self.assertFalse((lab / "snapshot" / path.parent / "gone_1.2.0.zip").exists())
+                client.command("rollback")
+                client.command("clear")
+                client.command("apply")
+                self.assertTrue(client.view()["can_rollback"])
+                client.command("rollback")
+                restored = lab / "snapshot" / path
+                self.assertEqual(original["mods"][1], json.loads(restored.read_text())["mods"][1])
+                client.command("toggle", name="gone", value=True)
+                self.assertFalse(client.view()["preview"]["can_apply"])
+                client.command("apply", expected=400)
+            finally:
+                client.stop()
+
+    def test_repeat_verification_preserves_distinct_backup_across_restart(self):
+        original = snapshot(self.first / "mods")
+        self.cmd("reset")
+        self.cmd("apply")
+        self.assertFalse(self.c.view()["can_rollback"])
+        self.cmd("pin", name="example", version="1.0.0")
+        first = self.cmd("apply")
+        self.assertEqual(first["catalog"]["enabled_mods"], 2)
+        self.assertEqual(self.c.view()["preview"]["changes"], [])
+        for _ in range(2):
+            self.assertEqual(self.cmd("apply")["catalog"], first["catalog"])
+        self.restart()
+        self.assertTrue(self.c.view()["can_rollback"])
+        self.assertEqual(self.cmd("rollback")["catalog"]["enabled_mods"], 1)
+        self.assertEqual(snapshot(self.first / "mods"), original)
+        self.assertEqual(self.cmd("rollback")["catalog"]["enabled_mods"], 2)
+
+    def test_missing_backup_not_advertised(self):
+        self.cmd("pin", name="example", version="1.0.0")
+        self.cmd("apply")
+        old = next((self.lab / "transactions").glob("*/old"))
+        old.rename(old.with_name("unavailable"))
+        self.assertFalse(self.c.view()["can_rollback"])
+        self.cmd("rollback", expected=400)
+
+    def test_recover_uninstall_before_and_after_quarantine(self):
+        installed = self.install_extra()
+        before = snapshot(installed)
+        op_id = "a" * 64
+        for moved in (False, True):
+            self.c.stop()
+            state = json.loads((self.lab / "state.json").read_text())
+            pending = self.lab / "pending.json"
+            write_json(pending, dict(transaction=op_id, remove_version="2.1.29",
+                                     revision=state["revision"],
+                                     digest=state["versions"]["2.1.29"]["digest"]))
+            if moved:
+                installed.rename(self.lab / "transactions" / op_id)
+            self.restart()
+            self.assertFalse(pending.exists())
+            self.assertEqual(snapshot(installed), before)
+            self.assertIn("2.1.29", self.c.view()["versions"])
+        self.cmd("uninstall", version="2.1.29")
+        self.assertFalse(installed.exists())
+        self.cmd("install", version="2.1.29")
+        self.assertEqual(snapshot(installed), before)
+
+    def test_recovery_refuses_changed_quarantine(self):
+        installed = self.install_extra()
+        self.c.stop()
+        state = json.loads((self.lab / "state.json").read_text())
+        op_id = "c" * 64
+        pending = self.lab / "pending.json"
+        write_json(pending, dict(transaction=op_id, remove_version="2.1.29",
+                                 revision=state["revision"],
+                                 digest=state["versions"]["2.1.29"]["digest"]))
+        retired = installed.rename(self.lab / "transactions" / op_id)
+        (retired / "bin/x64/factorio").write_bytes(b"changed")
+        with self.assertRaisesRegex(RuntimeError, "version removal conflicts"):
+            Client(self.lab)
+        self.assertTrue(pending.exists())
+        self.assertTrue(retired.is_dir())
+        self.assertFalse(installed.exists())
+
+    def test_recover_committed_uninstall(self):
+        installed = self.install_extra()
+        state = json.loads((self.lab / "state.json").read_text())
+        self.cmd("uninstall", version="2.1.29")
+        self.c.stop()
+        committed = json.loads((self.lab / "state.json").read_text())
+        pending = self.lab / "pending.json"
+        write_json(pending, dict(transaction=committed["last_transaction"], remove_version="2.1.29",
+                                 revision=state["revision"],
+                                 digest=state["versions"]["2.1.29"]["digest"]))
+        self.restart()
+        self.assertFalse(pending.exists())
+        self.assertFalse(installed.exists())
+        self.assertNotIn("2.1.29", self.c.view()["versions"])
+        self.cmd("install", version="2.1.29")
+
+    def test_pre_journal_missing_version_can_be_reinstalled(self):
+        installed = self.install_extra()
+        self.c.stop()
+        installed.rename(self.lab / "transactions" / ("b" * 64))
+        self.restart()
+        self.assertNotIn("2.1.29", self.c.view()["versions"])
+        self.cmd("select_version", version="2.1.29", channel="pinned", expected=400)
+        self.cmd("install", version="2.1.29")
+        self.assertTrue(installed.is_dir())
+
     def test_read_only_and_authorization(self):
         before = snapshot(self.lab)
         self.assertEqual(self.c.request("/api/servers"), ["1", "2"])
@@ -183,7 +315,7 @@ class Workshop(unittest.TestCase):
         self.assertNotIn("2.1.29", self.c.view()["versions"])
         self.assertEqual(self.c.view()["downloads"], [])
 
-    def test_successful_switch_and_rollback(self):
+    def stage_version_switch(self):
         binary = self.servers / "versions/2.1.28/bin/x64/factorio"
         distribution = package({
             "factorio/data/base/info.json": '{"name":"base","version":"2.1.29"}',
@@ -192,6 +324,18 @@ class Workshop(unittest.TestCase):
         self.upload(distribution, "2.1.29")
         self.cmd("install", version="2.1.29")
         self.cmd("select_version", version="2.1.29", channel="experimental")
+
+    def test_cannot_replace_an_unrestorable_game(self):
+        self.stage_version_switch()
+        (self.servers / "versions/2.1.28/version.fixture").write_bytes(b"changed")
+        before = snapshot(self.first)
+        error = self.cmd("apply", expected=400)
+        self.assertIn(b"current installation changed", error)
+        self.assertEqual(snapshot(self.first), before)
+        self.assertFalse(self.c.view()["can_rollback"])
+
+    def test_successful_switch_and_rollback(self):
+        self.stage_version_switch()
         self.cmd("apply")
         self.assertEqual(self.c.view()["installed"]["version"], "2.1.29")
         self.assertEqual(self.c.view("2")["installed"]["version"], "2.1.28")

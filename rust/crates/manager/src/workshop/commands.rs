@@ -46,7 +46,12 @@ impl Workshop {
             .map(|(k, a)| (k.clone(), &a.info))
             .collect();
         let mut preview = state.preview(id)?;
-        if files::resolve(&dir, ".runtime-owner")?.is_some() {
+        let busy = files::resolve(&dir, ".runtime-owner")?.is_some();
+        let can_rollback = !busy
+            && instance.backup.as_ref().is_some_and(|m| {
+                state.issues(m).is_empty() && self.backup_source(instance).is_ok()
+            });
+        if busy {
             preview["can_apply"] = json!(false);
             preview["issues"]
                 .as_array_mut()
@@ -56,7 +61,7 @@ impl Workshop {
         Ok(
             json!({"revision":state.revision,"servers":state.servers.keys().collect::<Vec<_>>(),
             "server":id,"installed":instance.installed,"desired":instance.desired,"generation":instance.generation,
-            "can_rollback":instance.backup.is_some(),"catalog":instance.catalog.as_ref().map(|c|&c["configuration"]),
+            "can_rollback":can_rollback,"catalog":instance.catalog.as_ref().map(|c|&c["configuration"]),
             "saves":saves,"versions":versions,"downloads":state.downloads.keys().collect::<Vec<_>>(),
             "library":library,"packs":state.packs,"presets":state.presets,"shares":state.shares,
             "preview":preview,"logged_in":self.credentials.lock().map_err(|_|IO)?.is_some()}),

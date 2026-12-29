@@ -213,7 +213,7 @@ impl Workshop {
             .ok_or("install the pinned game first")?
             .clone();
         for (name, pin) in &m.mods {
-            if !game.bundled.contains_key(name) {
+            if pin.enabled && !game.bundled.contains_key(name) {
                 self.fetch_mod(state, id, name, &pin.version).await?;
             }
         }

@@ -122,13 +122,9 @@ impl Workshop {
         zip.start_file("manifest.json", options).map_err(|_| IO)?;
         serde_json::to_writer(&mut zip, m).map_err(|_| IO)?;
         for (name, pin) in &m.mods {
-            if game.bundled.contains_key(name) {
+            let Some(asset) = state.artifact(m, name, pin)? else {
                 continue;
-            }
-            let asset = state
-                .library
-                .get(&format!("{name}@{}", pin.version))
-                .ok_or(BAD)?;
+            };
             zip.start_file(format!("{name}_{}.zip", pin.version), options)
                 .map_err(|_| IO)?;
             io::copy(

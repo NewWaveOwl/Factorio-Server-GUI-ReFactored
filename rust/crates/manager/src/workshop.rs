@@ -254,7 +254,7 @@ pub async fn serve(source: Option<&Path>, lab: &Path) -> Check<()> {
     let workshop = open(lab)?;
     policy::verify_location(&workshop.snapshot())?;
     workshop.recover()?;
-    workshop.read()?;
+    workshop.reconcile_inventory()?;
     if !inspect::snapshot(&workshop.snapshot()).await.ok() {
         return Err("workshop inspection failed");
     }

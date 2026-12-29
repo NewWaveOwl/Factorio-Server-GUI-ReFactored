@@ -1,4 +1,15 @@
 use super::*;
+// A removal and an Apply share the writer gate and the same commit point.
+// The path is derived from the version, never taken from the journal.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Removal {
+    remove_version: String,
+    transaction: String,
+    revision: u64,
+    digest: String,
+}
+
 impl Workshop {
     pub(super) fn managed(&self, v: &str) -> Check<Game> {
         version(v)?;
@@ -84,12 +95,87 @@ impl Workshop {
         if Tree::read(&path)?.key() != game.digest {
             return Err("installation changed");
         }
-        let quarantine = self.root.join("transactions").join(token()?);
-        fs::rename(&path, &quarantine).map_err(|_| IO)?;
-        state.versions.remove(v);
-        if let Err(err) = self.commit(state) {
-            fs::rename(quarantine, path).map_err(|_| IO)?;
-            return Err(err);
+        let op = Removal {
+            remove_version: v.into(),
+            transaction: token()?,
+            revision: state.revision,
+            digest: game.digest.clone(),
+        };
+        let quarantine = self.root.join("transactions").join(&op.transaction);
+        atomic(&self.root.join("pending.json"), &op)?;
+        let result = fs::rename(path, quarantine).map_err(|_| IO).and_then(|()| {
+            state.versions.remove(v);
+            state.last_transaction = Some(op.transaction);
+            self.commit(state)
+        });
+        self.recover()?;
+        result
+    }
+
+    pub(super) fn reconcile_removal(&self, state: &State, op: Removal) -> Check<()> {
+        const CONFLICT: &str = "version removal conflicts with stored installation";
+        let v = &op.remove_version;
+        version(v)?;
+        if op.transaction.len() != 64
+            || !op.transaction.bytes().all(|b| b.is_ascii_hexdigit())
+            || state.references().any(|m| m.version == *v)
+        {
+            return Err(CONFLICT);
+        }
+        let committed = state.last_transaction.as_ref() == Some(&op.transaction);
+        if op.revision.checked_add(u64::from(committed)) != Some(state.revision) {
+            return Err(CONFLICT);
+        }
+        let relative = format!("{}/versions/{v}", self.servers);
+        let installed = files::resolve(&self.snapshot(), &relative)?;
+        let retired = files::resolve(&self.root, &format!("transactions/{}", op.transaction))?;
+        let path = match (&installed, &retired) {
+            (Some(path), None) if !committed => path,
+            (None, Some(path)) => path,
+            _ => return Err(CONFLICT),
+        };
+        if Tree::read(path)?.key() != op.digest {
+            return Err(CONFLICT);
+        }
+        if committed {
+            if state.versions.contains_key(v) {
+                return Err(CONFLICT);
+            }
+        } else {
+            let game = state.versions.get(v).ok_or(CONFLICT)?;
+            if game.directory != relative || game.digest != op.digest {
+                return Err(CONFLICT);
+            }
+            if installed.is_none() {
+                fs::rename(path, self.snapshot().join(relative)).map_err(|_| IO)?;
+            }
+        }
+        Ok(())
+    }
+
+    // Older labs can have a stale record from a pre-journal uninstall.
+    // Never guess which anonymous quarantine belongs to it. Keep the cache
+    // available to reinstall and leave any draft blocked on the missing pin.
+    pub(super) fn reconcile_inventory(&self) -> Check<()> {
+        let mut state = self.read()?;
+        let mut missing = Vec::new();
+        for (v, game) in &state.versions {
+            if game.directory == format!("{}/versions/{v}", self.servers)
+                && files::resolve(&self.snapshot(), &game.directory)?.is_none()
+            {
+                if state.servers.values().any(|s| {
+                    s.installed.version == *v || s.backup.as_ref().is_some_and(|m| m.version == *v)
+                }) {
+                    return Err("missing installation for an active game or backup");
+                }
+                missing.push(v.clone());
+            }
+        }
+        if !missing.is_empty() {
+            for v in missing {
+                state.versions.remove(&v);
+            }
+            self.commit(&mut state)?;
         }
         Ok(())
     }
