@@ -1,4 +1,4 @@
-use refactored_runtime::{Decision, Error, Evidence::*, Lifecycle, State};
+use server_runtime::{Decision, Error, Evidence::*, Lifecycle, State};
 use std::time::{Duration, Instant};
 
 #[test]

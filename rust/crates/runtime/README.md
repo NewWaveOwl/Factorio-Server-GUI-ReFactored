@@ -3,7 +3,7 @@
 Run from `rust/` on Windows or Linux.
 
 ```sh
-cargo test --locked -p refactored-runtime --features lab
+cargo test --locked -p server-runtime --features lab
 ```
 
 Each lifecycle represents one confirmed stopped instance. Its owner serializes requests and holds the child handle. The lab adapter launches the existing scripted example through Cargo and waits for process exit. It runs 100 cycles and injects a save failure and an unexpected exit with two children. Pure tests advance the clock without sleeping.
