@@ -5,6 +5,7 @@ mod crypto;
 mod feed;
 mod http;
 mod network;
+mod reports;
 mod store;
 
 use crate::inspect::Check;
@@ -15,7 +16,7 @@ pub const HELP: &str = "Dashboard commands (build with --features dashboard):
   dashboard init STATE
   dashboard import LAB STATE [--cache DIRECTORY]
   dashboard recover STATE   (JSON on stdin, dashboard stopped)
-  dashboard serve STATE PORT [--feed DIRECTORY] [--https IP:PORT CERT KEY]";
+  dashboard serve STATE PORT [--feed DIRECTORY] [--telemetry INSTANCE GENERATION SCRIPT_OUTPUT]... [--https IP:PORT CERT KEY]";
 
 #[derive(Debug, Clone, Copy)]
 struct Error(u16, &'static str);
@@ -83,7 +84,7 @@ async fn command(args: &[OsString]) -> Result<Value> {
                 .to_str()
                 .and_then(|p| p.parse().ok())
                 .ok_or(Error::invalid(HELP))?;
-            http::serve(store, port, options).await
+            http::serve(store, Path::new(path), port, options).await
         }
         _ => Err(Error::invalid(HELP)),
     }

@@ -41,12 +41,17 @@ impl Shared {
     }
 
     pub(super) async fn status(&self, id: &str) -> Value {
-        self.feeds
+        let mut status = self
+            .feeds
             .lock()
             .await
             .entry(id.to_owned())
             .or_default()
-            .status(self.feed.as_deref(), id, now())
+            .status(self.feed.as_deref(), id, now());
+        if let Some(report) = self.reports.get(id) {
+            status["telemetry"] = report;
+        }
+        status
     }
 }
 

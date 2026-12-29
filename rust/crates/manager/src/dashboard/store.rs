@@ -17,7 +17,7 @@ pub struct Store {
     _lock: fs::File,
 }
 
-fn options(dir: &Path) -> SqliteConnectOptions {
+pub(super) fn options(dir: &Path) -> SqliteConnectOptions {
     SqliteConnectOptions::new()
         .filename(dir.join("manager.sqlite"))
         .pragma("trusted_schema", "OFF")

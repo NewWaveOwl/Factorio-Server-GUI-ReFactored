@@ -5,9 +5,10 @@ edition = "2024"
 publish = false
 
 [features]
-dashboard = ["dep:axum", "dep:axum-server", "dep:rustls", "dep:argon2", "dep:rand", "dep:if-addrs", "dep:ipnet", "dep:totp-rs", "dep:hmac", "dep:chacha20poly1305", "dep:data-encoding", "tokio/net", "tokio/time", "tokio/rt-multi-thread"]
+dashboard = ["dep:telemetry", "dep:axum", "dep:axum-server", "dep:rustls", "dep:argon2", "dep:rand", "dep:if-addrs", "dep:ipnet", "dep:totp-rs", "dep:hmac", "dep:chacha20poly1305", "dep:data-encoding", "tokio/net", "tokio/time", "tokio/rt-multi-thread"]
 
 [dependencies]
+telemetry = { path = "../telemetry", optional = true }
 axum = { version = "0.8", features = ["ws"], optional = true }
 axum-server = { version = "0.8", features = ["tls-rustls-no-provider"], optional = true }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"], optional = true }

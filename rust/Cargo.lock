@@ -1238,6 +1238,7 @@ dependencies = [
  "server-runtime",
  "sha2",
  "sqlx",
+ "telemetry",
  "tempfile",
  "tokio",
  "totp-rs",
@@ -1648,6 +1649,18 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.12",
+]
+
+[[package]]
+name = "telemetry"
+version = "0.1.0"
+dependencies = [
+ "same-file",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
