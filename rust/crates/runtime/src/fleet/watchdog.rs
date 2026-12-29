@@ -41,26 +41,30 @@ impl Managed {
     }
 }
 
-pub(super) fn spawn(inner: Arc<Mutex<Managed>>) -> io::Result<mpsc::SyncSender<()>> {
-    let (wake, rx) = mpsc::sync_channel(1);
+// An idle watchdog must never compete with registration or autostart for
+// the instance lock. Only a due probe can reserve a game.
+pub(super) fn spawn(
+    inner: Arc<Mutex<Managed>>,
+    mut interval: Option<Duration>,
+) -> io::Result<mpsc::Sender<Option<Duration>>> {
+    let (wake, rx) = mpsc::channel();
     thread::Builder::new().spawn(move || {
         loop {
-            let interval = match inner.lock() {
-                Ok(server) => server.policy.watchdog,
-                Err(_) => return,
-            };
-            if let Some(interval) = interval {
-                match rx.recv_timeout(interval) {
-                    Ok(()) => continue,
+            if let Some(delay) = interval {
+                match rx.recv_timeout(delay) {
+                    Ok(next) => interval = next,
                     Err(mpsc::RecvTimeoutError::Disconnected) => return,
-                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(mpsc::RecvTimeoutError::Timeout) => {
+                        if let Ok(mut server) = inner.try_lock()
+                            && server.policy.watchdog == interval
+                        {
+                            server.probe();
+                        }
+                    }
                 }
-                if let Ok(mut server) = inner.try_lock()
-                    && server.policy.watchdog == Some(interval)
-                {
-                    server.probe();
-                }
-            } else if rx.recv().is_err() {
+            } else if let Ok(next) = rx.recv() {
+                interval = next;
+            } else {
                 return;
             }
         }

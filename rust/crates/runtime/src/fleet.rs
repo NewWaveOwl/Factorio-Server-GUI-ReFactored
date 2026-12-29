@@ -137,7 +137,7 @@ impl Managed {
 
 struct Member {
     inner: Arc<Mutex<Managed>>,
-    wake: mpsc::SyncSender<()>,
+    wake: mpsc::Sender<Option<Duration>>,
 }
 
 impl Member {
@@ -172,7 +172,7 @@ impl Fleet {
             game: None,
             health: Health::Unchecked,
         }));
-        let wake = watchdog::spawn(inner.clone())?;
+        let wake = watchdog::spawn(inner.clone(), policy.watchdog)?;
         self.members.insert(id.into(), Member { inner, wake });
         Ok(())
     }
@@ -187,11 +187,12 @@ impl Fleet {
         policy.validate()?;
         let member = self.member(id)?;
         let mut server = member.reserve()?;
+        member
+            .wake
+            .send(policy.watchdog)
+            .map_err(|_| io::ErrorKind::BrokenPipe)?;
         server.policy = policy;
         server.health = Health::Unchecked;
-        drop(server);
-        // A pending wake already causes the worker to read the latest policy.
-        let _ = member.wake.try_send(());
         Ok(())
     }
 
