@@ -31,13 +31,17 @@ pub async fn view(mut server: String) -> Result<Value, String> {
         .await?;
         server = list[0].as_str().ok_or("No servers found")?.into();
     }
-    read(
+    let view = read(
         Request::get(&format!("/api/servers/{}", encode(&server)))
             .header("x-workshop", &key())
             .send()
             .await,
     )
-    .await
+    .await?;
+    if view["server"] != server || !view["revision"].is_u64() {
+        return Err("Received an unexpected server view. Refresh to retry.".into());
+    }
+    Ok(view)
 }
 pub fn encode(s: &str) -> String {
     s.bytes()

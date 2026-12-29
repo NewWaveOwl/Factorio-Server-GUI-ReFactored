@@ -26,17 +26,26 @@ pub fn workshop(vm: Vm) -> impl IntoView {
         <fieldset disabled=move ||vm.busy.get()>
         {move ||{
             let state=vm.state.get();
-            if state.is_null(){return view!{<p>"Open the private link printed by the manager."</p>}.into_any()}
-            let id=text(&state["server"]);
+            let pending=vm.pending.get();
+            if state.is_null(){return view!{
+                <button on:click=move |_|vm.refresh(String::new())>"Retry loading servers"</button>
+            }.into_any()}
+            let id=pending.clone().unwrap_or_else(||text(&state["server"]));
             let active=id.clone();
             let pages=["Manifest","Library","Portal","Versions","Collections","Saves","Settings"];
-            view!{
+            let toolbar=view!{
                 <div class="bar"><h1>"Mods & versions"</h1>
                     <label>"Server " <select on:change=move |ev|vm.refresh(event_target_value(&ev))>
                     {strings(&state["servers"]).into_iter().map(|name|view!{<option selected=name==active>{name.clone()}</option>}).collect_view()}
                     </select></label>
                     <button on:click=move |_|vm.refresh(id.clone())>"Refresh"</button>
                 </div>
+            };
+            if pending.is_some(){
+                return view!{ {toolbar}<p>"Server details unavailable. Refresh or select another server."</p> }.into_any()
+            }
+            view!{
+                {toolbar}
                 <nav>{pages.into_iter().map(|p|view!{
                     <button class:active=move ||vm.page.get()==p on:click=move |_|{vm.page.set(p);vm.result.set(Value::Null)}>{p}</button>
                 }).collect_view()}</nav>
