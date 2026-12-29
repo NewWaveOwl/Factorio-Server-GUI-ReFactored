@@ -55,10 +55,13 @@ class Import(Lab):
     def test_replay_preserves_go_rows_and_login(self):
         with closing(sqlite3.connect(self.db)) as db:
             db.execute("INSERT INTO users SELECT 9,'reader','user',password,NULL FROM users WHERE id=7")
+            db.execute("UPDATE server_mod_manifest_items SET to_delete=1 WHERE id=1")
             db.commit()
         receipt = self.migrate()
         self.assertFalse(receipt["activation_enabled"])
-        self.assertEqual(receipt["accounts"]["deleted"], 1)
+        self.assertEqual(receipt["accounts"], {
+            "owners": 0, "admins": 1, "viewers": 1, "deleted": 1, "proposed_memberships": 4,
+        })
         before = fingerprint(self.dest)
         self.assertEqual(self.migrate(), receipt)
         with closing(sqlite3.connect(self.db)) as original, closing(sqlite3.connect(self.copy / "data/sqlite.db")) as staged:
@@ -74,6 +77,63 @@ class Import(Lab):
             self.invoke("verify-login", "--destination", self.dest, expected=code,
                         stdin=json.dumps({"username": user, "password": password}))
         self.assertEqual(before, fingerprint(self.dest))
+
+    def assert_candidate_blocked(self, target):
+        before = fingerprint(target)
+        self.invoke("import", "--source", self.src, "--destination", target, expected=1)
+        self.invoke("verify-login", "--destination", target, expected=1,
+                    stdin=json.dumps({"username": "owner", "password": SECRET}))
+        self.assertEqual(before, fingerprint(target))
+
+    def test_canonical_destination_and_mixed_roles(self):
+        with closing(sqlite3.connect(self.db)) as db:
+            for uid, role in [(9, "user"), (10, "viewer"), (11, "owner")]:
+                db.execute("INSERT INTO users SELECT ?,?,?,password,NULL FROM users WHERE id=7",
+                           (uid, f"test-{uid}", role))
+            db.commit()
+        receipt = self.migrate()
+        self.assertEqual(receipt["accounts"], {
+            "owners": 1, "admins": 1, "viewers": 2, "deleted": 1, "proposed_memberships": 8,
+        })
+        # A different spelling of the same physical destination must still work.
+        alias = self.lab / "source" / ".." / self.dest.name
+        self.assertEqual(receipt, self.invoke("import", "--source", self.src, "--destination", alias))
+        self.invoke("verify-login", "--destination", alias,
+                    stdin=json.dumps({"username": "owner", "password": SECRET}))
+
+    def test_reject_copied_candidate_with_absolute_ini(self):
+        (self.game / "config/config.ini").write_text("[path]\nwrite-data=/old\n")
+        receipt = self.migrate()
+        copied = self.lab / "copied"
+        shutil.copytree(self.dest, copied)
+        self.assert_candidate_blocked(copied)
+        self.assertEqual(receipt, self.migrate())
+
+    def test_reject_moved_candidate_without_ini(self):
+        receipt = self.migrate()
+        moved = self.dest.rename(self.lab / "moved")
+        self.assert_candidate_blocked(moved)
+        moved.rename(self.dest)
+        self.assertEqual(receipt, self.migrate())
+
+    def test_recheck_receipt_accounts_against_database(self):
+        receipt = self.migrate()
+        path = self.dest / "ready/receipt.json"
+        for change in [{"owners": 1, "admins": 0}, {"viewers": 1}, {"deleted": 0},
+                       {"proposed_memberships": 0}]:
+            with self.subTest(change=change):
+                write_json(path, dict(receipt, accounts=dict(receipt["accounts"], **change)))
+                self.assert_candidate_blocked(self.dest)
+        write_json(path, receipt)
+        self.assertEqual(receipt, self.migrate())
+
+    def test_manifest_requires_to_delete_even_when_empty(self):
+        with closing(sqlite3.connect(self.db)) as db:
+            db.execute("DELETE FROM server_mod_manifest_items")
+            db.execute("ALTER TABLE server_mod_manifest_items DROP COLUMN to_delete")
+            db.commit()
+        self.assertIn("database", self.migrate(1))
+        self.assertFalse((self.dest / "ready").exists())
 
     def test_rehearsal_isolation(self):
         catalog = json.loads(self.catalog.read_text())

@@ -7,13 +7,13 @@ use std::{collections::HashSet, path::Path};
 const DB: &str = "unsupported or inconsistent Go database";
 const DENIED: &str = "credential verification failed";
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, PartialEq, Eq)]
 pub(super) struct Accounts {
-    owners: usize,
-    admins: usize,
-    viewers: usize,
+    owners: i64,
+    admins: i64,
+    viewers: i64,
     deleted: i64,
-    proposed_memberships: usize,
+    proposed_memberships: i64,
 }
 
 pub(super) async fn upgrade(path: &Path, servers: &[String], key: &str) -> Check<Accounts> {
@@ -34,7 +34,8 @@ pub(super) async fn upgrade(path: &Path, servers: &[String], key: &str) -> Check
         .execute(&mut *tx)
         .await
         .map_err(|_| DB)?;
-    let result = map_users(&mut tx, servers).await?;
+    map_users(&mut tx, servers).await?;
+    let result = counts(&mut tx).await?;
     tx.commit().await.map_err(|_| DB)?;
     db.close().await.map_err(|_| DB)?;
     Ok(result)
@@ -57,7 +58,7 @@ async fn validate(db: &mut SqliteConnection) -> sqlx::Result<()> {
     for query in [
         "SELECT id,name,version,artifact_path FROM mod_assets LIMIT 0",
         "SELECT id,server_id,settings_data,settings_source FROM server_mod_manifests LIMIT 0",
-        "SELECT id,enabled FROM server_mod_manifest_items LIMIT 0",
+        "SELECT id,enabled,to_delete FROM server_mod_manifest_items LIMIT 0",
         "SELECT id,name FROM mod_presets LIMIT 0",
         "SELECT id,enabled FROM mod_preset_items LIMIT 0",
     ] {
@@ -88,18 +89,50 @@ fn hash(encoded: &str) -> Check<String> {
     Ok(hash)
 }
 
-async fn map_users(db: &mut SqliteConnection, servers: &[String]) -> Check<Accounts> {
-    let deleted = sqlx::query_scalar("SELECT count(*) FROM users WHERE deleted_at IS NOT NULL")
-        .fetch_one(&mut *db)
-        .await
-        .map_err(|_| DB)?;
+fn proposed_role(role: &str) -> Check<&'static str> {
+    match role {
+        "owner" => Ok("owner"),
+        "admin" => Ok("admin"),
+        "viewer" | "user" => Ok("viewer"),
+        _ => Err("unmapped account role"),
+    }
+}
+
+// Both initial publication and replay report the rows SQLite actually holds.
+async fn counts(db: &mut SqliteConnection) -> Check<Accounts> {
+    let (deleted, proposed_memberships) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM users WHERE deleted_at IS NOT NULL),
+                (SELECT count(*) FROM proposed_memberships)",
+    )
+    .fetch_one(&mut *db)
+    .await
+    .map_err(|_| DB)?;
     let mut counts = Accounts {
         owners: 0,
         admins: 0,
         viewers: 0,
         deleted,
-        proposed_memberships: 0,
+        proposed_memberships,
     };
+    let roles: Vec<(String, i64)> =
+        sqlx::query_as("SELECT role,count(*) FROM users WHERE deleted_at IS NULL GROUP BY role")
+            .fetch_all(db)
+            .await
+            .map_err(|_| DB)?;
+    for (role, total) in roles {
+        match proposed_role(&role)? {
+            "owner" => counts.owners += total,
+            "admin" => counts.admins += total,
+            _ => counts.viewers += total,
+        }
+    }
+    if counts.owners + counts.admins == 0 {
+        return Err("no active administrator");
+    }
+    Ok(counts)
+}
+
+async fn map_users(db: &mut SqliteConnection, servers: &[String]) -> Check<()> {
     let users: Vec<(i64, String, String, String)> =
         sqlx::query_as("SELECT id,username,role,password FROM users WHERE deleted_at IS NULL")
             .fetch_all(&mut *db)
@@ -111,21 +144,7 @@ async fn map_users(db: &mut SqliteConnection, servers: &[String]) -> Check<Accou
             return Err("ambiguous account identity");
         }
         hash(&password)?;
-        let proposal = match role.as_str() {
-            "owner" => {
-                counts.owners += 1;
-                "owner"
-            }
-            "admin" => {
-                counts.admins += 1;
-                "admin"
-            }
-            "viewer" | "user" => {
-                counts.viewers += 1;
-                "viewer"
-            }
-            _ => return Err("unmapped account role"),
-        };
+        let proposal = proposed_role(&role)?;
         for server in servers {
             sqlx::query("INSERT INTO proposed_memberships VALUES(?,?,?)")
                 .bind(id)
@@ -134,13 +153,9 @@ async fn map_users(db: &mut SqliteConnection, servers: &[String]) -> Check<Accou
                 .execute(&mut *db)
                 .await
                 .map_err(|_| DB)?;
-            counts.proposed_memberships += 1;
         }
     }
-    if counts.owners + counts.admins == 0 {
-        return Err("no active administrator");
-    }
-    Ok(counts)
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -149,7 +164,11 @@ pub(super) struct Credentials {
     password: String,
 }
 
-pub(super) async fn verify(path: &Path, credentials: Credentials) -> Check<()> {
+pub(super) async fn open_verified(
+    path: &Path,
+    key: &str,
+    expected: &Accounts,
+) -> Check<SqliteConnection> {
     let mut db = SqliteConnectOptions::new()
         .filename(path)
         .read_only(true)
@@ -158,10 +177,23 @@ pub(super) async fn verify(path: &Path, credentials: Credentials) -> Check<()> {
         .connect()
         .await
         .map_err(|_| DB)?;
+    let history: Vec<(i64, String, i64, i64)> = sqlx::query_as(
+        "SELECT version,source_sha256,allow_bootstrap,activated FROM import_history",
+    )
+    .fetch_all(&mut db)
+    .await
+    .map_err(|_| DB)?;
+    if history != [(1, key.to_owned(), 0, 0)] || &counts(&mut db).await? != expected {
+        return Err(super::CONFLICT);
+    }
+    Ok(db)
+}
+
+pub(super) async fn verify(db: &mut SqliteConnection, credentials: Credentials) -> Check<()> {
     let encoded: String =
         sqlx::query_scalar("SELECT password FROM users WHERE username=? AND deleted_at IS NULL")
             .bind(credentials.username)
-            .fetch_one(&mut db)
+            .fetch_one(db)
             .await
             .map_err(|_| DENIED)?;
     if !bcrypt::verify(credentials.password, &hash(&encoded)?).unwrap_or(false) {

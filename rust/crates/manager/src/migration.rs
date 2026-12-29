@@ -7,11 +7,8 @@ use crate::{
     tree::{self, Tree},
 };
 use serde::{Deserialize, Serialize};
-use std::{
-    fs,
-    io::Read,
-    path::{Path, PathBuf},
-};
+use sqlx::SqliteConnection;
+use std::{fs, io::Read, path::Path};
 
 const IO: &str = "cannot stage candidate";
 const CONFLICT: &str = "destination does not match this import";
@@ -25,7 +22,7 @@ pub struct Receipt {
     activation_enabled: bool,
 }
 
-fn verified(ready: &Path, key: &str) -> Check<Receipt> {
+async fn verified(ready: &Path, key: &str) -> Check<(Receipt, SqliteConnection)> {
     let receipt: Receipt = files::json(ready, "receipt.json", CONFLICT)?;
     let data = files::directory(ready, "snapshot")?;
     if receipt.schema != 1
@@ -35,7 +32,11 @@ fn verified(ready: &Path, key: &str) -> Check<Receipt> {
     {
         return Err(CONFLICT);
     }
-    Ok(receipt)
+    policy::verify_location(&data)?;
+    let config: Config = files::json(&data, "conf.json", CONFLICT)?;
+    let path = files::file(&data, &config.sq_lite_database_file, CONFLICT)?;
+    let db = database::open_verified(&path, key, &receipt.accounts).await?;
+    Ok((receipt, db))
 }
 
 pub async fn import(input: &Path, output: &Path) -> Check<Receipt> {
@@ -47,8 +48,11 @@ pub async fn import(input: &Path, output: &Path) -> Check<Receipt> {
     let source = Tree::read(&input)?;
     let key = source.key();
     let _lock = journal::acquire(&target, &key)?;
+    // Resolve the final directory name too, including Windows case and short aliases.
+    let target = tree::source(&target)?;
     if let Some(ready) = files::resolve(&target, "ready")? {
-        return verified(&ready, &key);
+        let (receipt, _) = verified(&ready, &key).await?;
+        return Ok(receipt);
     }
     // An interrupted stage is untrusted. Replay from the same immutable source
     // in a fresh directory, never follow old partial files or delete a user's data.
@@ -78,22 +82,15 @@ pub async fn import(input: &Path, output: &Path) -> Check<Receipt> {
     Ok(receipt)
 }
 
-fn candidate_db(target: &Path) -> Check<PathBuf> {
+// Offline hash compatibility check only. Never issue a session or authorize an action.
+pub async fn verify_login(target: &Path) -> Check<serde_json::Value> {
     let target = tree::source(target)?;
     let ready = files::directory(&target, "ready")?;
     let intent = files::file(&target, "intent", CONFLICT)?;
     let key = fs::read_to_string(intent).map_err(|_| CONFLICT)?;
-    verified(&ready, &key)?;
-    let copy = files::directory(&ready, "snapshot")?;
-    let config: Config = files::json(&copy, "conf.json", IO)?;
-    files::file(&copy, &config.sq_lite_database_file, IO)
-}
-
-// Offline hash compatibility check only. Never issue a session or authorize an action.
-pub async fn verify_login(target: &Path) -> Check<serde_json::Value> {
-    let db = candidate_db(target)?;
+    let (_, mut db) = verified(&ready, &key).await?;
     let credentials =
         serde_json::from_reader(std::io::stdin().take(4096)).map_err(|_| "invalid login input")?;
-    database::verify(&db, credentials).await?;
+    database::verify(&mut db, credentials).await?;
     Ok(serde_json::json!({"password_matches":true,"session_created":false}))
 }

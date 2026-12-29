@@ -3,6 +3,7 @@ use crate::{
     tree,
 };
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{collections::HashSet, fs, path::Path};
 
 const INVALID: &str = "invalid or ambiguous rehearsal configuration";
@@ -29,6 +30,23 @@ fn next_port(used: &mut HashSet<u16>) -> Check<u16> {
     (40000..=65535)
         .find(|n| used.insert(*n))
         .ok_or("no available rehearsal ports")
+}
+
+// INI paths point to the final snapshot, including while it is still staged.
+// Keep the binding inside the fingerprinted tree and host paths out of the receipt.
+fn location_key(published: &Path) -> String {
+    format!(
+        "{:x}",
+        Sha256::digest(published.as_os_str().as_encoded_bytes())
+    )
+}
+
+pub(super) fn verify_location(published: &Path) -> Check<()> {
+    let intent = object(published, "rehearsal-intent.json")?;
+    if intent["published_path_sha256"] != location_key(published) {
+        return Err("candidate location mismatch; import into a fresh destination");
+    }
+    Ok(())
 }
 
 pub(super) fn isolate(root: &Path, published: &Path, config: &Config) -> Check<Vec<String>> {
@@ -58,7 +76,7 @@ pub(super) fn isolate(root: &Path, published: &Path, config: &Config) -> Check<V
     {
         return Err("remove local credentials from snapshot");
     }
-    let mut intent = json!({});
+    let mut intent = json!({"published_path_sha256":location_key(published)});
     manager(root, config, &mut conf, &mut intent, &mut used)?;
     let mut ids = Vec::new();
     for server in servers {
