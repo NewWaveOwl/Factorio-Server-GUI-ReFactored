@@ -45,6 +45,11 @@ impl Workshop {
             .iter()
             .map(|(k, a)| (k.clone(), &a.info))
             .collect();
+        let shares: Map<_> = state
+            .shared_packs
+            .iter()
+            .map(|(name, share)| (name.clone(), &share.key))
+            .collect();
         let mut preview = state.preview(id)?;
         let busy = files::resolve(&dir, ".runtime-owner")?.is_some();
         let can_rollback = !busy
@@ -63,7 +68,7 @@ impl Workshop {
             "server":id,"installed":instance.installed,"desired":instance.desired,"generation":instance.generation,
             "can_rollback":can_rollback,"catalog":instance.catalog.as_ref().map(|c|&c["configuration"]),
             "saves":saves,"versions":versions,"downloads":state.downloads.keys().collect::<Vec<_>>(),
-            "library":library,"packs":state.packs,"presets":state.presets,"shares":state.shares,
+            "library":library,"packs":state.packs,"presets":state.presets,"shares":shares,
             "preview":preview,"logged_in":self.credentials.lock().map_err(|_|IO)?.is_some()}),
         )
     }
@@ -262,7 +267,7 @@ impl State {
                     return Err("resolve conflicts before saving a collection");
                 }
                 if action == "save_pack" {
-                    self.shares.remove(name);
+                    self.shared_packs.remove(name);
                     self.packs.insert(name.into(), m);
                 } else {
                     self.presets.insert(name.into(), m);
@@ -270,17 +275,24 @@ impl State {
             }
             "delete_pack" => {
                 self.packs.remove(name).ok_or(BAD)?;
-                self.shares.remove(name);
+                self.shared_packs.remove(name);
             }
             "delete_preset" => {
                 self.presets.remove(name).ok_or(BAD)?;
             }
             "share" => {
-                self.packs.get(name).ok_or(BAD)?;
-                self.shares.insert(name.into(), token()?);
+                let pack = self.packs.get(name).ok_or(BAD)?;
+                let files = self.export_files(pack)?;
+                self.shared_packs.insert(
+                    name.into(),
+                    SharedPack {
+                        key: token()?,
+                        files,
+                    },
+                );
             }
             "revoke" => {
-                self.shares.remove(name).ok_or(BAD)?;
+                self.shared_packs.remove(name).ok_or(BAD)?;
             }
             _ => return Err(BAD),
         }

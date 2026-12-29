@@ -47,6 +47,9 @@ class Workshop(unittest.TestCase):
         root = Path(temp.name)
         source = root / "source"
         fixture(source)
+        # Both names are valid and covered by the original installation digest.
+        binary = source / "servers/versions/2.1.28/bin/x64/factorio"
+        shutil.copy2(binary, binary.with_suffix(".exe"))
         baseline = snapshot(source)
         self.addCleanup(lambda: self.assertEqual(snapshot(source), baseline))
         self.lab = root / "workshop"
@@ -278,6 +281,54 @@ class Workshop(unittest.TestCase):
         self.assertFalse((self.lab / "pending.json").exists())
         self.assertEqual(self.c.command("apply")["catalog"]["enabled_mods"], 2)
 
+    def test_pack_link_freezes_artifacts_across_servers_and_restarts(self):
+        self.cmd("pin", name="example", version="1.0.0")
+        self.cmd("pin", name="later", version="1.0.0")
+        self.cmd("toggle", name="later", value=False)
+        self.cmd("save_pack", name="frozen")
+        self.cmd("share", name="frozen")
+        link = "/share/" + self.c.view()["shares"]["frozen"]
+
+        def contents(path, public=True):
+            data = self.c.request(path, token=not public, raw=True)
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                return {name: archive.read(name) for name in archive.namelist()}
+
+        original = contents(link)
+        self.assertIn("example_1.0.0.zip", original)
+        self.assertNotIn("later_1.0.0.zip", original)
+        revision = self.c.view("2")["revision"]
+        uploaded = mod("later")
+        self.c.request(f"/api/upload/2/{revision}/mod", uploaded)
+        self.assertEqual(contents(link), original)
+        self.restart()
+        self.assertEqual(contents(link), original)
+        current = contents("/api/export/pack/frozen", public=False)
+        self.assertEqual(current["later_1.0.0.zip"], uploaded)
+        self.cmd("share", name="frozen")
+        self.c.request(link, token=False, expected=404)
+        renewed = "/share/" + self.c.view()["shares"]["frozen"]
+        self.assertEqual(contents(renewed), current)
+        self.cmd("save_pack", name="frozen")
+        self.c.request(renewed, token=False, expected=404)
+
+    def test_legacy_link_requires_explicit_reshare(self):
+        self.cmd("save_pack", "2", name="legacy")
+        self.c.stop()
+        path = self.lab / "state.json"
+        state = json.loads(path.read_text())
+        state.pop("shared_packs", None)
+        key = "a" * 64
+        state["shares"] = {"legacy": key}
+        write_json(path, state)
+        self.restart()
+        self.assertNotIn("legacy", self.c.view()["shares"])
+        self.c.request("/share/" + key, token=False, expected=404)
+        self.cmd("share", name="legacy")
+        renewed = self.c.view()["shares"]["legacy"]
+        self.assertNotEqual(renewed, key)
+        self.c.request("/share/" + renewed, token=False, raw=True)
+
     def test_pack_share_revocation(self):
         self.cmd("save_pack", "2", name="demo")
         self.cmd("load_pack", name="demo")
@@ -324,6 +375,38 @@ class Workshop(unittest.TestCase):
         self.upload(distribution, "2.1.29")
         self.cmd("install", version="2.1.29")
         self.cmd("select_version", version="2.1.29", channel="experimental")
+
+    def test_reverification_rejects_external_game_switch(self):
+        self.stage_version_switch()
+        self.cmd("reset")
+        self.cmd("apply")
+        before = self.c.view()
+        catalog = self.servers / "servers.json"
+        data = json.loads(catalog.read_text())
+        row = data["servers"][0]
+        row["version"] = "2.1.29"
+        for field in ("version_dir", "factorio_binary", "base_mod_dir"):
+            row["paths"][field] = row["paths"][field].replace("2.1.28", "2.1.29")
+        write_json(catalog, data)
+        self.cmd("apply", expected=400)
+        after = self.c.view()
+        for key in ("installed", "generation", "revision", "catalog"):
+            self.assertEqual(after[key], before[key])
+        self.assertEqual(json.loads(catalog.read_text()), data)
+        self.assertFalse((self.first / ".runtime-owner").exists())
+
+    def test_apply_rejects_external_executable_change_even_at_same_version(self):
+        self.cmd("reset")
+        catalog = self.servers / "servers.json"
+        data = json.loads(catalog.read_text())
+        paths = data["servers"][0]["paths"]
+        paths["factorio_binary"] += ".exe"
+        write_json(catalog, data)
+        self.cmd("apply", expected=400)
+        self.cmd("pin", name="example", version="1.0.0")
+        self.cmd("apply", expected=400)
+        self.assertEqual(json.loads(catalog.read_text()), data)
+        self.assertEqual(self.c.view()["generation"], 0)
 
     def test_cannot_replace_an_unrestorable_game(self):
         self.stage_version_switch()

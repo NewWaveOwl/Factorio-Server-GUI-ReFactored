@@ -17,6 +17,21 @@ struct Intent {
     transaction: String,
     generation: u64,
 }
+impl Game {
+    fn check_catalog(&self, version: &str, row: &inspect::Server) -> Check<()> {
+        if row.version != version
+            || row.paths.get("version_dir") != Some(&self.directory)
+            || row.paths.get("factorio_binary") != Some(&self.binary)
+            || row.paths.get("base_mod_dir").is_some_and(|path| {
+                !path.is_empty() && path != &format!("{}/data/base", self.directory)
+            })
+        {
+            return Err("installation changed outside workshop");
+        }
+        Ok(())
+    }
+}
+
 impl Workshop {
     pub(super) fn recover(&self) -> Check<()> {
         let Some(pending) = files::resolve(&self.root, "pending.json")? else {
@@ -133,14 +148,17 @@ impl Workshop {
             let expected = Tree::read(&stage)?.key();
             mods::active(&install, &stage, &m.version)?;
             self.event(id, "publishing", 0)?;
-            self.swap(dir, server, game, &m, id)?;
+            self.swap(dir, server, state, &m, id)?;
             expected
         } else {
             server.fingerprint.clone()
         };
         self.event(id, "discovering", 0)?;
         let cache = self.root.join("catalogs").join(&op.transaction);
-        let result = discovery::discover(&self.snapshot(), id, &cache).await?;
+        let result = discovery::discover_checked(&self.snapshot(), id, &cache, |row| {
+            game.check_catalog(&m.version, row)
+        })
+        .await?;
         if Tree::read(&old)?.key() != expected {
             return Err("staged files changed");
         }
@@ -193,7 +211,7 @@ impl Workshop {
         &self,
         dir: &Path,
         server: &Instance,
-        game: &Game,
+        state: &State,
         m: &Manifest,
         id: &str,
     ) -> Check<()> {
@@ -213,9 +231,12 @@ impl Workshop {
             .iter_mut()
             .find(|s| s["id"] == *id)
             .ok_or(MISSING)?;
-        if row["version"] != server.installed.version {
-            return Err("version changed outside workshop");
-        }
+        let current = &server.installed.version;
+        state.versions.get(current).ok_or(BAD)?.check_catalog(
+            current,
+            &serde_json::from_value(row.clone()).map_err(|_| BAD)?,
+        )?;
+        let game = &state.versions[&m.version];
         row["version"] = json!(m.version);
         row["version_channel"] = if m.channel == "pinned" || m.channel.is_empty() {
             json!(m.version)

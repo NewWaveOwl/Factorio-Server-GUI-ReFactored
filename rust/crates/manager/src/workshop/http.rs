@@ -168,10 +168,11 @@ async fn export(
         "server" => &state.server(&name).map_err(fail)?.installed,
         _ => return Err(fail(BAD)),
     };
-    download(&app.worker, &state, m)
+    let files = state.export_files(m).map_err(fail)?;
+    download(&app.worker, &state, m, &files)
 }
-fn download(w: &Workshop, state: &State, m: &Manifest) -> Reply {
-    let file = w.export(state, m).map_err(fail)?;
+fn download(w: &Workshop, state: &State, m: &Manifest, files: &Map<String>) -> Reply {
+    let file = w.export(state, m, files).map_err(fail)?;
     Ok((
         [
             (header::CONTENT_TYPE, "application/zip"),
@@ -184,13 +185,13 @@ fn download(w: &Workshop, state: &State, m: &Manifest) -> Reply {
 async fn share(Context(app): Context<App>, h: HeaderMap, Route(key): Route<String>) -> Reply {
     app.host(&h)?;
     let state = app.worker.read().map_err(fail)?;
-    let m = state
-        .shares
+    let (m, share) = state
+        .shared_packs
         .iter()
-        .find(|(_, v)| **v == key)
-        .and_then(|(name, _)| state.packs.get(name))
+        .find(|(_, share)| share.key == key)
+        .and_then(|(name, share)| state.packs.get(name).map(|m| (m, share)))
         .ok_or((StatusCode::NOT_FOUND, "unknown share"))?;
-    download(&app.worker, &state, m)
+    download(&app.worker, &state, m, &share.files)
 }
 async fn ui(uri: axum::http::Uri) -> Reply {
     macro_rules! asset {

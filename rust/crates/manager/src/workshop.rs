@@ -73,6 +73,11 @@ struct Game {
     bundled: Map<Info>,
     digest: String,
 }
+#[derive(Serialize, Deserialize, Clone)]
+struct SharedPack {
+    key: String,
+    files: Map<String>,
+}
 #[derive(Serialize, Deserialize, Clone, Default)]
 struct State {
     revision: u64,
@@ -82,7 +87,10 @@ struct State {
     downloads: Map<String>,
     presets: Map<Manifest>,
     packs: Map<Manifest>,
-    shares: Map<String>,
+    // Old token-only 'shares' cannot establish which files were authorized.
+    // Deliberately ignore them when opening a pre-snapshot workshop.
+    #[serde(default)]
+    shared_packs: Map<SharedPack>,
     last_transaction: Option<String>,
 }
 impl State {

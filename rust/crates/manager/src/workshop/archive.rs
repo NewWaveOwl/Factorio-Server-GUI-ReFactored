@@ -111,8 +111,30 @@ pub(super) fn extract(path: &Path, to: &Path) -> Check<()> {
     Ok(())
 }
 
+impl State {
+    // Resolve optional ZIPs exactly once for a share. Later library imports
+    // can change an administrator's export but cannot expand an issued link.
+    pub(super) fn export_files(&self, m: &Manifest) -> Check<Map<String>> {
+        let mut files = Map::new();
+        for (name, pin) in &m.mods {
+            if let Some(asset) = self.artifact(m, name, pin)? {
+                files.insert(format!("{name}_{}.zip", pin.version), asset.digest.clone());
+            }
+        }
+        if let Some(key) = &m.settings {
+            files.insert("mod-settings.dat".into(), key.clone());
+        }
+        Ok(files)
+    }
+}
+
 impl Workshop {
-    pub(super) fn export(&self, state: &State, m: &Manifest) -> Check<fs::File> {
+    pub(super) fn export(
+        &self,
+        state: &State,
+        m: &Manifest,
+        files: &Map<String>,
+    ) -> Check<fs::File> {
         let game = state.versions.get(&m.version).ok_or(BAD)?;
         let mut zip = ZipWriter::new(tempfile::tempfile().map_err(|_| IO)?);
         let options =
@@ -121,21 +143,9 @@ impl Workshop {
         serde_json::to_writer(&mut zip, &m.list(json!({}), game)?).map_err(|_| IO)?;
         zip.start_file("manifest.json", options).map_err(|_| IO)?;
         serde_json::to_writer(&mut zip, m).map_err(|_| IO)?;
-        for (name, pin) in &m.mods {
-            let Some(asset) = state.artifact(m, name, pin)? else {
-                continue;
-            };
-            zip.start_file(format!("{name}_{}.zip", pin.version), options)
-                .map_err(|_| IO)?;
-            io::copy(
-                &mut fs::File::open(self.blob(&asset.digest)?).map_err(|_| IO)?,
-                &mut zip,
-            )
-            .map_err(|_| IO)?;
-        }
-        if let Some(key) = &m.settings {
-            zip.start_file("mod-settings.dat", options)
-                .map_err(|_| IO)?;
+        for (filename, key) in files {
+            component(filename)?;
+            zip.start_file(filename.as_str(), options).map_err(|_| IO)?;
             io::copy(
                 &mut fs::File::open(self.blob(key)?).map_err(|_| IO)?,
                 &mut zip,
