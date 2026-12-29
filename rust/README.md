@@ -1,5 +1,7 @@
 # Rust migration
 
+See the [M5 workshop guide](WORKSHOP.md) for the embedded mod and Factorio version manager, its isolated lab, API and tests.
+
 ## Step 1 · Inspect an offline snapshot
 
 This first part of [M0 and M1](../docs/rust-migration.md#first-implementation-pr) checks an offline, sanitized snapshot. The inspect command never starts Factorio, connects to RCON, installs mods or migrates data.

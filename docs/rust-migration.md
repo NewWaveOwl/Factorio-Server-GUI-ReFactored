@@ -316,6 +316,8 @@ Retire the eight explicit actions with client migration instructions and no redi
 
 ### M5 versions and mod management
 
+The [M5 workshop and verification guide](../rust/WORKSHOP.md) covers the isolated implementation on `rust-m5`. The embedded Leptos interface and Axum commands operate on a private copy. Use the M3 ownership marker and M1 discovery to verify changes. Connect M2 account authorization and M4 setup to these operations during integration. Preserve the Go route inventory as a baseline until each replacement or retirement is reviewed.
+
 Keep installed binaries pinned by version and shared assets reference-counted or checked for use before removal. Resolve dependencies against the selected Factorio version and active expansions. Preview additions, removals and conflicts before Apply. Stage downloads and settings away from the active mods directory. Apply to a stopped target, verify files and update the manifest under a journal. Cancellation or failure must preserve the last playable set. After a successful Apply, invalidate affected catalogs and previews and rediscover content before accepting further edits. Test a missing portal dependency, shared asset deletion, interrupted Apply and complete reconstruction of a modded world.
 
 ## Live game data
