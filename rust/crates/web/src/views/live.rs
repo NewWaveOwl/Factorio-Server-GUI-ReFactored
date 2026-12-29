@@ -1,5 +1,6 @@
 mod admin;
 mod forms;
+mod telemetry;
 
 use super::{Brand, Page, Route, navigation};
 use crate::components::Metric;
@@ -40,6 +41,11 @@ fn report(
 }
 
 fn details(page: Page, data: &Value, status: &Value) -> impl IntoView + use<> {
+    if matches!(page, Page::Map | Page::Research | Page::Production)
+        && status["telemetry"]["schema"] == 1
+    {
+        return telemetry::report(page, &status["telemetry"]);
+    }
     let server = &data["server"];
     let rows = |page: Page| -> Vec<(String, String)> {
         match page {
@@ -87,7 +93,7 @@ fn details(page: Page, data: &Value, status: &Value) -> impl IntoView + use<> {
         Page::Mods if server["mods"].is_object() => "No enabled mods",
         Page::Mods => "Mod information unavailable",
         Page::Saves => "No saves or backups in this snapshot",
-        _ => "No telemetry for this report. A catalog snapshot contains no live game statistics.",
+        _ => "No telemetry for this report. Waiting for a fresh game snapshot.",
     };
     view! {
         {(page==Page::Overview).then(||view!{
@@ -103,7 +109,7 @@ fn details(page: Page, data: &Value, status: &Value) -> impl IntoView + use<> {
             {report(Page::Mods,"Enabled mods",rows(Page::Mods),empty(Page::Mods),true)}
             {report(Page::Saves,"Saves & backups",rows(Page::Saves),empty(Page::Saves),true)}
         })}
-    }
+    }.into_any()
 }
 
 fn tools(vm: LiveVm, data: &Value, elevated: bool) -> impl IntoView + use<> {

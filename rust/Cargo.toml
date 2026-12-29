@@ -1,4 +1,4 @@
 [workspace]
 resolver = "3"
-members = ["crates/manager", "crates/runtime", "crates/save-archive"]
+members = ["crates/manager", "crates/runtime", "crates/save-archive", "crates/telemetry"]
 default-members = ["crates/manager"]

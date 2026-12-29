@@ -6,6 +6,17 @@ use leptos::{
 };
 use serde_json::{Value, json};
 
+fn client_ms() -> u64 {
+    window().performance().expect("Performance API").now() as u64
+}
+
+fn lifetime(sampled: u64, remaining: u64, now: u64) -> u32 {
+    if remaining > 6000 {
+        return 0;
+    }
+    remaining.saturating_sub(now.saturating_sub(sampled)) as u32
+}
+
 #[derive(Clone, Copy, Default, PartialEq)]
 pub enum Screen {
     #[default]
@@ -37,6 +48,8 @@ pub struct LiveVm {
     pub challenge: RwSignal<Value>,
     pub monitor: RwSignal<String>,
     epoch: RwSignal<u64>,
+    clock_offset: RwSignal<Option<u64>>,
+    last_reading: RwSignal<Option<(u64, u64)>>,
     subscription: RwSignal<Option<(String, u64)>>,
 }
 
@@ -55,6 +68,8 @@ impl LiveVm {
             challenge: RwSignal::new(Value::Null),
             monitor: RwSignal::new(String::new()),
             epoch: RwSignal::new(0),
+            clock_offset: RwSignal::new(None),
+            last_reading: RwSignal::new(None),
             subscription: RwSignal::new(None),
         };
         Effect::new(move |_| {
@@ -116,6 +131,8 @@ impl LiveVm {
         self.subscription.set(None);
         self.refresh.set(Refresh::Idle);
         self.snapshot.set(Value::Null);
+        self.clock_offset.set(None);
+        self.last_reading.set(None);
         self.status.set(Value::Null);
         self.challenge.set(Value::Null);
         self.monitor.set(String::new());
@@ -138,7 +155,7 @@ impl LiveVm {
         });
     }
 
-    fn accept(self, id: &str, mut value: Value) -> bool {
+    fn accept(self, id: &str, mut value: Value, started: u64) -> bool {
         if value["schema"] != 1
             || value["instance"] != id
             || value["session_id"].as_str().is_none_or(str::is_empty)
@@ -160,7 +177,15 @@ impl LiveVm {
         if changed {
             self.clear();
         }
-        self.status.set(value["status"].take());
+        // The snapshot was sampled after the request started. This bounds
+        // server time from above without trusting the browser's wall clock.
+        // Keep the tightest bound so a slow refresh cannot shorten later readings.
+        if let Some(sampled) = value["status"]["sampled_ms"].as_u64() {
+            let bound = sampled.saturating_sub(started);
+            self.clock_offset
+                .update(|old| *old = Some(old.map_or(bound, |v| v.min(bound))));
+        }
+        self.publish_status(value["status"].take());
         if self.snapshot.with_untracked(|previous| previous != &value) {
             self.snapshot.set(value);
         }
@@ -169,6 +194,59 @@ impl LiveVm {
             self.subscription
                 .set(Some((id.to_owned(), self.epoch.get_untracked())));
         }
+        true
+    }
+
+    fn publish_status(self, mut status: Value) {
+        // A delayed HTTP response may predate the socket's latest status,
+        // including when the earlier snapshot had no telemetry at all.
+        let sampled = status["sampled_ms"].as_u64();
+        if sampled < self.status.with_untracked(|s| s["sampled_ms"].as_u64()) {
+            return;
+        }
+        let report = &status["telemetry"];
+        if !report.is_null() {
+            let key = report["generation"]
+                .as_u64()
+                .zip(report["sequence"].as_u64());
+            if key.is_some() && key < self.last_reading.get_untracked() {
+                return;
+            }
+            if !self.track_reading(key, sampled, report["remaining_ms"].as_u64()) {
+                status["telemetry"] = Value::Null;
+            }
+        }
+        self.status.set(status);
+    }
+
+    // Only the first delivery can arm a timer. Old sessions and heartbeats
+    // must never extend the lifetime of private positions.
+    fn track_reading(
+        self,
+        key: Option<(u64, u64)>,
+        sampled: Option<u64>,
+        remaining: Option<u64>,
+    ) -> bool {
+        let (Some(key), Some(sampled), Some(remaining), Some(offset)) =
+            (key, sampled, remaining, self.clock_offset.get_untracked())
+        else {
+            return false;
+        };
+        let ms = lifetime(sampled, remaining, client_ms().saturating_add(offset));
+        if ms == 0 {
+            return false;
+        }
+        if self.last_reading.get_untracked() == Some(key) {
+            return self.status.with_untracked(|s| !s["telemetry"].is_null());
+        }
+        let epoch = self.epoch.get_untracked();
+        self.last_reading.set(Some(key));
+        spawn_local(async move {
+            TimeoutFuture::new(ms).await;
+            if self.current(epoch) && self.last_reading.get_untracked() == Some(key) {
+                self.status.update(|s| s["telemetry"] = Value::Null);
+            }
+        });
         true
     }
 
@@ -188,15 +266,17 @@ impl LiveVm {
                     self.refresh_now();
                     return false;
                 }
-                self.status.set(status);
+                self.publish_status(status);
                 true
             })
             .await;
             if !self.current(epoch) {
                 return;
             }
-            self.status
-                .update(|status| status["state"] = json!("stale"));
+            self.status.update(|status| {
+                status["state"] = json!("stale");
+                status["telemetry"] = Value::Null;
+            });
             self.reload(&id, epoch).await;
             // A manual retry may already own the snapshot request.
             loop {
@@ -221,13 +301,14 @@ impl LiveVm {
         }
         self.refresh.set(Refresh::Fetching);
         while self.current(epoch) {
+            let started = client_ms();
             let result = backend::call(id, "snapshot", &json!({})).await;
             if !self.current(epoch) {
                 return;
             }
             match result {
                 Ok(value) => {
-                    if !self.accept(id, value) {
+                    if !self.accept(id, value, started) {
                         self.denied();
                         return;
                     }
@@ -287,12 +368,14 @@ impl LiveVm {
         self.busy.set(true);
         self.notice.set(String::new());
         spawn_local(async move {
+            let mut started = client_ms();
             let mut response = backend::call(&id, action, &data).await;
             if !self.current(epoch) {
                 return;
             }
             if let Ok(value) = &response {
                 if value["signed_in"] == true {
+                    started = client_ms();
                     response = backend::call(&id, "snapshot", &json!({})).await;
                 } else if matches!(action, "member" | "verify" | "decide") {
                     response = backend::call(&id, "admin", &json!({})).await;
@@ -320,7 +403,7 @@ impl LiveVm {
                         .set("Session closed. Sign in to continue.".into());
                 }
                 Ok(value) if !value["server"].is_null() => {
-                    if !self.accept(&id, value) {
+                    if !self.accept(&id, value, started) {
                         self.denied()
                     }
                 }
@@ -355,4 +438,13 @@ impl LiveVm {
             }
         });
     }
+}
+
+#[test]
+fn delivery_spends_the_original_lifetime() {
+    assert_eq!(lifetime(10_000, 4400, 13_800), 600);
+    assert_eq!(lifetime(10_000, 4400, 14_400), 0);
+    assert_eq!(lifetime(10_000, 4400, 14_401), 0);
+    assert_eq!(lifetime(10_000, 4400, 9999), 4400);
+    assert_eq!(lifetime(10_000, 6001, 10_000), 0);
 }

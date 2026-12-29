@@ -339,6 +339,8 @@ Keep installed binaries pinned by version and shared assets reference-counted or
 
 ## Live game data
 
+The [M6.0–M6.5 review guide](../rust/TELEMETRY.md) covers the optional exporter, per-launch input bindings, history, player map, research and production reports in the isolated dashboard. The headless trials do not establish multiplayer compatibility. Keep deployment gated on the client and performance checks below.
+
 **M2.5 experiment** — Record the exact game build, enabled mods, world size and baseline update time. Test with and without the exporter on matching copies. Capture one sample per feature and compare it with the game at the same tick. Test joining with clients that match all other mods and differ only in exporter installation. Check whether the save reopens without the exporter. Keep an untouched original for every trial.
 
 **M6 delivery** — Use the owning manager's status for process health. Restrict raw logs to administrators. Document the tested versions, multiplayer requirements, achievement implications and save portability before enabling the exporter on any real world. Never inject console scripts or install a mod automatically.

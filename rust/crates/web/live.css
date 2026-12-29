@@ -35,3 +35,33 @@
 .live .toolbar [role=status]:empty { display:none; }
 .live .tools .action { background:#a5a3a1; }
 .live .tools .action:hover { background:var(--gold); }
+.live .telemetry-heading, .live .telemetry.wide { grid-column:1/-1; }
+.live .telemetry-heading, .live .telemetry h2, .live .study {
+    display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;
+}
+.live .telemetry-heading strong { color:var(--title); font:700 24px var(--display); }
+.live .telemetry-heading small, .live .telemetry h2 small { font:var(--caption); color:var(--muted); }
+.live .telemetry h3 { font:var(--heading); color:var(--title); margin-top:20px; }
+.live .telemetry progress { accent-color:var(--green); width:100%; height:18px; margin-top:8px; }
+.live .study span, .live .telemetry .made { color:var(--green); }
+.live .telemetry .used { color:var(--gold); }
+.live .scope-map {
+    position:relative; max-width:480px; margin:auto; aspect-ratio:1; background:var(--track);
+    background-image:linear-gradient(#ffffff0d 1px,transparent 1px),linear-gradient(90deg,#ffffff0d 1px,transparent 1px);
+    background-size:calc(100% / 17) calc(100% / 17);
+}
+.live .scope-map svg { width:100%; height:100%; shape-rendering:crispEdges; }
+.live .scope-map .pin {
+    display:grid; place-items:center; position:absolute; transform:translate(-50%,-50%);
+    padding:3px; min-width:24px; border-radius:50%; color:var(--ink); background:var(--gold);
+    font:500 14px var(--mono); box-shadow:0 1px 5px #0009; border:2px solid var(--ink);
+}
+.live .telemetry .flow {
+    display:grid; align-items:center; gap:8px; padding:10px 0;
+    grid-template-columns:minmax(0,2fr) minmax(54px,1fr) repeat(2,minmax(46px,1fr));
+}
+.live .flow span, .live .flow b:not(:first-child) { text-align:right; font:500 14px var(--mono); }
+.live .flow p { font:var(--caption); margin:2px 0; }
+.live .flow svg { width:100%; fill:none; stroke-width:2.5; }
+.live .flow.legend { color:var(--muted); border-bottom:1px solid var(--divider); }
+.live .flow.legend b:nth-child(2) { text-align:center; }

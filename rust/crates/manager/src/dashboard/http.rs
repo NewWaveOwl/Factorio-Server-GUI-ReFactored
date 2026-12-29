@@ -28,6 +28,7 @@ struct Site {
 }
 struct Shared {
     store: Mutex<Store>,
+    reports: super::reports::Reports,
     feed: Option<PathBuf>,
     feeds: Mutex<HashMap<String, Feed>>,
     rates: Mutex<HashMap<(IpAddr, String), (u64, u32)>>,
@@ -141,13 +142,19 @@ fn session(headers: &HeaderMap) -> String {
     super::crypto::digest(cookie)
 }
 
-pub(super) async fn serve(store: Store, port: u16, options: &[OsString]) -> Result<Value> {
+pub(super) async fn serve(
+    store: Store,
+    dir: &Path,
+    port: u16,
+    options: &[OsString],
+) -> Result<Value> {
     let (feed, options) = match options {
         [flag, dir, rest @ ..] if flag == "--feed" => {
             (Some(crate::tree::source(Path::new(dir))?), rest)
         }
         _ => (None, options),
     };
+    let (reports, options) = super::reports::Reports::start(&store, dir, options).await?;
     let tls = match options {
         [] => None,
         [flag, addr, cert, key] if flag == "--https" => {
@@ -174,6 +181,7 @@ pub(super) async fn serve(store: Store, port: u16, options: &[OsString]) -> Resu
     let shared = Arc::new(Shared {
         store: Mutex::new(store),
         feed,
+        reports,
         feeds: Mutex::default(),
         rates: Mutex::default(),
         changed: watch::channel(0).0,

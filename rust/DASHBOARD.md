@@ -62,7 +62,7 @@ Append `--feed DIRECTORY` before any HTTPS flags. Use a separate directory with 
 {"schema":1,"instance":"INSTANCE","source":"go-preview","generation":1,"sequence":1,"observed_at":1700000000,"state":"running","players":2,"ups":60,"cpu_percent":12,"memory_mib":1024}
 ```
 
-Increment the sequence for each reading and the generation on producer restart. States are running, stopped, starting, stopping and unknown. The four metrics are optional. A new full frame can bridge a source sequence gap. The client fetches a full HTTP snapshot after a broken stream or missing WebSocket sequence. After six seconds without a fresh source reading the dashboard labels the reading stale. Without a producer, process state remains unknown. There is no bundled Go publisher, game exporter or historical telemetry. The isolated UI never fills missing reports with sample statistics.
+Increment the sequence for each reading and the generation on producer restart. States are running, stopped, starting, stopping and unknown. The four metrics are optional. A new full frame can bridge a source sequence gap. The client fetches a full HTTP snapshot after a broken stream or missing WebSocket sequence. After six seconds without a fresh source reading the dashboard labels the reading stale. Without a producer, process state remains unknown. There is no bundled Go status publisher. The separate [M6 telemetry lab](TELEMETRY.md) provides opt-in game reports and SQLite history through the same authorized dashboard sessions. The isolated UI never fills missing reports with sample statistics.
 
 ## Verify and roll back
 

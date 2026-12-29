@@ -1,6 +1,7 @@
 use super::*;
 use crate::dashboard::{access::Context, now};
 use axum::extract::Path as Param;
+use std::time::SystemTime;
 
 pub(super) async fn servers(
     State(site): State<Site>,
@@ -41,12 +42,25 @@ impl Shared {
     }
 
     pub(super) async fn status(&self, id: &str) -> Value {
-        self.feeds
+        let mut status = self
+            .feeds
             .lock()
             .await
             .entry(id.to_owned())
             .or_default()
-            .status(self.feed.as_deref(), id, now())
+            .status(self.feed.as_deref(), id, now());
+        // HTTP snapshots and socket heartbeats share the same time base.
+        let sampled = SystemTime::now();
+        status["sampled_ms"] = json!(
+            sampled
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis()
+        );
+        if let Some(report) = self.reports.get(id, sampled) {
+            status["telemetry"] = report;
+        }
+        status
     }
 }
 

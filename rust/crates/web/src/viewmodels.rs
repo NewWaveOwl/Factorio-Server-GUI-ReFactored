@@ -1,5 +1,6 @@
 pub mod live;
 pub mod navigation;
+pub mod telemetry;
 
 use crate::{
     models::{Server, Summary},
