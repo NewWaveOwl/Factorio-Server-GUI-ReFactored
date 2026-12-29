@@ -270,3 +270,54 @@ fn publication_requires_exactly_one_complete_stream_per_segment() {
     *bad_checksum.last_mut().unwrap() ^= 1;
     assert!(!check(65003, bad_checksum));
 }
+
+fn wait_for_state(game: &mut Game, expected: State) {
+    let until = std::time::Instant::now() + Duration::from_secs(5);
+    while game.poll().unwrap() != expected {
+        assert!(std::time::Instant::now() < until, "expected {expected:?}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn startup_probe_cannot_admit_a_reloaded_world() {
+    let tmp = tempfile::tempdir().unwrap();
+    let instance = prepare(tmp.path(), 0);
+    instance.generate().unwrap();
+    let dir = tmp.path().join("work");
+    fs::write(dir.join("mode"), "change-during-players").unwrap();
+    let mut game = Game::start(&instance).unwrap();
+    let ready = game.wait_ready(Duration::from_secs(8));
+    let state = game.poll().unwrap();
+    fs::write(dir.join("exit-fixture"), []).unwrap();
+    wait_for_state(&mut game, State::Failed);
+    assert!(ready.is_err());
+    assert_eq!(state, State::Unknown);
+}
+
+#[test]
+fn player_reply_is_discarded_when_the_world_changes_during_rcon() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (_, mut game) = setup(tmp.path(), 0);
+    let dir = tmp.path().join("work");
+    fs::write(dir.join("mode"), "change-during-players").unwrap();
+    let reply = game.players();
+    let state = game.poll().unwrap();
+    fs::write(dir.join("exit-fixture"), []).unwrap();
+    wait_for_state(&mut game, State::Failed);
+    assert!(reply.is_err());
+    assert_eq!(state, State::Unknown);
+}
+
+#[test]
+fn polling_detects_reload_without_a_save_request() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (_, mut game) = setup(tmp.path(), 0);
+    let dir = tmp.path().join("work");
+    fs::write(dir.join("reload-request"), []).unwrap();
+    wait_for_state(&mut game, State::Unknown);
+    assert!(game.players().is_err());
+    assert!(game.wait_ready(Duration::from_secs(1)).is_err());
+    fs::write(dir.join("exit-fixture"), []).unwrap();
+    wait_for_state(&mut game, State::Failed);
+}

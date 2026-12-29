@@ -107,8 +107,27 @@ impl Game {
                 .exited(&self.generation, status.success())
                 .map_err(invalid)?;
             self.lease.take().unwrap().release()?;
+        } else if matches!(self.life.state(), State::Starting | State::Running) {
+            self.refresh_world()?;
         }
         Ok(self.life.state())
+    }
+
+    // Saving has its own event consumer. Status reads must never take its
+    // completion or turn an ordinary autosave into a failed health check.
+    fn refresh_world(&mut self) -> io::Result<()> {
+        loop {
+            match self.events.try_recv() {
+                Ok(Event::Loaded(path)) if !self.loaded && path == self.world => self.loaded = true,
+                Ok(Event::Loaded(_)) | Err(TryRecvError::Disconnected) => {
+                    return self.invalidate_world();
+                }
+                Ok(event) => {
+                    self.tracker.event(event, None)?;
+                }
+                Err(TryRecvError::Empty) => return Ok(()),
+            }
+        }
     }
 
     pub fn wait_ready(&mut self, timeout: Duration) -> io::Result<()> {
@@ -120,21 +139,16 @@ impl Game {
                 _ => return Err(io::Error::other("startup failed")),
             }
             if !self.loaded {
-                match self.events.recv_timeout(Duration::from_millis(100)) {
-                    Ok(Event::Loaded(path)) if path == self.world => self.loaded = true,
-                    Ok(Event::Loaded(_)) => {
-                        return self.world_lost();
-                    }
-                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                        self.poll()?;
-                        return Err(io::Error::other("missing startup stream"));
-                    }
-                    _ => continue,
-                }
+                thread::sleep(Duration::from_millis(20));
+                continue;
             }
             match Console::connect(self.port, &self.password, deadline) {
                 Ok(mut console) => {
-                    console.query("/players online count", deadline)?;
+                    let probe = console.query("/players online count", deadline);
+                    if self.poll()? != State::Starting {
+                        return Err(io::Error::other("world changed during startup"));
+                    }
+                    probe?;
                     self.life.ready(&self.generation).map_err(invalid)?;
                     return self.record("running");
                 }
@@ -153,22 +167,26 @@ impl Game {
             return Err(io::ErrorKind::NotConnected.into());
         }
         let deadline = Instant::now() + Duration::from_secs(5);
-        Console::connect(self.port, &self.password, deadline)?
-            .query("/players online count", deadline)
+        let reply = Console::connect(self.port, &self.password, deadline)?
+            .query("/players online count", deadline);
+        if self.poll()? != State::Running {
+            return Err(io::ErrorKind::NotConnected.into());
+        }
+        reply
     }
 
     // Never let consuming a load event restore the previous world's authority.
     // Only a confirmed exit and a fresh generation can establish it again.
-    fn world_lost<T>(&mut self) -> io::Result<T> {
+    fn invalidate_world(&mut self) -> io::Result<()> {
         self.loaded = false;
         self.life.lost(&self.generation).map_err(invalid)?;
-        self.record("world-unconfirmed")?;
-        Err(io::Error::other("unexpected loaded world"))
+        self.record("world-unconfirmed")
     }
 
     fn track(&mut self, event: Event, target: Option<&std::path::Path>) -> io::Result<bool> {
         if matches!(event, Event::Loaded(_)) {
-            return self.world_lost();
+            self.invalidate_world()?;
+            return Err(io::Error::other("unexpected loaded world"));
         }
         self.tracker.event(event, target)
     }

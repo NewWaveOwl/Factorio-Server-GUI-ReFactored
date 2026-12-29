@@ -48,7 +48,9 @@ fn serve(mut s: TcpStream) -> io::Result<bool> {
     let mut change_on_probe = false;
     while let Ok((id, 2, cmd)) = receive(&mut s) {
         if cmd == "/players online count" {
-            if change_on_probe {
+            if change_on_probe
+                || fs::read_to_string("mode").as_deref().ok() == Some("change-during-players")
+            {
                 println!("4.3 Loading map Other.zip: 100 bytes.");
                 io::stdout().flush()?;
                 // Hold the reply while the independent stdout reader receives the event.
@@ -121,6 +123,10 @@ fn main() -> io::Result<()> {
     while Instant::now() < deadline {
         if Path::new("exit-fixture").exists() {
             return Ok(());
+        }
+        if fs::remove_file("reload-request").is_ok() {
+            println!("4.4 Loading map Replacement.zip: 123 bytes.");
+            io::stdout().flush()?;
         }
         match listener.accept() {
             Ok((s, _)) => {
