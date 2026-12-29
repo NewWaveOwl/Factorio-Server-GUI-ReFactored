@@ -360,6 +360,9 @@ class Dashboard(unittest.TestCase):
                 finally:
                     browser.close()
 
+    def test_telemetry_expiry(self):
+        telemetry.verify_expiry(self)
+
     def test_telemetry(self):
         telemetry.verify(self)
 

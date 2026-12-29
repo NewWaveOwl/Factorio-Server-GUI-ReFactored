@@ -65,6 +65,53 @@ def verify(case):
         case.assertEqual([row[0] for row in rows], [case.a, case.a])
         case.assertNotIn("Pilot", str(rows))
 
+
+def verify_expiry(case):
+    from playwright.sync_api import sync_playwright
+
+    case.imported()
+    case.stop()
+    directory = case.root / "expiry"
+    directory.mkdir()
+    case.start("--telemetry", case.a, "1", directory)
+    with sync_playwright() as runtime:
+        browser = runtime.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.set_default_timeout(12000)
+            # Pass repeated heartbeats for one sample, then stall the connection
+            # without sending a close event or the server's empty status.
+            page.add_init_script("""
+                window.deliveries = 0;
+                window.WebSocket = class extends WebSocket {
+                    constructor(url) {
+                        super(url);
+                        this.addEventListener("message", event => {
+                            if (window.deliveries >= 2) {
+                                event.stopImmediatePropagation();
+                            } else if (JSON.parse(event.data).status?.telemetry) {
+                                window.deliveries++;
+                            }
+                        });
+                    }
+                };
+            """)
+            page.goto(case.base + "/play#map")
+            page.get_by_role("button", name="Open viewer").click()
+            page.get_by_text("No telemetry", exact=False).wait_for()
+            start = time.monotonic()
+            publish(directory, 600, 10)
+            page.locator(".pin").wait_for()
+            page.locator(".pin").wait_for(state="detached")
+            elapsed = time.monotonic() - start
+            case.assertEqual(page.evaluate("window.deliveries"), 2)
+            case.assertGreater(elapsed, 5.5)
+            case.assertLess(elapsed, 7.0)
+            case.assertNotIn("Pilot", page.locator("body").inner_text())
+        finally:
+            browser.close()
+
+
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description="Publish explicitly synthetic dashboard samples.")

@@ -77,7 +77,15 @@ impl Reports {
     pub fn get(&self, id: &str) -> Option<Value> {
         let current = self.0.get(id)?.borrow();
         let (modified, report) = current.as_ref()?;
-        (modified.elapsed().ok()? < FRESH).then(|| report.clone())
+        // A heartbeat can carry the same file several times. Give the client
+        // only the remainder of its lifetime, independent of clock offsets.
+        let remaining = FRESH.checked_sub(modified.elapsed().ok()?)?.as_millis() as u64;
+        if remaining == 0 {
+            return None;
+        }
+        let mut report = report.clone();
+        report["remaining_ms"] = remaining.into();
+        Some(report)
     }
 }
 

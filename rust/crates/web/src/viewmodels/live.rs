@@ -37,6 +37,7 @@ pub struct LiveVm {
     pub challenge: RwSignal<Value>,
     pub monitor: RwSignal<String>,
     epoch: RwSignal<u64>,
+    last_reading: RwSignal<Option<(u64, u64)>>,
     subscription: RwSignal<Option<(String, u64)>>,
 }
 
@@ -55,6 +56,7 @@ impl LiveVm {
             challenge: RwSignal::new(Value::Null),
             monitor: RwSignal::new(String::new()),
             epoch: RwSignal::new(0),
+            last_reading: RwSignal::new(None),
             subscription: RwSignal::new(None),
         };
         Effect::new(move |_| {
@@ -116,6 +118,7 @@ impl LiveVm {
         self.subscription.set(None);
         self.refresh.set(Refresh::Idle);
         self.snapshot.set(Value::Null);
+        self.last_reading.set(None);
         self.status.set(Value::Null);
         self.challenge.set(Value::Null);
         self.monitor.set(String::new());
@@ -160,7 +163,7 @@ impl LiveVm {
         if changed {
             self.clear();
         }
-        self.status.set(value["status"].take());
+        self.publish_status(value["status"].take());
         if self.snapshot.with_untracked(|previous| previous != &value) {
             self.snapshot.set(value);
         }
@@ -169,6 +172,45 @@ impl LiveVm {
             self.subscription
                 .set(Some((id.to_owned(), self.epoch.get_untracked())));
         }
+        true
+    }
+
+    fn publish_status(self, mut status: Value) {
+        let report = &status["telemetry"];
+        if !report.is_null() && !self.track_reading(report) {
+            status["telemetry"] = Value::Null;
+        }
+        self.status.set(status);
+    }
+
+    // A stalled socket must not extend the lifetime of private positions.
+    // The first delivery owns the timer. Heartbeats cannot re-arm an expired
+    // reading, and a timer from an old session cannot erase a new report.
+    fn track_reading(self, report: &Value) -> bool {
+        let (Some(run), Some(sequence), Some(ms)) = (
+            report["generation"].as_u64(),
+            report["sequence"].as_u64(),
+            report["remaining_ms"].as_u64(),
+        ) else {
+            return false;
+        };
+        if !(1..=6000).contains(&ms) {
+            return false;
+        }
+        let key = (run, sequence);
+        if let Some(last) = self.last_reading.get_untracked()
+            && key <= last
+        {
+            return key == last && self.status.with_untracked(|s| !s["telemetry"].is_null());
+        }
+        let epoch = self.epoch.get_untracked();
+        self.last_reading.set(Some(key));
+        spawn_local(async move {
+            TimeoutFuture::new(ms as u32).await;
+            if self.current(epoch) && self.last_reading.get_untracked() == Some(key) {
+                self.status.update(|s| s["telemetry"] = Value::Null);
+            }
+        });
         true
     }
 
@@ -188,7 +230,7 @@ impl LiveVm {
                     self.refresh_now();
                     return false;
                 }
-                self.status.set(status);
+                self.publish_status(status);
                 true
             })
             .await;
