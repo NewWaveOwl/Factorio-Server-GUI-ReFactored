@@ -6,6 +6,6 @@ mod views;
 
 fn main() {
     leptos::mount::mount_to_body(|| {
-        views::overview(viewmodels::DashboardVm::new(services::SampleClient))
+        views::viewer(viewmodels::DashboardVm::new(services::SampleClient))
     });
 }

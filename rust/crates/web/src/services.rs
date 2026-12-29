@@ -1,3 +1,4 @@
+mod samples;
 use crate::models::{Activity, Event, Player, PlayerColor, Server, Summary};
 use gloo_timers::future::TimeoutFuture;
 
@@ -42,6 +43,7 @@ impl ServerClient for SampleClient {
 pub(super) fn sample(server: Server) -> Result<Summary, Failure> {
     match server {
         ORBIT => Ok(Summary {
+            details: &samples::ORBIT,
             server,
             version: "2.1.28",
             modpack: "Space Exploration + Krastorio 2",
@@ -105,6 +107,7 @@ pub(super) fn sample(server: Server) -> Result<Summary, Failure> {
             ],
         }),
         VALLEY => Ok(Summary {
+            details: &samples::VALLEY,
             server,
             version: "2.1.28",
             modpack: "Vanilla",

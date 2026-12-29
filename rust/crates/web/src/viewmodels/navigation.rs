@@ -1,0 +1,103 @@
+use leptos::{ev, prelude::*};
+
+/// Fragment links work on the standalone static host without rewrite rules.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    Overview,
+    Map,
+    Production,
+    Research,
+    Mods,
+    Saves,
+}
+
+impl Page {
+    pub const ALL: [Self; 6] = [
+        Self::Overview,
+        Self::Map,
+        Self::Production,
+        Self::Research,
+        Self::Mods,
+        Self::Saves,
+    ];
+
+    pub fn href(self) -> &'static str {
+        match self {
+            Self::Overview => "#overview",
+            Self::Map => "#map",
+            Self::Production => "#production",
+            Self::Research => "#research",
+            Self::Mods => "#mods",
+            Self::Saves => "#saves",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Overview => "Overview",
+            Self::Map => "Player map",
+            Self::Production => "Production",
+            Self::Research => "Research",
+            Self::Mods => "Mods",
+            Self::Saves => "Saves & Backups",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Route {
+    pub page: Page,
+    pub player: Option<String>,
+}
+
+impl Route {
+    fn parse(hash: &str) -> Self {
+        let (base, player) = hash.split_once('/').unwrap_or((hash, ""));
+        let page = Page::ALL
+            .into_iter()
+            .find(|page| page.href() == base)
+            .unwrap_or(Page::Overview);
+        let player = (page == Page::Map && !player.is_empty()).then(|| player.to_owned());
+        Self { page, player }
+    }
+
+    fn current() -> Self {
+        let route = Self::parse(&window().location().hash().unwrap_or_default());
+        document().set_title(&format!(
+            "{} · Factorio Server ReFactored · Sample",
+            route.page.label()
+        ));
+        route
+    }
+
+    pub fn observe() -> ReadSignal<Self> {
+        let (route, set_route) = signal(Self::current());
+        let listener = window_event_listener(ev::hashchange, move |_| {
+            set_route.set(Self::current());
+            window().scroll_to_with_x_and_y(0., 0.);
+        });
+        on_cleanup(move || listener.remove());
+        route
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_tab_has_a_distinct_round_trip_link() {
+        for page in Page::ALL {
+            assert_eq!(Route::parse(page.href()), Route { page, player: None });
+        }
+    }
+
+    #[test]
+    fn only_map_routes_retain_the_player() {
+        assert_eq!(Route::parse("#map/Atlas").player.as_deref(), Some("Atlas"));
+        assert_eq!(Route::parse("#mods/Atlas").player, None);
+        for hash in ["", "#", "#admin", "#map-other"] {
+            assert_eq!(Route::parse(hash).page, Page::Overview);
+        }
+    }
+}
