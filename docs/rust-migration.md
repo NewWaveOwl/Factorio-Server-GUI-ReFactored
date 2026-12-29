@@ -2,7 +2,7 @@
 
 **Implementation plan · `rust-development` → `rust-production`**
 
-**Status** — M0 is in progress. [Step 1](../rust/README.md) adds synthetic fixtures, a scripted test process, CI and a read-only inspector for rebased snapshots. The Go manager remains the production baseline. Import, process control and the dashboard are still planned.
+**Status** — M0 is in progress. [Step 1](../rust/README.md) added synthetic fixtures, a scripted test process, CI and a read-only inspector for rebased snapshots. [Step 2](../rust/README.md#step-2--go-compatibility-baseline) checks the route inventory, captures the first HTTP and WebSocket contracts and measures Go loopback latency. The Go manager remains the production baseline. Import, process control and the dashboard are still planned.
 
 [Roadmap](#delivery-sequence) · [Architecture](#architecture) · [MVVM](#mvvm-frontend) · [Mods](#mod-compatibility) · [Access](#access-and-vpn-behavior) · [Data transfer](#data-transfer) · [Performance](#performance-targets) · [Release and rollback](#verification-and-release)
 
@@ -50,6 +50,14 @@ refactored inspect --source <snapshot> --dry-run
 ```
 
 Open a sanitized snapshot read-only. Report counts, conflicts, missing files, path escapes and unresolved references without printing sensitive values. A clean snapshot succeeds. A blocking conflict produces a nonzero exit and a useful report. Compare the source tree and database before and after both cases. Exclude listeners, live credentials, process control, migration writes and automatic downloads. M1 discovery runs in a later, explicit lab step. Dry-run inspection never launches Factorio or a mod.
+
+### Step 2 · Go contracts
+
+The [inventory test](../src/api/route_inventory_test.go) compares all 133 route definitions with the CSV. It does not execute the handlers. The [loopback tests](../src/compatibility/contracts_test.go) exercise selected reads, sign-in and admin status events against two temporary instances. [Rust tests](../rust/crates/manager/tests/legacy.rs) read the same fixtures. Keep this legacy admin contract separate from future viewer responses.
+
+The [list tests](../ui/play/servers.test.mjs) distinguish busy, denied and failed reads from an empty result. Go's current UI retries a denial. M2 must clear restricted data when access ends. The [save tests](../ui/play/saves.test.mjs) cover the running game's selection.
+
+Next, audit GET side effects on empty and populated copies. M0 still needs launch fixtures, recovery rehearsals on Windows, the deployed revision and representative game and browser measurements.
 
 ### Work breakdown
 

@@ -1,4 +1,6 @@
-# Rust migration · Step 1
+# Rust migration
+
+## Step 1 · Inspect an offline snapshot
 
 This first part of [M0 and M1](../docs/rust-migration.md#first-implementation-pr) checks an offline, sanitized snapshot. The CLI only supports inspection. It never starts Factorio, connects to RCON, installs mods or migrates data.
 
@@ -39,4 +41,31 @@ python tests/compatibility.py
 
 The Python suite compares snapshot contents and file modification times across clean and blocked runs. The `fake_factorio` Cargo example emits scripted save events over standard I/O. It lets tests control acknowledgment order, delay, failure and interruption without a live game. Process supervision and publication of recovery saves remain in M3.
 
-This step leaves the Go application and its 133 routes unchanged. To roll back, stop using the inspector and revert the step's commit. No database rollback is needed.
+## Step 2 · Go compatibility baseline
+
+Run from the repository root with Go, Node and the pinned Rust toolchain.
+
+```sh
+npm test
+cd src
+go test -count=1 -v ./compatibility
+cd ../rust
+cargo test --locked --workspace
+```
+
+The Go test uses loopback HTTP, a temporary catalog, in-memory SQLite and a synthetic administrator. Each instance has its own mod list and placeholder save. No game runs. The existing Go CI suite also compares the compiled router against the [inventory](../docs/rust-route-inventory.csv) by name, method, path, handler and stopped-server requirement.
+
+Go verifies the [shared fixtures](tests/contracts) against the handlers. The play list stores the `servers` array with UTC timestamps. Go checks the platform-specific `memory_supported` flag separately. The admin socket carries a JSON string. Go compares it with HTTP status before stripping local paths and sorting keys for the fixture. Rust checks server identity, selected save and the distinction between running and RCON readiness. These test types must stay out of the viewer API.
+
+### First local measurements
+
+Go source at `6df7e0f`, Go 1.27.5, Windows 11 Pro x64, Ryzen 5 5600X, 32 GiB RAM. One warm authenticated client made 100 sequential requests and received 100 simulated state changes. Durations include client validation. Percentiles use nearest rank. The batch mean includes loop overhead.
+
+| Operation | p50 | p95 | Batch mean |
+| --- | ---: | ---: | ---: |
+| Read both games via `GET /api/play/servers` | 53.67 ms | 61.11 ms | 54.89 ms |
+| `SetRunning` to decoded status event | Below clock resolution | 516 µs | 78 µs |
+
+These measurements are informational. Browser rendering, VPN latency, multiple viewers, real mods and game performance require separate runs.
+
+Both steps leave the production code and data unchanged. Revert the test changes to roll back step 2. Stop using the inspector and revert step 1 to remove it. No database rollback is needed.
