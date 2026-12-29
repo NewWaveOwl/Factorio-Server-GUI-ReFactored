@@ -2,6 +2,7 @@
 import base64
 import hmac
 import json
+import os
 import shutil
 import sqlite3
 import struct
@@ -16,6 +17,7 @@ from pathlib import Path
 import requests
 from playwright.sync_api import sync_playwright
 
+import dashboard_recovery
 from compatibility import CLI, TARGET, SUFFIX, fingerprint
 from fixtures import SECRET, generate, write_json
 
@@ -190,6 +192,41 @@ class Dashboard(unittest.TestCase):
         self.post(member, "login", 403, **login)
         self.post(admin, "member", operation="remove", **target)
 
+    def test_archives_use_configured_backup_root_and_exact_save_order(self):
+        source, lab = self.root / "source", self.root / "lab"
+        generate(source)
+        config = source / "conf.json"
+        write_json(config, dict(json.loads(config.read_text()), fsm_data_dir="manager-data"))
+        path = source / "servers/servers.json"
+        catalog = json.loads(path.read_text())
+        for server in catalog["servers"]:
+            paths = server["paths"]
+            paths.pop("backup_schedule_file")
+            paths.pop("backups_dir")
+            if server["id"] == "2":
+                paths["backups_dir"] = ""
+            backups = source / "manager-data/backups" / server["id"]
+            backups.mkdir(parents=True)
+            shutil.copyfile(source / paths["saves_dir"] / server["last_save"], backups / server["last_save"])
+        write_json(path, catalog)
+        saves = source / "servers/instances/1/saves"
+        for name, delta in [("A.zip", 0), ("Z.zip", 2_000_000), ("B.zip", 2_000_000)]:
+            if name != "A.zip":
+                shutil.copyfile(saves / "A.zip", saves / name)
+            stamp = 1_700_000_000_000_000_000 + delta
+            os.utime(saves / name, ns=(stamp, stamp))
+        self.invoke("import", "--source", source, "--destination", lab)
+        self.a, self.b = self.invoke("dashboard", "import", lab, self.state)["instances"]
+        self.start()
+        for server, expected in [(self.a, "A.zip"), (self.b, "B.zip")]:
+            guest = self.client()
+            self.post(guest, "view", server=server)
+            data = self.post(guest, "snapshot", server=server)["server"]
+            self.assertEqual([item["name"] for item in data["backups"]], [expected])
+            if server == self.a:
+                self.assertEqual([item["name"] for item in data["saves"]], ["B.zip", "Z.zip", "A.zip"])
+                self.assertEqual(data["saves"][0]["modified_subsec_nanos"], 2_000_000)
+
     def test_matching_discovery_only(self):
         source, lab, cache = self.root / "source", self.root / "lab", self.root / "cache"
         generate(source)
@@ -260,6 +297,20 @@ class Dashboard(unittest.TestCase):
                           request=rid, current_password=SECRET, identity_confirmed=True),
                           [(reviewer, "approve"), (other, "decline")])
                 self.assertIn(self.post(guest, "track")["status"], ["approved", "declined"])
+
+    def test_browser_recovery(self):
+        self.imported()
+        with sync_playwright() as runtime:
+            for engine, server in [(runtime.chromium, self.b), (runtime.webkit, self.a)]:
+                browser = engine.launch()
+                try:
+                    for check in [dashboard_recovery.fallback, dashboard_recovery.retry]:
+                        with self.subTest(engine=engine.name, scenario=check.__name__):
+                            check(self, browser)
+                    with self.subTest(engine=engine.name, scenario="policy"):
+                        dashboard_recovery.policy(self, browser, server, otp)
+                finally:
+                    browser.close()
 
     def test_embedded_browser(self):
         self.imported()

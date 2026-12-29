@@ -74,4 +74,6 @@ python -m playwright install chromium webkit
 python tests/dashboard.py
 ```
 
-The integration suite needs the debug binaries and examples built above. [Linux CI](../.github/workflows/rust-web.yml) separately runs the HTTPS admission test in its own namespace. To roll back, stop the preview and retain or discard its private state under the operator's retention policy. No Go database, save or service changes need reversal.
+The integration suite needs the debug binaries and examples built above. It covers WebSocket fallback with an active form, policy changes during sign-in, a five-second refresh retry and cancellation on server switch. Archive tests cover the default `fsm_data_dir/backups/<server-id>` location and ordering by full modification time, then filename ascending. Earlier state directories retain their imported summaries. Import the lab into a new directory to rebuild them.
+
+[Linux CI](../.github/workflows/rust-web.yml) separately runs the HTTPS admission test in its own namespace. To roll back, stop the preview and retain or discard its private state under the operator's retention policy. No Go database, save or service changes need reversal.

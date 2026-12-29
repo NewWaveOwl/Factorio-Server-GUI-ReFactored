@@ -14,7 +14,10 @@ use std::{collections::BTreeMap, fs, path::Path};
 pub struct FileInfo {
     name: String,
     bytes: u64,
-    modified: u64,
+    modified: i64,
+    // Preserve the seconds field and allow summaries from earlier previews.
+    #[serde(default)]
+    modified_subsec_nanos: u32,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -50,18 +53,21 @@ fn archives(directory: &Path) -> Result<Vec<FileInfo>> {
         };
         if name.to_ascii_lowercase().ends_with(".zip") && entry.file_type()?.is_file() {
             let meta = entry.metadata()?;
+            let nanos = tree::unix_nanos(meta.modified()?);
             list.push(FileInfo {
                 name,
                 bytes: meta.len(),
-                modified: meta
-                    .modified()?
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_secs(),
+                modified: nanos.div_euclid(1_000_000_000) as i64,
+                modified_subsec_nanos: nanos.rem_euclid(1_000_000_000) as u32,
             });
         }
     }
-    list.sort_by_key(|file| std::cmp::Reverse(file.modified));
+    list.sort_by(|a, b| {
+        b.modified
+            .cmp(&a.modified)
+            .then_with(|| b.modified_subsec_nanos.cmp(&a.modified_subsec_nanos))
+            .then_with(|| a.name.cmp(&b.name))
+    });
     Ok(list)
 }
 
@@ -133,14 +139,17 @@ pub async fn read(lab: &Path, state: &Path, cache: Option<&Path>) -> Result<Vec<
             Ok(files::directory(&root, relative)?)
         };
         let saves = archives(&dir("saves_dir")?)?;
-        let backups = match server.paths.get("backups_dir") {
-            Some(relative)
-                if !relative.is_empty() && files::resolve(&root, relative)?.is_some() =>
-            {
-                archives(&dir("backups_dir")?)?
-            }
-            _ => vec![],
-        };
+        let fallback = format!("{}/backups/{}", config.fsm_data_dir, server.id);
+        let relative = server
+            .paths
+            .get("backups_dir")
+            .map(String::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&fallback);
+        let backups = files::resolve(&root, relative)?
+            .map(|path| archives(&path))
+            .transpose()?
+            .unwrap_or_default();
         let active = mods::active(&dir("version_dir")?, &dir("mods_dir")?, &server.version).ok();
         let name = raw["servers"][index]["name"]
             .as_str()

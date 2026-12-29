@@ -70,7 +70,8 @@ pub(super) fn login(vm: LiveVm) -> impl IntoView {
     let challenge = vm.challenge.get();
     let enroll = challenge["enroll"].as_str().map(String::from);
     let password_required = server["viewer_password"] == true;
-    let two_factor = server["two_factor"] == true;
+    let challenged = enroll.is_some() || challenge["otp_required"] == true;
+    let two_factor = server["two_factor"] == true || challenged;
     let temporary = challenge["change_required"] == true;
     view!{
         <section class="panel">
@@ -78,7 +79,7 @@ pub(super) fn login(vm: LiveVm) -> impl IntoView {
             <Form vm=vm action="login" label="Sign in">
                 {username()}{password("password","Password")}
                 {enroll.map(|key| view!{<p>"Add this key to your authenticator, then sign in again with its code."</p><code>{key}</code>})}
-                {two_factor.then(||view!{<label>"Authenticator code"<input inputmode="numeric" name="otp" pattern="[0-9]{6}" autocomplete="one-time-code"/></label>})}
+                {two_factor.then(move ||view!{<label>"Authenticator code"<input inputmode="numeric" name="otp" required=challenged pattern="[0-9]{6}" autocomplete="one-time-code"/></label>})}
                 {temporary.then(||view!{<p>"Change the temporary password to continue."</p>{credentials(false)}})}
                 {(!challenge.is_null()).then(move ||view!{<button type="button" class="action" on:click=move |_|vm.challenge.set(Value::Null)>"Restart sign in"</button>})}
             </Form>

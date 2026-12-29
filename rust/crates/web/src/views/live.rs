@@ -3,7 +3,7 @@ mod forms;
 
 use super::{Brand, Page, Route, navigation};
 use crate::components::Metric;
-use crate::viewmodels::live::{LiveVm, Screen};
+use crate::viewmodels::live::{LiveVm, Refresh, Screen};
 use leptos::prelude::*;
 use serde_json::{Value, json};
 
@@ -106,9 +106,9 @@ fn details(page: Page, data: &Value, status: &Value) -> impl IntoView + use<> {
     }
 }
 
-fn signed_in(vm: LiveVm, route: ReadSignal<Route>, data: Value) -> impl IntoView {
-    let guest = text(&data, "user").is_empty();
-    let role = text(&data, "role");
+fn tools(vm: LiveVm, data: &Value) -> impl IntoView + use<> {
+    let guest = text(data, "user").is_empty();
+    let role = text(data, "role");
     let elevated = matches!(role.as_str(), "admin" | "owner");
     let interfaces = data["interfaces"].as_array().cloned().unwrap_or_default();
     let title = format!(
@@ -137,17 +137,17 @@ fn signed_in(vm: LiveVm, route: ReadSignal<Route>, data: Value) -> impl IntoView
             {(!guest).then(||view!{<button class="action" on:click=move |_|vm.show(Screen::Password)>"Password"</button>})}
             <button class="action" on:click=move |_|vm.submit("logout",json!({}))>"Sign out"</button>
         </div>
-        {move ||match vm.screen.get(){
-            Screen::Dashboard=>{
-                let model=data.clone();
-                view!{
-                    <div class="toolbar">
-                        {navigation(route)}
+    }
+}
 
-                    </div>
-                    <div class="panels reports">{move ||details(route.get().page,&model,&vm.status.get())}</div>
-                }.into_any()
-            },
+fn signed_in(vm: LiveVm, route: ReadSignal<Route>) -> impl IntoView {
+    view! {
+        {move ||vm.snapshot.with(|data|tools(vm,data))}
+        {move ||match vm.screen.get(){
+            Screen::Dashboard=>view!{
+                <div class="toolbar">{navigation(route)}</div>
+                <div class="panels reports">{move ||vm.snapshot.with(|model|details(route.get().page,model,&vm.status.get()))}</div>
+            }.into_any(),
             Screen::Users=>view!{<div class="panels">{move ||if vm.panel.get().is_null(){
                 view!{<p>"Loading accounts…"</p>}.into_any()
             }else{admin::users(vm).into_any()}}</div>}.into_any(),
@@ -165,6 +165,13 @@ fn signed_in(vm: LiveVm, route: ReadSignal<Route>, data: Value) -> impl IntoView
 pub fn dashboard() -> impl IntoView {
     let vm = LiveVm::new();
     let route = Route::observe();
+    // Only identity changes should remount the form subtree. A snapshot may
+    // contain different interface or catalog data on every reconnect.
+    let identity = Memo::new(move |_| {
+        vm.snapshot.with(|v| {
+            (!v.is_null()).then(|| (text(v, "instance"), text(v, "user"), text(v, "role")))
+        })
+    });
     view! {
         <div class="live">
             <header><Brand/><small class="sample">"ISOLATED PREVIEW"</small></header>
@@ -176,17 +183,20 @@ pub fn dashboard() -> impl IntoView {
                         view!{<option value=id.clone() selected=vm.instance.get()==id>{text(s,"label")}</option>}
                     }).collect_view()}
                 </select>
-                {move ||vm.snapshot.with(|v|!v.is_null()).then(||view!{
-                    <button class="action" aria-disabled=move ||vm.busy.get().to_string()
-                        on:click=move |_|vm.submit("snapshot",json!({}))>"Refresh"</button>
+                {move ||identity.get().is_some().then(||view!{
+                    <button class="action" aria-disabled=move ||(vm.refresh.get()!=Refresh::Idle).to_string()
+                        on:click=move |_|vm.refresh_now()>"Refresh"</button>
                 })}
-                <span role="status">{move ||vm.notice.get()}</span>
+                <span role="status">{move ||match vm.refresh.get(){
+                    Refresh::Retrying=>"Stale · Retrying in 5s".to_owned(),
+                    Refresh::Fetching=>"Refreshing…".to_owned(),
+                    Refresh::Idle=>vm.notice.get(),
+                }}</span>
             </div>
             <main>{move ||{
-                let data=vm.snapshot.get();
-                if data.is_null(){
+                if identity.get().is_none(){
                     view!{<div class="panels">{move ||forms::login(vm)}</div>}.into_any()
-                }else{signed_in(vm,route,data).into_any()}
+                }else{signed_in(vm,route).into_any()}
             }}</main>
         </div>
     }

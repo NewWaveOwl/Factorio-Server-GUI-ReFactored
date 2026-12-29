@@ -5,12 +5,19 @@ use std::{
     collections::BTreeMap,
     fs, io,
     path::{Path, PathBuf},
-    time::UNIX_EPOCH,
+    time::{SystemTime, UNIX_EPOCH},
 };
 const IO: &str = "cannot read or copy offline files";
 
 #[derive(PartialEq, Eq)]
 pub struct Tree(BTreeMap<String, Option<String>>);
+
+pub(crate) fn unix_nanos(modified: SystemTime) -> i128 {
+    match modified.duration_since(UNIX_EPOCH) {
+        Ok(d) => d.as_nanos() as i128,
+        Err(e) => -(e.duration().as_nanos() as i128),
+    }
+}
 
 impl Tree {
     pub fn read(root: &Path) -> Check<Self> {
@@ -46,10 +53,7 @@ impl Tree {
                         .metadata()
                         .and_then(|m| m.modified())
                         .map_err(|_| IO)?;
-                    let nanos = match modified.duration_since(UNIX_EPOCH) {
-                        Ok(d) => d.as_nanos() as i128,
-                        Err(e) => -(e.duration().as_nanos() as i128),
-                    };
+                    let nanos = unix_nanos(modified);
                     digest.push_str(&format!(":{nanos}"));
                 }
                 self.0.insert(relative, Some(digest));

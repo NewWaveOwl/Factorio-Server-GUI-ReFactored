@@ -15,6 +15,14 @@ pub enum Screen {
     Password,
 }
 
+#[derive(Clone, Copy, Default, PartialEq)]
+pub enum Refresh {
+    #[default]
+    Idle,
+    Fetching,
+    Retrying,
+}
+
 #[derive(Clone, Copy)]
 pub struct LiveVm {
     pub list: RwSignal<Value>,
@@ -24,6 +32,7 @@ pub struct LiveVm {
     pub panel: RwSignal<Value>,
     pub screen: RwSignal<Screen>,
     pub notice: RwSignal<String>,
+    pub refresh: RwSignal<Refresh>,
     pub busy: RwSignal<bool>,
     pub challenge: RwSignal<Value>,
     pub monitor: RwSignal<String>,
@@ -41,6 +50,7 @@ impl LiveVm {
             panel: RwSignal::new(Value::Null),
             screen: RwSignal::new(Screen::Dashboard),
             notice: RwSignal::new(String::new()),
+            refresh: RwSignal::new(Refresh::Idle),
             busy: RwSignal::new(false),
             challenge: RwSignal::new(Value::Null),
             monitor: RwSignal::new(String::new()),
@@ -104,6 +114,7 @@ impl LiveVm {
     fn clear(self) {
         self.epoch.update(|n| *n += 1);
         self.subscription.set(None);
+        self.refresh.set(Refresh::Idle);
         self.snapshot.set(Value::Null);
         self.status.set(Value::Null);
         self.challenge.set(Value::Null);
@@ -127,12 +138,18 @@ impl LiveVm {
         });
     }
 
-    fn accept(self, id: &str, value: Value) -> bool {
-        if value["schema"] != 1 || value["instance"] != id {
+    fn accept(self, id: &str, mut value: Value) -> bool {
+        if value["schema"] != 1
+            || value["instance"] != id
+            || !value["server"].is_object()
+            || !value["status"].is_object()
+        {
             return false;
         }
-        self.status.set(value["status"].clone());
-        self.snapshot.set(value);
+        self.status.set(value["status"].take());
+        if self.snapshot.with_untracked(|previous| previous != &value) {
+            self.snapshot.set(value);
+        }
         true
     }
 
@@ -149,26 +166,75 @@ impl LiveVm {
             }
             self.status
                 .update(|status| status["state"] = json!("stale"));
+            self.reload(&id, epoch).await;
+            // A manual retry may already own the snapshot request.
             loop {
-                let snapshot = backend::call(&id, "snapshot", &json!({})).await;
-                if !self.current(epoch) {
-                    return;
+                TimeoutFuture::new(1000).await;
+                if !self.current(epoch) || self.refresh.get_untracked() == Refresh::Idle {
+                    break;
                 }
-                match snapshot {
-                    Ok(value) => {
-                        if self.accept(&id, value) {
-                            break;
-                        }
-                    }
-                    Err(401 | 403) => {
+            }
+        }
+    }
+
+    pub fn refresh_now(self) {
+        let epoch = self.epoch.get_untracked();
+        let id = self.instance.get_untracked();
+        spawn_local(async move { self.reload(&id, epoch).await });
+    }
+
+    // Manual and stream recovery share one in-flight read, including its retry delay.
+    async fn reload(self, id: &str, epoch: u64) {
+        if !self.current(epoch) || self.refresh.get_untracked() != Refresh::Idle {
+            return;
+        }
+        self.refresh.set(Refresh::Fetching);
+        while self.current(epoch) {
+            let result = backend::call(id, "snapshot", &json!({})).await;
+            if !self.current(epoch) {
+                return;
+            }
+            match result {
+                Ok(value) => {
+                    if !self.accept(id, value) {
                         self.denied();
                         return;
                     }
-                    _ => {}
+                    break;
                 }
-                TimeoutFuture::new(5000).await;
+                Err(401 | 403) => {
+                    self.denied();
+                    return;
+                }
+                Err(0 | 408 | 409 | 429 | 500..=599) => {
+                    self.refresh.set(Refresh::Retrying);
+                    TimeoutFuture::new(5000).await;
+                }
+                Err(_) => {
+                    self.notice.set("Unable to refresh this server.".into());
+                    break;
+                }
             }
-            TimeoutFuture::new(1000).await;
+        }
+        if self.current(epoch) {
+            self.refresh.set(Refresh::Idle)
+        }
+    }
+
+    async fn update_policy(self, id: &str, epoch: u64) {
+        let Ok(data) = backend::call("", "servers", &Value::Null).await else {
+            return;
+        };
+        if !self.current(epoch) || data["schema"] != 1 {
+            return;
+        }
+        let Some(servers) = data["servers"].as_array() else {
+            return;
+        };
+        if !servers.iter().any(|s| s["id"] == id) {
+            self.denied();
+        } else if self.list.with_untracked(|old| old != &data) {
+            self.list.set(data);
         }
     }
 
@@ -201,6 +267,12 @@ impl LiveVm {
                     response = backend::call(&id, "admin", &json!({})).await;
                 }
             }
+            // A different browser may have changed this server's sign-in policy.
+            if (action == "login" && response.as_ref().is_ok_and(|v| v["server"].is_null()))
+                || (matches!(action, "login" | "view" | "setup") && matches!(response, Err(403)))
+            {
+                self.update_policy(&id, epoch).await;
+            }
             if !self.current(epoch) {
                 return;
             }
@@ -226,6 +298,9 @@ impl LiveVm {
                 }
                 Ok(value) if action == "login" => {
                     if value["otp_required"] == true {
+                        if self.challenge.with_untracked(|c| c["enroll"].is_null()) {
+                            self.challenge.set(value);
+                        }
                         self.notice
                             .set("Enter the current authenticator code.".into());
                     } else {
@@ -233,9 +308,7 @@ impl LiveVm {
                     }
                 }
                 Ok(value) => self.panel.set(value),
-                Err(401 | 403) if matches!(action, "snapshot" | "admin" | "logout") => {
-                    self.denied()
-                }
+                Err(401 | 403) if matches!(action, "admin" | "logout") => self.denied(),
                 Err(status) => self.notice.set(
                     match status {
                         403 => "Access denied. Check your credentials, verification code and role.",
