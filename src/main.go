@@ -81,6 +81,10 @@ func main() {
 	}
 	log.Printf("FSM starting on: %s:%s", displayIP, displayPort)
 	printReadyBanner(config.ServerIP, config.ServerPort, config.FsmDataDir, manager.ListServers())
-	log.Fatal(http.ListenAndServe("0.0.0.0:"+config.ServerPort, dashboardAccess(router, allowed)))
+	handler, err := api.WithPlayRoom(dashboardAccess(router, allowed), config.FsmDataDir, allowed)
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Fatal(http.ListenAndServe("0.0.0.0:"+config.ServerPort, handler))
 
 }
