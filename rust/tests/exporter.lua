@@ -1,0 +1,57 @@
+-- Exercise the shipped control script with the small part of Factorio's API it reads.
+local sample, frame, output
+local tech = {name = "mining-productivity-4", level = 4, research_unit_ingredients = {}}
+local force = {
+  name = "player", current_research = tech, research_progress = 0,
+  research_queue = {tech, tech, tech}, connected_players = {},
+  get_spawn_position = function() return {x = 0, y = 0} end,
+  is_chunk_charted = function() return false end
+}
+local scans = 0
+local function counters() return {input_counts = {}, output_counts = {}} end
+force.get_item_production_statistics = function()
+  scans = scans + 1
+  return counters()
+end
+force.get_fluid_production_statistics = counters
+game = {forces = {force}, surfaces = {{name = "nauvis"}}, connected_players = {},
+        default_map_gen_settings = {seed = 42}}
+script = {on_nth_tick = function(n, callback)
+  assert(n == 120)
+  sample = callback
+end}
+helpers = {
+  table_to_json = function(value) frame = value return "frame" end,
+  write_file = function(_, text, append, player)
+    assert(not append and player == 0)
+    output = text
+  end
+}
+dofile("factorio-mod/fsm-telemetry_0.1.0/control.lua")
+sample{tick = 120}
+local queue = frame.research[1].queue
+assert(#queue == 2 and queue[1] == tech.name and queue[2] == tech.name,
+       "only the active level should be omitted")
+
+for i = 2, 33 do game.surfaces[i] = {name = "trial-" .. i} end
+scans = 0
+sample{tick = 600}
+local first = scans
+for tick = 720, 1080, 120 do
+  sample{tick = tick}
+  assert(output:find('"unavailable":true', 1, true))
+  assert(scans == first, "unsupported worlds must wait for the next statistics tick")
+end
+game.surfaces = {game.surfaces[1]}
+sample{tick = 1200}
+assert(frame.stats_tick == 1200 and scans == first + 1)
+
+-- Exceptions must also invalidate a previously successful cache.
+local read = force.get_item_production_statistics
+force.get_item_production_statistics = function() error("test error") end
+sample{tick = 1800}
+force.get_item_production_statistics = read
+sample{tick = 1920}
+assert(output:find('"unavailable":true', 1, true))
+sample{tick = 2400}
+assert(frame.stats_tick == 2400)

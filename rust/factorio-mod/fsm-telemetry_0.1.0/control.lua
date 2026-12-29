@@ -14,10 +14,10 @@ local function research(force)
       data.packs[#data.packs + 1] = {name = pack.name, amount = pack.amount}
     end
   end
-  for _, next_tech in pairs(force.research_queue or {}) do
-    if next_tech ~= current then
-      data.queue[#data.queue + 1] = next_tech.name
-    end
+  -- Entry 1 is active. Future levels can share its LuaTechnology object.
+  local queue = force.research_queue or {}
+  for i = 2, #queue do
+    data.queue[#data.queue + 1] = queue[i].name
   end
   return data
 end
@@ -86,7 +86,12 @@ local function statistics(tick)
 end
 
 local function snapshot(event)
-  if not cache or event.tick % 600 == 0 then cache = statistics(event.tick) end
+  if cache == nil or event.tick % 600 == 0 then
+    -- nil means unsampled. Mark failure before scanning so a thrown error
+    -- also suppresses retries and stale results until the next statistics tick.
+    cache = false
+    cache = statistics(event.tick) or false
+  end
   if not cache or #game.connected_players > 256 then return nil end
   local players = {}
   for _, p in pairs(game.connected_players) do
