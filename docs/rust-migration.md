@@ -71,12 +71,15 @@ Factorio Server ReFactored must adapt to each server's actual game content. Buil
 
 ## Access and VPN behavior
 
+See the [screen index and admin request walkthrough](app-design.md) for the viewer and administrator flows.
+
 [PR #1 currently allows some guest actions](../src/api/play.go). Replace that permission at the service boundary. The VPN determines which clients can reach a shared dashboard. An authenticated manager role determines who may change the game. Factorio's in-game admin list stays separate.
 
 | Action | Allowed VPN viewer | Signed-in manager admin |
 | --- | --- | --- |
 | View all game statistics, player map and non-sensitive settings for shared servers | Yes | Yes |
 | Switch monitored VPN, server, surface, player or chart interval | Local preference | Local preference |
+| Request admin access and check the decision | Own request only | Review requests for the selected server |
 | Change server VPN or sharing rules | No | Only from a trusted management address or localhost |
 | Start, stop, restart, save, create a map, change memory or edit settings | No | Yes |
 | Read raw logs, manage users, access console, download saves, manage mods and backups | No | Yes |
@@ -90,11 +93,16 @@ Factorio Server ReFactored must adapt to each server's actual game content. Buil
 
 ### Sign-in policy per server
 
+- Default **Require viewer password** to **Off** for shared servers. Allow read-only access on the approved network. When enabled, check the separate viewer password before serving data or opening subscriptions. Revoke existing viewer sessions on enablement or rotation. Preserve imported access restrictions.
 - Store one two-factor authentication (2FA) switch per server. Default to **Off** for new servers and imports without a policy. Only admins may change it. Show the effective setting in Users without individual overrides.
 - When on, require a verified second factor for every manager account accessing that server. Guide unenrolled users through setup before granting access. Recheck the target server's policy on session reuse, server switches and WebSocket connections. Keep manager sign-in separate from Factorio game access.
 - When off, omit the second-factor challenge. Keep password checks and role restrictions in effect. Require admin verification for policy changes and record them in the audit log.
-- Require at least **8 characters** for new, changed and temporary account passwords. Apply the same minimum to a game password if one is set. Validate in the UI and backend. Preserve existing credentials on import.
+- Require at least **8 characters** for new, changed and temporary account passwords. Apply the same minimum to viewer and game passwords when set. Validate in the UI and backend. Preserve existing credentials on import.
 - Test both policy states, including an account that switches between two differently configured servers. Verify a 7-character password fails and an 8-character password passes the length check. Cover password resets and direct API requests.
+
+### Admin requests
+
+Provide **Become an admin** in the viewer header and sign-in dialog. Accept a name and issue a server-scoped pending request. Track the requesting session separately from the public reference. Keep the viewer read-only. In **Users → New admin requests**, require an existing admin to verify the request against a specific account, reauthenticate and record a single approve or decline decision. Display names and references cannot establish identity. Require a fresh sign-in before using the new role. Test duplicate submissions, concurrent decisions, expiry, bans and cross-server access.
 
 ## Migration contracts
 
