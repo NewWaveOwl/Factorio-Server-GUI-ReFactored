@@ -4,12 +4,13 @@ import (
 	"errors"
 	"log"
 	"os"
-	"strings"
+	"regexp"
 	"sync"
 	"time"
 )
 
 var saveWaiters sync.Map
+var saveCompleted = regexp.MustCompile(`^\s*[0-9.]+ Info AppManagerStates\.cpp:[0-9]+: Saving finished\s*$`)
 
 // A console-wide CTRL+C can stop every instance. Use only this game's RCON
 // connection and leave it running if the save cannot be confirmed.
@@ -41,7 +42,7 @@ func (server *Server) Stop() error {
 }
 
 func (server *Server) checkProcessHealth(text string) {
-	if !strings.Contains(text, "AppManagerStates.cpp:") || !strings.HasSuffix(strings.TrimSpace(text), "Saving finished") {
+	if !saveCompleted.MatchString(text) {
 		return
 	}
 	if waiter, ok := saveWaiters.Load(server); ok {
@@ -51,6 +52,7 @@ func (server *Server) checkProcessHealth(text string) {
 		}
 	}
 }
+
 func (server *Server) Kill() error {
 	err := server.Cmd.Process.Signal(os.Kill)
 	if err != nil {

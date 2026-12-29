@@ -10,6 +10,7 @@ func TestSaveNotificationIsScoped(t *testing.T) {
 	const saved = "4.22 Info AppManagerStates.cpp:2146: Saving finished"
 	b.checkProcessHealth(saved)
 	a.checkProcessHealth("4.22 [CHAT] Saving finished")
+	a.checkProcessHealth("4.22 [CHAT] user: " + saved)
 	if len(done) != 0 {
 		t.Fatal("unexpected save confirmation")
 	}
