@@ -152,7 +152,12 @@ local function snapshot(event)
       x = pos.x, y = pos.y
     }
   end
+  local mods = {}
+  for name, version in pairs(script.active_mods) do
+    if name ~= "core" then mods[name] = version end
+  end
   local report = {
+    mods = mods,
     schema = 1, world = tostring(game.default_map_gen_settings.seed),
     tick = event.tick, sequence = event.tick / 120, stats_tick = cache.stats_tick,
     players = players, research = cache.research, areas = cache.areas

@@ -22,6 +22,8 @@ fn list<'de, T: Deserialize<'de>, D: Deserializer<'de>>(d: D) -> Result<Vec<T>, 
 #[serde(deny_unknown_fields)]
 pub struct Frame {
     schema: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mods: Option<std::collections::BTreeMap<String, String>>,
     pub(crate) world: String,
     pub(crate) tick: i64,
     pub(crate) sequence: i64,
@@ -184,6 +186,10 @@ impl Frame {
 
     fn valid(&self) -> bool {
         if self.schema != 1
+            || self
+                .mods
+                .as_ref()
+                .is_some_and(|m| m.len() > 512 || !m.iter().all(|(k, v)| label(k) && label(v)))
             || !label(&self.world)
             || !(1..=9_007_199_254_740_991).contains(&self.tick)
             || self.sequence <= 0

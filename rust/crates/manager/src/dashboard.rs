@@ -4,6 +4,7 @@ mod catalog;
 mod crypto;
 mod feed;
 mod http;
+mod icons;
 mod network;
 mod reports;
 mod store;
@@ -14,7 +15,7 @@ use std::{ffi::OsString, io::Read, path::Path};
 
 pub const HELP: &str = "Dashboard commands (build with --features dashboard):
   dashboard init STATE
-  dashboard import LAB STATE [--cache DIRECTORY]
+  dashboard import LAB STATE [--cache DIRECTORY [--icons]]
   dashboard recover STATE   (JSON on stdin, dashboard stopped)
   dashboard serve STATE PORT [--feed DIRECTORY] [--telemetry INSTANCE GENERATION SCRIPT_OUTPUT]... [--https IP:PORT CERT KEY]";
 
@@ -61,15 +62,20 @@ pub async fn run(args: &[OsString]) -> Check<Value> {
 }
 async fn command(args: &[OsString]) -> Result<Value> {
     match args {
-        [cmd, path] if cmd == "init" => store::initialize(Path::new(path), None, None).await,
+        [cmd, path] if cmd == "init" => store::initialize(Path::new(path), None, None, false).await,
         [cmd, lab, path] if cmd == "import" => {
-            store::initialize(Path::new(path), Some(Path::new(lab)), None).await
+            store::initialize(Path::new(path), Some(Path::new(lab)), None, false).await
         }
-        [cmd, lab, path, flag, cache] if cmd == "import" && flag == "--cache" => {
+        [cmd, lab, path, flag, cache, tail @ ..]
+            if cmd == "import"
+                && flag == "--cache"
+                && (tail.is_empty() || matches!(tail,[opt] if opt=="--icons")) =>
+        {
             store::initialize(
                 Path::new(path),
                 Some(Path::new(lab)),
                 Some(Path::new(cache)),
+                !tail.is_empty(),
             )
             .await
         }

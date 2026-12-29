@@ -372,6 +372,10 @@ class Dashboard(unittest.TestCase):
     def test_telemetry(self):
         telemetry.verify(self)
 
+    def test_private_icons(self):
+        import telemetry_icons
+        telemetry_icons.verify(self)
+
     def test_embedded_browser(self):
         self.imported()
         admin = self.admin()

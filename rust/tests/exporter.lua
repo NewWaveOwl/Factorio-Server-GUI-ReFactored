@@ -16,7 +16,7 @@ end
 force.get_fluid_production_statistics = counters
 game = {forces = {force}, surfaces = {{name = "nauvis"}}, connected_players = {},
         default_map_gen_settings = {seed = 42}}
-script = {on_nth_tick = function(n, callback)
+script = {active_mods={base="2.1.28"}, on_nth_tick = function(n, callback)
   assert(n == 120)
   sample = callback
 end}

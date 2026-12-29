@@ -129,6 +129,9 @@ async fn perform(
         let mut snapshot = json!({"schema":1,"instance":id,"server":server.summary,
             "session_id":actor.session_id,"role":actor.role,"user":actor.name,"status":shared.status(&id).await,
             "network":server.profile.policy.adapter});
+        if peer.local() && !server.icons.ids.is_empty() {
+            snapshot["icons"] = json!(server.icons.ids);
+        }
         if peer.local() && matches!(actor.role.as_str(), "admin" | "owner") {
             snapshot["interfaces"] = crate::dashboard::network::interfaces();
         }
@@ -171,4 +174,38 @@ async fn perform(
         );
     }
     Ok(response)
+}
+
+// The caller selects only an index in this instance's private thumbnail cache.
+pub(super) async fn icon(
+    State(site): State<Site>,
+    ConnectInfo(remote): ConnectInfo<SocketAddr>,
+    Param((id, index)): Param<(String, usize)>,
+    headers: HeaderMap,
+) -> Result<Response> {
+    let peer = site.peer(remote);
+    if !peer.local() {
+        return Err(Error::DENIED);
+    }
+    let store = site.shared.store.lock().await;
+    let server = store
+        .instances
+        .get(&id)
+        .filter(|s| s.profile.policy.allows(&peer))
+        .ok_or(Error::DENIED)?;
+    server.profile.actor(&Context {
+        id: &id,
+        key: &store.key,
+        session: &session(&headers),
+        peer: &peer,
+        now: now(),
+        data: &Value::Null,
+        cookie: None,
+        tls: site.shared.tls,
+    })?;
+    let bytes = server
+        .icons
+        .image(index)
+        .ok_or(Error(404, "Unknown icon"))?;
+    Ok(([(header::CONTENT_TYPE, "image/png")], bytes).into_response())
 }

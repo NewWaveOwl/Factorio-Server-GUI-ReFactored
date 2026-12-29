@@ -7,7 +7,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 
 
-def publish(folder, tick, made):
+def publish(folder, tick, made, mods=None):
     frame = dict(schema=1, world="test-world", sequence=tick, tick=tick, stats_tick=tick,
                  players=[dict(name="Pilot", force="crew", surface="orbit", x=8, y=-16)],
                  research=[dict(force="crew", current="alien-science", level=3, progress=0.375,
@@ -17,6 +17,8 @@ def publish(folder, tick, made):
                              stock=[dict(name="stellar-pack", quality="rare", count=47)],
                              deposits=[dict(name="alien-ore", count=2300)],
                              flows=[dict(name="supercoolant", kind="fluid", made=made, used=4)])])
+    if mods:
+        frame["mods"] = mods
     temporary = folder / "next"
     temporary.write_text(json.dumps(frame) + "\n", encoding="utf8")
     os.replace(temporary, folder / "fsm-telemetry.json")

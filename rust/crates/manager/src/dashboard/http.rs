@@ -57,6 +57,7 @@ impl Site {
     fn router(self) -> Router {
         Router::new()
             .route("/api/v1/servers", get(actions::servers))
+            .route("/api/v1/{instance}/icons/{index}", get(actions::icon))
             .route("/api/v1/{instance}/events", get(socket::subscribe))
             .route("/api/v1/{instance}/{action}", post(actions::act))
             .fallback(get(assets))
