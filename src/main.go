@@ -36,6 +36,13 @@ func main() {
 	api.AppVersion = Version
 	// get the all configs based on the flags
 	config := bootstrap.NewConfig(os.Args[1:])
+	listenIP := os.Getenv("FSM_LISTEN_IP")
+	if listenIP == "" {
+		listenIP = "0.0.0.0"
+	}
+	if net.ParseIP(listenIP) == nil {
+		log.Fatal("FSM_LISTEN_IP must be an IP address")
+	}
 	var allowed net.IP
 	if addr, set := os.LookupEnv("FSM_ADMIN_IP"); set {
 		allowed = net.ParseIP(addr)
@@ -85,6 +92,5 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	log.Fatal(http.ListenAndServe("0.0.0.0:"+config.ServerPort, handler))
-
+	log.Fatal(http.ListenAndServe(net.JoinHostPort(listenIP, config.ServerPort), handler))
 }
