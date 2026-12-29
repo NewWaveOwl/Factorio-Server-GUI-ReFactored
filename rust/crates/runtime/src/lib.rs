@@ -1,5 +1,12 @@
-//! Lifecycle decisions for one instance. This crate performs no I/O.
+//! Lifecycle decisions for one instance and isolated Factorio adapters.
 //! The caller serializes commands and supplies a monotonic clock.
+mod events;
+pub mod game;
+pub mod instance;
+pub mod process;
+mod publication;
+mod rcon;
+
 use std::{
     sync::Arc,
     time::{Duration, Instant},
@@ -54,6 +61,8 @@ pub enum Evidence {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Decision {
     Wait,
+    Publish,
+    Saved,
     Quit,
 }
 
@@ -163,6 +172,9 @@ impl Lifecycle {
         self.check(request)?;
         self.tick(now)?;
         let save = self.pending.as_mut().ok_or(Error::Stale)?;
+        if save.acknowledged && save.complete {
+            return Err(Error::Stale);
+        }
         match event {
             Evidence::Acknowledged => save.acknowledged = true,
             Evidence::CycleComplete => save.complete = true,
@@ -170,9 +182,33 @@ impl Lifecycle {
         if !(save.acknowledged && save.complete) {
             return Ok(Decision::Wait);
         }
+        Ok(Decision::Publish)
+    }
+
+    /// Called only after validated publication. A save alone must never stop the game.
+    pub fn published(
+        &mut self,
+        request: &SaveRequest,
+        stop: bool,
+        now: Instant,
+    ) -> Result<Decision, Error> {
+        self.check(request)?;
+        self.tick(now)?;
+        if !self
+            .pending
+            .as_ref()
+            .is_some_and(|p| p.acknowledged && p.complete)
+        {
+            return Err(Error::Busy);
+        }
         self.pending = None;
-        self.state = State::Stopping;
-        Ok(Decision::Quit)
+        if stop {
+            self.state = State::Stopping;
+            Ok(Decision::Quit)
+        } else {
+            self.state = State::Running;
+            Ok(Decision::Saved)
+        }
     }
 
     /// Losing the process handle is not proof of exit. Block all new starts.

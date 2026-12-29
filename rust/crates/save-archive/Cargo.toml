@@ -1,0 +1,9 @@
+[package]
+name = "save-archive"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+flate2 = "1"
+rawzip = "0.5.3"

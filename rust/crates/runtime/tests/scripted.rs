@@ -71,13 +71,17 @@ impl Fixture {
         self.evidence(events[1]);
         assert_eq!(
             server.observe(&stop, events[1], Instant::now()),
-            Ok(Decision::Quit)
+            Ok(Decision::Publish)
         );
         assert_eq!(
             server.observe(&stop, events[1], Instant::now()),
             Err(Error::Stale)
         );
         assert_eq!(server.start(), Err(Error::Busy));
+        assert_eq!(
+            server.published(&stop, true, Instant::now()),
+            Ok(Decision::Quit)
+        );
         self.send("quit");
         let status = self.child.wait().unwrap();
         server.exited(&self.game, status.success()).unwrap();

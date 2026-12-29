@@ -4,7 +4,23 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
-# Only the lab integration suite needs a child executable.
+[dependencies]
+getrandom = "0.3"
+same-file = "1"
+serde_json = "1"
+save-archive = { path = "../save-archive" }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading",
+    "Win32_System_Diagnostics_ToolHelp", "Win32_System_ProcessStatus",
+] }
+
+[dev-dependencies]
+tempfile = "3"
+rawzip = "0.5.3"
+
+# Only the lab integration suite needs child executables.
 [features]
 lab = []
 
@@ -16,4 +32,14 @@ test = false
 
 [[test]]
 name = "scripted"
+required-features = ["lab"]
+
+[[bin]]
+name = "lab-engine"
+path = "lab/engine.rs"
+required-features = ["lab"]
+test = false
+
+[[test]]
+name = "supervision"
 required-features = ["lab"]

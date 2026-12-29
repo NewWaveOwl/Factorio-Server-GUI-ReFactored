@@ -1,0 +1,61 @@
+//! Opt-in rehearsal using only newly generated worlds and loopback ports.
+use server_runtime::{State, game::Game, instance::Instance};
+use std::{io, path::Path, time::Duration};
+
+fn launch(instance: &Instance) -> io::Result<Game> {
+    let mut game = Game::start(instance)?;
+    println!("Started {:?}", game.resources()?);
+    game.wait_ready(Duration::from_secs(180))?;
+    println!("RCON ready {:?}", game.resources()?);
+    Ok(game)
+}
+
+fn shutdown(mut game: Game) -> io::Result<()> {
+    game.stop()?;
+    game.wait_stopped(Duration::from_secs(30))?;
+    println!("Confirmed exit after publication");
+    Ok(())
+}
+
+fn main() -> io::Result<()> {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    let [flag, install, root, mib, mods, others @ ..] = args.as_slice() else {
+        return Err(io::Error::other(
+            "expected --trust-game INSTALL NEW_ROOT MIB MODS [SECOND_MODS]",
+        ));
+    };
+    if flag != "--trust-game" || others.len() > 1 {
+        return Err(io::Error::other(
+            "expected explicit trust and one or two mod directories",
+        ));
+    }
+    let cap = mib.parse().map_err(|_| io::ErrorKind::InvalidInput)?;
+    let root = Path::new(root);
+    std::fs::create_dir(root)?;
+    let prepare = |name: &str, pack: &str| -> io::Result<Instance> {
+        let instance =
+            Instance::create(Path::new(install), Path::new(pack), &root.join(name), cap)?;
+        instance.generate()?;
+        println!("Generated and validated {name}");
+        Ok(instance)
+    };
+    let one = prepare("one", mods)?;
+    let two = others.first().map(|m| prepare("two", m)).transpose()?;
+    let mut game = launch(&one)?;
+    let mut peer = two.as_ref().map(launch).transpose()?;
+    game.save()?;
+    println!("Published manual save");
+    shutdown(game)?;
+    if let Some(second) = peer.as_mut() {
+        if second.poll()? != State::Running || second.players()?.is_empty() {
+            return Err(io::Error::other("second instance lost"));
+        }
+        println!("Peer still responding {:?}", second.resources()?);
+    }
+    shutdown(launch(&one)?)?;
+    if let (Some(second), Some(instance)) = (peer, two) {
+        shutdown(second)?;
+        shutdown(launch(&instance)?)?;
+    }
+    Ok(())
+}

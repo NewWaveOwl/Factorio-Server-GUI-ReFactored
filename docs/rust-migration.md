@@ -146,6 +146,8 @@ Test ViewModels with a fake client, a controllable clock and deterministic event
 
 ### M3 runtime
 
+[M3.1–M3.5 lab and verification](../rust/crates/runtime/README.md) covers the lifecycle, copied game processes, loopback RCON, staged save publication and Windows process caps. The lab creates isolated worlds. Production admission, durable recovery across manager restarts and dashboard dispatch remain separate integration work.
+
 **One owner per instance.** Give each server its own serialized operation queue, process handle, generation ID and bounded event stream. Reject conflicting operations as busy. Coordinate shared installs and catalog writes across instances. Persist operation IDs so retries cannot start a second game. After a manager crash, validate process identity, ports and ownership before resuming. If uncertain, block startup and report the conflict. Never target the default game for an unknown ID.
 
 **Process lifecycle.** Track stopped, starting, running, saving, stopping, failed and unknown. A restart waits for a confirmed stop and process exit. Bind RCON to loopback. On Windows, require a fresh engine save completion from the same game generation before quitting. Reject stale output and chat lookalikes. On timeout or disconnect leave the game running and report the failure. Never escalate automatically to kill. Test Linux shutdown separately. Preserve the per-instance Windows [Job Object](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects) limit for the game and generator, including zero for inherit, and check the effective cap. Report unsupported platforms explicitly. Explain that the cap limits usage without reserving RAM.

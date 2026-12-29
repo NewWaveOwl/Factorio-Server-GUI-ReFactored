@@ -1,17 +1,43 @@
-# M3.1 · Simulated lifecycle
+# M3.1–M3.5 · Isolated Factorio runtime
 
-Run from `rust/` on Windows or Linux.
+This library and opt-in example operate on newly created working directories. The manager CLI, browser, production catalog and existing games have no connection to this runtime.
+
+## Reproduce the checks
+
+Run from `rust/` on Windows or Linux. The automated tests use the scripted example and a loopback RCON stand-in. They require no game or credentials.
 
 ```sh
-cargo test --locked -p server-runtime --features lab
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+cargo test --workspace --locked --all-features
+cargo build --locked --bins --examples
+python tests/compatibility.py
 ```
 
-Each lifecycle represents one confirmed stopped instance. Its owner serializes requests and holds the child handle. The lab adapter launches the existing scripted example through Cargo and waits for process exit. It runs 100 cycles and injects a save failure and an unexpected exit with two children. Pure tests advance the clock without sleeping.
+### Real game rehearsal
 
-## Integration boundary
+Use a **trusted, disposable installation** of Factorio 2.1.28 containing `bin/x64`, `data` and the version's original settings template. Supply one or two separate mod directories, each with an explicit `mod-list.json` and matching startup settings. The game and mods execute locally. Keep the install, working directory, logs and generated credentials private. Factorio receives a per-launch RCON secret on its command line, which privileged local tools may see.
 
-- M1 supplies the stable instance identity and resolves physical ownership before creating a lifecycle. Keep a single owner per instance. In-memory generation tokens expire when that owner is replaced, even if a display ID is reused.
-- M2 may display a viewer-safe projection of the current state. A running process alone says nothing about RCON readiness. Never send paths, process handles, log lines or operation tokens to viewers.
-- M3 requires the same save attempt to receive a correlated manual save cycle and acknowledgement within 90 seconds. Only a confirmed process exit releases ownership. A failed save cancels the stop. Uncertain ownership blocks further starts.
+```sh
+cargo run --locked -p server-runtime --example runtime_lab -- --trust-game INSTALL NEW_ROOT 8192 VANILLA_MODS MODDED_MODS
+```
 
-The lab creates its own evidence under a controlled script. It does not validate real logs, RCON sessions, staged ZIPs or operating system process identity. Never feed unmatched lines into the state machine. Real adapters must verify all evidence and recovery publication before honoring a quit decision. Persistence across manager restarts, memory limits and live controls remain later work. This crate is disconnected from the manager executable.
+The root must be new. Each instance gets a separate configuration, copy of the selected mods, fresh world and randomly assigned loopback ports. The example checks RCON readiness, saves the first world, shuts down its server, checks the peer, then reloads both published saves and waits for confirmed exits. Omit the last argument for one game. On non-Windows platforms pass 0 to inherit limits. Only Windows x64 has been rehearsed with the actual game.
+
+## Review guide
+
+| Step | Behavior | Evidence |
+| --- | --- | --- |
+| M3.1 | Reject duplicate starts, recycled instance IDs, stale generations and expired attempts. | 100 scripted cycles, a simulated 90-second deadline, peer isolation and crash tests. |
+| M3.2 | A single mutable owner holds the child handle. An exclusive marker records the launch ID, PID and phases. Only a confirmed exit releases ownership. | Temporary generator and game processes, duplicate-start refusal, real restart from a published save. |
+| M3.3 | Bind game and RCON to loopback. Use fresh authenticated connections and bounded frames, request IDs and deadlines for player queries, save and quit. | Authentication failure, unrelated replies, malformed frames and disconnect tests. No general-purpose console API. |
+| M3.4 | Every save uses a unique same-volume staging directory. Require matching manual start, engine completion and RCON acknowledgement. Recheck the connection, file identities and child before atomic replacement. Authorize quit only after publication. | Both arrival orders, ambiguous output, CRC corruption, empty or truncated data, connection loss before replacement and a locked Windows destination. |
+| M3.5 | For 64-bit Windows, bind the suspended generator or server to its own Job Object, verify membership and the configured process cap, then resume it. Sample working set and private bytes from the process handle. | Real 6144 and 8192 MiB runs plus a 512 MiB fixture beside an uncapped fixture. Zero inherits host policy. Other nonzero values must be 512–1048576 MiB. Unsupported platforms reject caps and leave memory counters unavailable. |
+
+The offline inspector keeps its legacy ZIP compatibility rules. Publication uses stricter [split-level checks](../save-archive/src/lib.rs) with one root, contiguous numbered segments, an eight-byte metadata entry and CRC reads. Limits are 65,536 entries, 512 MiB of level data and 512 MiB of other files. ZIP integrity cannot prove a world is playable. The example reopens the result with the same game and mods.
+
+## Failure and integration boundaries
+
+A failed save leaves the running process under its owner and preserves unconfirmed `.fsm-save-*` files for review. A timeout never escalates to a kill. After a lost handle, an interrupted run or an unconfirmed quit, inspect the marker, process identity, ports and copies manually. A PID alone cannot prove ownership. Do not retry on the same root or delete it while a process may still be using it. An interrupted example can leave a game running.
+
+This is a single-owner lab. Durable operation replay after manager restart, authenticated dispatch from the dashboard, imported instance binding, Linux-specific shutdown and custom launchers still require integration. Autostart, watchdogs, bulk controls and the interactive console are outside this step. For rollback, confirm the test processes exited and revert the runtime changes. No production data conversion is involved.

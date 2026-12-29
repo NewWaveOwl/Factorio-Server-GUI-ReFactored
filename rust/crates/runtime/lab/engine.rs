@@ -1,0 +1,119 @@
+//! Test-only Factorio stand-in. One loopback client at a time. Only accepts
+//! the generated lab command set and writes predefined fixture bytes.
+use std::{
+    env, fs,
+    io::{self, Read, Write},
+    net::{SocketAddrV4, TcpListener, TcpStream},
+    path::Path,
+    time::{Duration, Instant},
+};
+
+fn argument(key: &str) -> String {
+    env::args().skip_while(|a| a != key).nth(1).unwrap()
+}
+
+fn receive(s: &mut TcpStream) -> io::Result<(i32, i32, String)> {
+    let mut buf = [0; 4];
+    s.read_exact(&mut buf)?;
+    let n = u32::from_le_bytes(buf) as usize;
+    if !(10..=4096).contains(&n) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let mut data = vec![0; n];
+    s.read_exact(&mut data)?;
+    Ok((
+        i32::from_le_bytes(data[..4].try_into().unwrap()),
+        i32::from_le_bytes(data[4..8].try_into().unwrap()),
+        String::from_utf8_lossy(&data[8..n - 2]).into_owned(),
+    ))
+}
+
+fn respond(s: &mut TcpStream, id: i32, kind: i32, msg: &str) -> io::Result<()> {
+    for n in [msg.len() as i32 + 10, id, kind] {
+        s.write_all(&n.to_le_bytes())?;
+    }
+    s.write_all(msg.as_bytes())?;
+    s.write_all(&[0, 0])
+}
+
+fn serve(mut s: TcpStream) -> io::Result<bool> {
+    s.set_read_timeout(Some(Duration::from_secs(5)))?;
+    s.set_nodelay(true)?;
+    let (id, kind, pass) = receive(&mut s)?;
+    if kind != 3 || pass != argument("--rcon-password") {
+        return Ok(false);
+    }
+    respond(&mut s, id, 0, "")?;
+    respond(&mut s, id, 2, "")?;
+    while let Ok((id, 2, cmd)) = receive(&mut s) {
+        if cmd == "/players online count" {
+            respond(&mut s, id, 0, "Online players (0):")?;
+        } else if cmd == "/quit" {
+            fs::write("quit", [])?;
+            return Ok(true);
+        } else if let Some(name) = cmd.strip_prefix("/server-save ") {
+            let token = name
+                .strip_prefix(".fsm-save-")
+                .and_then(|n| n.strip_suffix("/World.zip"))
+                .unwrap();
+            assert!(token.len() == 32 && token.bytes().all(|b| b.is_ascii_hexdigit()));
+            let path = env::current_dir()?.join("saves").join(name);
+            let mode = fs::read_to_string("mode").unwrap_or_default();
+            respond(&mut s, id + 1, 0, "Saving the map")?;
+            if mode == "reject" {
+                respond(&mut s, id, 0, "Failed to save")?;
+                continue;
+            }
+            if mode == "early" {
+                respond(&mut s, id, 0, "Saving the map")?;
+            }
+            println!(
+                "4.0 Info AppManager.cpp:12: Saving game as {}",
+                path.display()
+            );
+            fs::copy("next.zip", &path)?;
+            println!("4.1 Info AppManagerStates.cpp:6: Saving finished");
+            io::stdout().flush()?;
+            if mode == "disconnect" {
+                return Ok(false);
+            }
+            if mode != "early" {
+                respond(&mut s, id, 0, "Saving the map")?;
+            }
+            if mode == "lost-before-publish" {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(false)
+}
+
+fn main() -> io::Result<()> {
+    assert!(Path::new("lab-fixture").is_file());
+    if env::args().any(|a| a == "--create") {
+        fs::copy("seed.zip", argument("--create"))?;
+        return Ok(());
+    }
+    let addr = argument("--rcon-bind").parse::<SocketAddrV4>().unwrap();
+    assert!(addr.ip().is_loopback() && argument("--bind") == "127.0.0.1");
+    let listener = TcpListener::bind(addr)?;
+    listener.set_nonblocking(true)?;
+    println!("1.2 Loading map {}: 42 bytes.", argument("--start-server"));
+    io::stdout().flush()?;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < deadline {
+        match listener.accept() {
+            Ok((s, _)) => {
+                s.set_nonblocking(false)?;
+                if serve(s).unwrap_or(false) {
+                    return Ok(());
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(5))
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::ErrorKind::TimedOut.into())
+}
