@@ -287,5 +287,5 @@ func WithPlayRoom(legacy http.Handler, dir string, trusted net.IP) (http.Handler
 	if err != nil {
 		return nil, err
 	}
-	return room.handler(legacy, nil), nil
+	return room.handler(legacy, room.controls), nil
 }
