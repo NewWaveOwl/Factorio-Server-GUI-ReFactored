@@ -14,6 +14,8 @@ def publish(folder, tick, made):
                                 queue=["recycling"], packs=[dict(name="stellar-pack", amount=2)])],
                  areas=[dict(force="crew", surface="orbit",
                              chart=dict(x=-64, y=-64, cells="~...." * 57 + "...."),
+                             stock=[dict(name="stellar-pack", quality="rare", count=47)],
+                             deposits=[dict(name="alien-ore", count=2300)],
                              flows=[dict(name="supercoolant", kind="fluid", made=made, used=4)])])
     temporary = folder / "next"
     temporary.write_text(json.dumps(frame) + "\n", encoding="utf8")
@@ -46,6 +48,10 @@ def verify(case):
             page.locator(".pin").wait_for()
             case.assertIn("Pilot", page.locator(".telemetry").inner_text())
             case.assertNotIn("telemetry", case.post(guest, "snapshot", server=case.b)["status"])
+            page.get_by_role("link", name="Resources", exact=True).click()
+            page.get_by_text("stellar-pack · rare").wait_for()
+            page.get_by_text("2300", exact=True).wait_for()
+            case.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
             page.get_by_role("link", name="Research", exact=True).click()
             page.get_by_text("alien-science", exact=True).wait_for()
             case.assertIn("37.5%", page.locator(".study").inner_text())

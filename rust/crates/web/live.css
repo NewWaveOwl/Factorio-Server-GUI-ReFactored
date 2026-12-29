@@ -65,3 +65,5 @@
 .live .flow svg { width:100%; fill:none; stroke-width:2.5; }
 .live .flow.legend { color:var(--muted); border-bottom:1px solid var(--divider); }
 .live .flow.legend b:nth-child(2) { text-align:center; }
+.live .resource-note { grid-column:1/-1; color:var(--muted); }
+.live .resource-note a { color:var(--gold); }

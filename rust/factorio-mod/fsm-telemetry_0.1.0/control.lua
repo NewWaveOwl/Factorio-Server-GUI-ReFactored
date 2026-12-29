@@ -65,18 +65,69 @@ local function flows(area, kind, stats, budget)
   return true
 end
 
+-- These are gauges, never inputs to the cumulative production counters.
+-- Aggregate the network's available stock across qualities separately.
+local function stock(networks)
+  local counts, rows, visited = {}, {}, 0
+  if #networks > 128 then return nil end
+  for _, network in pairs(networks) do
+    for _, item in pairs(network.get_contents()) do
+      visited = visited + 1
+      if visited > 4096 then return nil end
+      local quality = item.quality or "normal"
+      local by_quality = counts[item.name] or {}
+      counts[item.name] = by_quality
+      if not by_quality[quality] then
+        local row = {name = item.name, quality = quality, count = 0}
+        by_quality[quality] = row
+        rows[#rows + 1] = row
+      end
+      local row = by_quality[quality]
+      row.count = row.count + item.count
+    end
+  end
+  return rows
+end
+
+local function deposits(surface)
+  local rows = {}
+  for name, count in pairs(surface.get_resource_counts()) do
+    if #rows >= 512 then return nil end
+    rows[#rows + 1] = {name = name, count = count}
+  end
+  return rows
+end
+
+-- A failed measurement is different from an empty inventory. Never
+-- truncate a measurement and present a partial total as complete.
+local function measure(budget, read, arg)
+  if budget.rows == 0 then return nil end
+  local ok, rows = pcall(read, arg)
+  if not ok or not rows or #rows > budget.rows then return nil end
+  budget.rows = budget.rows - #rows
+  return rows
+end
+
 local function statistics(tick)
   local data = {stats_tick = tick, research = {}, areas = {}}
-  local budget = {left = 1024}
+  local budget = {left = 1024, rows = 512}
+  local measured = {}
   for _, force in pairs(game.forces) do
     if force.name == "player" or #force.players > 0 then
       data.research[#data.research + 1] = research(force)
+      local networks = force.logistic_networks
       for _, surface in pairs(game.surfaces) do
         if #data.areas >= 32 then return nil end
         local area = {force = force.name, surface = surface.name, flows = {}, chart = chart(force, surface)}
         if not flows(area, "item", force.get_item_production_statistics(surface), budget)
           or not flows(area, "fluid", force.get_fluid_production_statistics(surface), budget) then
           return nil
+        end
+        area.stock = measure(budget, stock, networks[surface.name] or {})
+        -- Surface totals include generated deposits outside the charted map.
+        if not measured[surface.name] then
+          measured[surface.name] = true
+          area.deposits = measure(budget, deposits, surface)
         end
         data.areas[#data.areas + 1] = area
       end
@@ -101,11 +152,18 @@ local function snapshot(event)
       x = pos.x, y = pos.y
     }
   end
-  return helpers.table_to_json{
+  local report = {
     schema = 1, world = tostring(game.default_map_gen_settings.seed),
     tick = event.tick, sequence = event.tick / 120, stats_tick = cache.stats_tick,
     players = players, research = cache.research, areas = cache.areas
   }
+  local json = helpers.table_to_json(report)
+  if #json > 262144 then
+    -- Preserve core telemetry even if optional measurements exceed the frame.
+    for _, area in pairs(cache.areas) do area.stock, area.deposits = nil, nil end
+    json = helpers.table_to_json(report)
+  end
+  return json
 end
 
 script.on_nth_tick(120, function(event)

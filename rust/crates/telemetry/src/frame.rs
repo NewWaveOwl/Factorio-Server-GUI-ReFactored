@@ -70,6 +70,66 @@ pub(crate) struct Area {
     chart: Chart,
     #[serde(deserialize_with = "list")]
     pub flows: Vec<Flow>,
+    #[serde(
+        default,
+        deserialize_with = "measurement",
+        skip_serializing_if = "Option::is_none"
+    )]
+    stock: Option<Vec<Stock>>,
+    #[serde(
+        default,
+        deserialize_with = "measurement",
+        skip_serializing_if = "Option::is_none"
+    )]
+    deposits: Option<Vec<Deposit>>,
+}
+
+fn measurement<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Vec<T>>, D::Error> {
+    list(d).map(Some)
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Stock {
+    name: String,
+    quality: String,
+    count: u64,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Deposit {
+    name: String,
+    count: u64,
+}
+
+impl Area {
+    fn valid_resources(&self, rows: &mut usize) -> bool {
+        let mut items = HashSet::new();
+        let mut resources = HashSet::new();
+        for row in self.stock.as_deref().unwrap_or_default() {
+            *rows += 1;
+            if !label(&row.name)
+                || !label(&row.quality)
+                || row.count > 9_007_199_254_740_991
+                || !items.insert((&row.name, &row.quality))
+            {
+                return false;
+            }
+        }
+        for row in self.deposits.as_deref().unwrap_or_default() {
+            *rows += 1;
+            if !label(&row.name)
+                || row.count > 9_007_199_254_740_991
+                || !resources.insert(&row.name)
+            {
+                return false;
+            }
+        }
+        *rows <= 512
+    }
 }
 
 #[derive(Deserialize, Serialize)]
@@ -145,10 +205,14 @@ impl Frame {
         }
         let mut scopes = HashSet::new();
         let mut count = 0;
+        let mut measured = 0;
+        let mut surfaces = HashSet::new();
         for area in &self.areas {
             let mut flows = HashSet::new();
             count += area.flows.len();
             if count > 1024
+                || !area.valid_resources(&mut measured)
+                || (area.deposits.is_some() && !surfaces.insert(&area.surface))
                 || !forces.contains(&area.force)
                 || !label(&area.surface)
                 || !scopes.insert((&area.force, &area.surface))

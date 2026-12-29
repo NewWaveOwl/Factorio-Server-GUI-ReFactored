@@ -6,16 +6,18 @@ pub enum Page {
     Overview,
     Map,
     Production,
+    Resources,
     Research,
     Mods,
     Saves,
 }
 
 impl Page {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Overview,
         Self::Map,
         Self::Production,
+        Self::Resources,
         Self::Research,
         Self::Mods,
         Self::Saves,
@@ -26,6 +28,7 @@ impl Page {
             Self::Overview => "#overview",
             Self::Map => "#map",
             Self::Production => "#production",
+            Self::Resources => "#resources",
             Self::Research => "#research",
             Self::Mods => "#mods",
             Self::Saves => "#saves",
@@ -37,6 +40,7 @@ impl Page {
             Self::Overview => "Overview",
             Self::Map => "Player map",
             Self::Production => "Production",
+            Self::Resources => "Resources",
             Self::Research => "Research",
             Self::Mods => "Mods",
             Self::Saves => "Saves & Backups",

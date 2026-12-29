@@ -2,7 +2,7 @@
 local sample, frame, output
 local tech = {name = "mining-productivity-4", level = 4, research_unit_ingredients = {}}
 local force = {
-  name = "player", current_research = tech, research_progress = 0,
+  name = "player", logistic_networks = {}, current_research = tech, research_progress = 0,
   research_queue = {tech, tech, tech}, connected_players = {},
   get_spawn_position = function() return {x = 0, y = 0} end,
   is_chunk_charted = function() return false end
@@ -28,7 +28,20 @@ helpers = {
   end
 }
 dofile("factorio-mod/fsm-telemetry_0.1.0/control.lua")
+game.surfaces[1].get_resource_counts = function() return {["uranium-ore"]=6000, ["alien-ore"]=42} end
+force.logistic_networks.nauvis = {
+  {get_contents=function() return {{name="mod-plate",quality="rare",count=11}} end},
+  {get_contents=function() return {{name="mod-plate",quality="rare",count=2},
+     {name="mod-plate",quality="normal",count=1}} end}
+}
 sample{tick = 120}
+local area = frame.areas[1]
+assert(#area.stock == 2 and area.stock[1].count == 13 and area.stock[2].count == 1)
+assert(#area.deposits == 2)
+force.logistic_networks.nauvis[1].get_contents = function() error("missing stock") end
+game.surfaces[1].get_resource_counts = function() return {} end
+sample{tick = 600}
+assert(frame.areas[1].stock == nil and #frame.areas[1].deposits == 0)
 local queue = frame.research[1].queue
 assert(#queue == 2 and queue[1] == tech.name and queue[2] == tech.name,
        "only the active level should be omitted")

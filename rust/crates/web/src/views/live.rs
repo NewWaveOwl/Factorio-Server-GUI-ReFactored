@@ -41,8 +41,10 @@ fn report(
 }
 
 fn details(page: Page, data: &Value, status: &Value) -> impl IntoView + use<> {
-    if matches!(page, Page::Map | Page::Research | Page::Production)
-        && status["telemetry"]["schema"] == 1
+    if matches!(
+        page,
+        Page::Map | Page::Research | Page::Production | Page::Resources
+    ) && status["telemetry"]["schema"] == 1
     {
         return telemetry::report(page, &status["telemetry"]);
     }

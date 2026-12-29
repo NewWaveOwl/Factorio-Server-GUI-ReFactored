@@ -100,8 +100,48 @@ fn production(area: &Value, ticks: &Value) -> impl IntoView + use<> {
     }
 }
 
+fn quantities(label: &'static str, data: &Value) -> impl IntoView + use<> {
+    let entries = rows(data);
+    view! {
+        <h3>{label}</h3>
+        {entries.is_empty().then(|| view!{<p>{if data.is_array() {"None recorded"} else {"Unavailable"}}</p>})}
+        <ul>{entries.iter().map(|row| {
+            let name = text(row,"name");
+            let quality = row["quality"].as_str().map(|q|format!(" · {q}"));
+            view!{<li><span>{name}{quality}</span><small>{row["count"].to_string()}</small></li>}
+        }).collect_view()}</ul>
+    }
+}
+
+fn resources(areas: &Value) -> impl IntoView + use<> {
+    let mut seen = std::collections::HashSet::new();
+    let panels = rows(areas).iter().map(|area| {
+        let surface = text(area,"surface");
+        let deposits = seen.insert(surface.clone()).then(|| {
+            let measured = rows(areas).iter().find(|a| a["surface"]==surface && a["deposits"].is_array());
+            view!{
+                <section class="panel telemetry">
+                    <h2>{surface}<small>"All forces"</small></h2>
+                    {quantities("Remaining deposits",measured.map_or(&Value::Null,|a| &a["deposits"]))}
+                    <p>"Resource amounts across generated terrain, including uncharted areas."</p>
+                </section>
+            }
+        });
+        view!{
+            <section class="panel telemetry">
+                <h2>{title(area)}<small>"Items by quality"</small></h2>
+                {quantities("Logistic network stock",&area["stock"])}
+                <p>"Excludes storage outside the logistic networks. Fluid stock is unavailable."</p>
+            </section>
+            {deposits}
+        }
+    }).collect_view();
+    view! {<p class="resource-note">"Current quantities at the statistics tick. For rates per game minute, see "<a href="#production">"Production"</a>"."</p>{panels}}
+}
+
 pub(super) fn report(page: Page, data: &Value) -> AnyView {
     let panels = match page {
+        Page::Resources => resources(&data["areas"]).into_any(),
         Page::Research => rows(&data["research"])
             .iter()
             .map(research)
