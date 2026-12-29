@@ -23,6 +23,7 @@ jobs:
       - uses: actions/checkout@v2
       - uses: actions/setup-node@v2
       - run: make app/bundle
+      - run: npm test
   test-go:
     strategy:
       matrix:
@@ -59,7 +60,8 @@ jobs:
   docker-push:
     needs:  [test-npm, test-go]
     runs-on: ubuntu-latest
-    if: github.event_name == 'push' && github.ref != 'refs/heads/master'
+    # Test branches on forks must not publish images to the upstream Docker namespace.
+    if: github.repository == 'OpenFactorioServerManager/factorio-server-manager' && github.event_name == 'push' && github.ref != 'refs/heads/master'
     steps:
       - uses: actions/checkout@v2
       - uses: rlespinasse/github-slug-action@v3.x

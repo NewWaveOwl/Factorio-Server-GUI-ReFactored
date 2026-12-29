@@ -36,6 +36,13 @@ func main() {
 	api.AppVersion = Version
 	// get the all configs based on the flags
 	config := bootstrap.NewConfig(os.Args[1:])
+	listenIP := os.Getenv("FSM_LISTEN_IP")
+	if listenIP == "" {
+		listenIP = "0.0.0.0"
+	}
+	if net.ParseIP(listenIP) == nil {
+		log.Fatal("FSM_LISTEN_IP must be an IP address")
+	}
 	var allowed net.IP
 	if addr, set := os.LookupEnv("FSM_ADMIN_IP"); set {
 		allowed = net.ParseIP(addr)
@@ -81,6 +88,9 @@ func main() {
 	}
 	log.Printf("FSM starting on: %s:%s", displayIP, displayPort)
 	printReadyBanner(config.ServerIP, config.ServerPort, config.FsmDataDir, manager.ListServers())
-	log.Fatal(http.ListenAndServe("0.0.0.0:"+config.ServerPort, dashboardAccess(router, allowed)))
-
+	handler, err := api.WithPlayRoom(dashboardAccess(router, allowed), config.FsmDataDir, allowed)
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Fatal(http.ListenAndServe(net.JoinHostPort(listenIP, config.ServerPort), handler))
 }

@@ -42,6 +42,7 @@ type InstancePaths struct {
 }
 
 type ServerRecord struct {
+	MemoryMiB int `json:"memory_mib,omitempty"`
 	ID             string        `json:"id"`
 	Name           string        `json:"name"`
 	Version        string        `json:"version"`
@@ -443,6 +444,7 @@ func (m *ServerManager) UpdateServer(server *Server) error {
 	for i := range m.catalog.Servers {
 		if m.catalog.Servers[i].ID == server.ID {
 			m.catalog.Servers[i].Name = server.Name
+			m.catalog.Servers[i].MemoryMiB = server.MemoryMiB
 			m.catalog.Servers[i].BindIP = server.BindIP
 			m.catalog.Servers[i].Port = server.Port
 			m.catalog.Servers[i].RconPort = server.RconPort
@@ -537,6 +539,7 @@ func (m *ServerManager) nextAvailableRconPortLocked() int {
 
 func serverFromRecord(record ServerRecord) *Server {
 	return &Server{
+		MemoryMiB:     record.MemoryMiB,
 		ID:             record.ID,
 		Name:           record.Name,
 		VersionLabel:   record.Version,

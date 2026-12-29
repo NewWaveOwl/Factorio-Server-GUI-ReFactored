@@ -1,11 +1,11 @@
 package factorio
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -121,8 +121,7 @@ func CreateSaveWithBinary(filePath, binary string) (string, error) {
 		return "", err
 	}
 
-	args := []string{"--create", filePath}
-	cmdOutput, err := exec.Command(binary, args...).Output()
+	cmdOutput, err := factorioCommand(context.Background(), bootstrap.GetConfig(), binary, "--create", filePath).Output()
 	if err != nil {
 		log.Printf("Error in creating Factorio save: %s", err)
 		log.Println(string(cmdOutput))

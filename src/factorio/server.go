@@ -2,6 +2,7 @@ package factorio
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +23,7 @@ import (
 )
 
 type Server struct {
+	MemoryMiB      int                    `json:"memory_mib"`
 	Cmd            *exec.Cmd              `json:"-"`
 	ID             string                 `json:"id"`
 	Name           string                 `json:"name"`
@@ -48,6 +50,7 @@ type Server struct {
 	Rcon           *rcon.RemoteConsole    `json:"-"`
 	LogChan        chan []string          `json:"-"`
 	RconConnected  bool                   `json:"rcon_connected"`
+	saves          *saveTracker
 }
 
 var instantiated Server
@@ -79,6 +82,41 @@ func GetFactorioServer() (f *Server) {
 }
 
 func (server *Server) Run() error {
+	if err := server.startProcess(); err != nil {
+		return err
+	}
+	return server.waitProcess()
+}
+
+// Start returns once the child is launched. Map loading and RCON follow asynchronously.
+func (server *Server) Start() error {
+	if err := server.startProcess(); err != nil {
+		return err
+	}
+	go server.waitProcess()
+	return nil
+}
+
+// When launched through ld.so, Factorio needs its own executable path to find its data.
+func factorioCommand(ctx context.Context, config bootstrap.Config, binary string, args ...string) *exec.Cmd {
+	if config.GlibcCustom == "true" {
+		prefix := []string{"--library-path", config.GlibcLibLoc, binary, "--executable-path", binary}
+		return exec.CommandContext(ctx, config.GlibcLocation, append(prefix, args...)...)
+	}
+	return exec.CommandContext(ctx, binary, args...)
+}
+
+func (server *Server) startProcess() error {
+	if !server.reserve() {
+		return errors.New("server is busy")
+	}
+	defer server.release()
+	if server.GetRunning() {
+		return errors.New("server is already running")
+	}
+	if err := validateLimit(server.MemoryMiB); err != nil {
+		return err
+	}
 	var err error
 	if manager := GetServerManager(); manager != nil {
 		if err := manager.EnsureServerVersion(server); err != nil {
@@ -119,23 +157,15 @@ func (server *Server) Run() error {
 		return errors.New("No savefile exists on the server")
 	}
 
-	args := []string{}
-
-	//The factorio server refenences its executable-path, since we execute the ld.so file and pass the factorio binary as a parameter
-	//the game would use the path to the ld.so file as it's executable path and crash, to prevent this the parameter "--executable-path" is added
-	if config.GlibcCustom == "true" {
-		log.Println("Custom glibc selected, glibc.so location:", config.GlibcLocation, " lib location:", config.GlibcLibLoc)
-		args = append(args, "--library-path", config.GlibcLibLoc, binary, "--executable-path", binary)
-	}
-
-	args = append(args,
+	args := []string{
 		"--config", configFile,
 		"--mod-directory", modsDir,
 		"--bind", server.BindIP,
 		"--port", strconv.Itoa(server.Port),
 		"--server-settings", settingsFile,
 		"--rcon-bind", "127.0.0.1:"+strconv.Itoa(rconPort),
-		"--rcon-password", rconPass)
+		"--rcon-password", rconPass,
+	}
 
 	if (server.Version.Greater(Version{0, 17, 0})) {
 		args = append(args, "--server-adminlist", adminFile)
@@ -159,13 +189,8 @@ func (server *Server) Run() error {
 		args = append(args, "--console-log", consoleLogFile)
 	}
 
-	if config.GlibcCustom == "true" {
-		log.Println("Starting server with command: ", config.GlibcLocation, redactedServerArgs(args))
-		server.Cmd = exec.Command(config.GlibcLocation, args...)
-	} else {
-		log.Println("Starting server with command: ", binary, redactedServerArgs(args))
-		server.Cmd = exec.Command(binary, args...)
-	}
+	server.Cmd = factorioCommand(context.Background(), config, binary, args...)
+	log.Println("Starting server with command: ", server.Cmd.Path, redactedServerArgs(server.Cmd.Args[1:]))
 
 	server.StdOut, err = server.Cmd.StdoutPipe()
 	if err != nil {
@@ -185,9 +210,6 @@ func (server *Server) Run() error {
 		return err
 	}
 
-	go server.parseRunningCommand(server.StdOut)
-	go server.parseRunningCommand(server.StdErr)
-
 	// Ждём завершения синка модов если он идёт
 	if IsModsSyncingForServer(server.ID) {
 		log.Println("Waiting for mod sync to complete before starting server...")
@@ -197,14 +219,21 @@ func (server *Server) Run() error {
 		log.Println("Mod sync complete, starting server")
 	}
 
-	err = server.Cmd.Start()
+	err = startLimited(server.Cmd, server.MemoryMiB)
 	if err != nil {
 		log.Printf("Factorio process failed to start: %s", err)
 		return err
 	}
+	// Keep late output from a previous process out of the next game's save tracker.
+	server.saves = &saveTracker{}
+	go server.parseRunningCommand(server.StdOut, server.saves)
+	go server.parseRunningCommand(server.StdErr, server.saves)
 	server.SetRunning(true)
+	return nil
+}
 
-	err = server.Cmd.Wait()
+func (server *Server) waitProcess() error {
+	err := server.Cmd.Wait()
 	log.Printf("Factorio process is closed")
 	server.RconConnected = false
 	server.SetRunning(false)
@@ -216,7 +245,7 @@ func (server *Server) Run() error {
 	return nil
 }
 
-func (server *Server) parseRunningCommand(std io.ReadCloser) (err error) {
+func (server *Server) parseRunningCommand(std io.ReadCloser, saves *saveTracker) (err error) {
 	stdScanner := bufio.NewScanner(std)
 	for stdScanner.Scan() {
 		text := stdScanner.Text()
@@ -260,7 +289,7 @@ func (server *Server) parseRunningCommand(std io.ReadCloser) (err error) {
 					}
 				}
 
-				server.checkProcessHealth(text)
+				saves.observe(text)
 			}
 		}
 	}
@@ -338,7 +367,7 @@ func serverWebsocketControl(controls websocket.WsControls) {
 		if server.GetRunning() {
 			log.Printf("Received command: %v", command)
 
-			reqId, err := server.Rcon.Write(command)
+			reqId, err := server.ConsoleCommand(command)
 			if err != nil {
 				log.Printf("Error sending rcon command: %s", err)
 				return

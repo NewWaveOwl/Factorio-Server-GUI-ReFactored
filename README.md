@@ -1,8 +1,28 @@
 # Factorio Server Manager (fork)
 
 This fork binds Factorio RCON to IPv4 loopback using `--rcon-bind` and requires a game version supporting that flag.
-Set `FSM_ADMIN_IP` to a single trusted client IP before starting the manager to restrict all dashboard, API and WebSocket requests to that client and localhost.
-The check uses the direct TCP peer. Leave the variable unset to retain the upstream dashboard access behavior. A local reverse proxy must enforce its own client restrictions.
+Set `FSM_ADMIN_IP` to a single trusted client IP before starting the manager to restrict the full dashboard, manager API and WebSocket to that client and localhost.
+The check uses the direct TCP peer. Without `FSM_ADMIN_IP`, private mode disables VPN sharing but anyone who can reach the dashboard can still sign in with valid credentials. A local reverse proxy must enforce its own client restrictions.
+
+### VPN and game controls
+
+Open **VPN & game controls** in the manager, or visit `/play`. The page uses the existing admin account. The default mode keeps VPN sharing off. Set `FSM_LISTEN_IP=127.0.0.1` to run a local test with no remote dashboard listener. The listen address is independent of the game bind address.
+
+To share the game page, set `FSM_ADMIN_IP` and sign in from that address or localhost. Under **VPN access**, choose the VPN network adapter and allowed IPv4 range. Choose **Admin password required** or **Everyone can play and edit**. The latter allows matching peers to create maps, edit gameplay settings and start or stop individual games without signing in. Only signed-in administrators can start or stop all games and set memory caps. Only the trusted administrator can change sharing. Switching back to private revokes VPN access on the next request. The policy is saved in `vpn-access.json` under the configured data directory.
+
+The dashboard uses HTTP. Use a private, encrypted network and scope the host firewall to the intended VPN peers. The manager checks the actual peer and the local destination address. It cannot verify a named Radmin group, so use a narrow prefix such as a single peer's `/32` if the host joins multiple groups. Anyone in scope can consume disk space by creating maps in everyone mode. The status light indicates an active adapter with an IPv4 address. Use the [Radmin client](https://www.radmin-vpn.com/help/index.html) to join or leave a network. A different VPN adapter, such as [Tailscale](https://tailscale.com/docs/reference/tailscale-cli), can be selected without switching providers in the manager.
+
+Stop the selected game before changing settings or generating maps. Preview and creation use its installed mods and the same seed. The generator needs a filesystem that supports hard links, such as NTFS. Existing saves are preserved. Creating a save changes what **Load latest** will select.
+
+**Load latest** asks Factorio to load the newest save at startup. **Start all** uses the highlighted choice for each stopped server, including choices made before switching between servers. Map preview and creation use the same custom glibc settings as server startup.
+
+On 64-bit Windows, a memory cap limits committed memory for each game or generator process through a [Windows job object](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects). Zero inherits the host limit. A parent job can impose a lower cap. A low value can cause a game to terminate.
+
+Windows **Save & stop** needs RCON and matching log entries for loading the world, starting its manual save and finishing it. A competing manager save returns a busy error. Use lowercase `/save` or `/server-save` in the console. A rejected command, save error or timeout cancels shutdown.
+
+After a timeout, each manager save for that game process uses a unique `.fsm-save-*` folder inside the saves directory. The manager waits for both the matching RCON acknowledgment and the save log for that path, in either order. It checks the ZIP for a Factorio level and moves it to the requested filename before quitting. If recovery fails, check the game log and the recovery folder for an unconfirmed copy.
+
+For an isolated acceptance test, build both the Go executable and the web assets with `npm ci` and `npm run build`. Copy the built `app` directory beside the executable. Use a fresh configuration, data directory, server root, game ports and copies of saves. Verify that stopping one game leaves a second game running. Test both sharing modes with a second VPN device and verify that it cannot open the full manager.
 
 Web UI for running several Factorio servers on one machine: Linux (Docker) or Windows (native exe, or Docker Desktop).
 

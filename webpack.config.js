@@ -7,6 +7,7 @@ module.exports = (env, argv) => {
 
     return {
         entry: {
+            play: './ui/play/index.jsx',
             bundle: './ui/index.js',
             style: './ui/index.scss'
         },

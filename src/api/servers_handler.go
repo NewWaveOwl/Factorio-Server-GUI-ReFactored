@@ -265,14 +265,9 @@ func SaveServerHandler(w http.ResponseWriter, r *http.Request) {
 		resp = "server not found"
 		return
 	}
-	if !server.Running || server.Rcon == nil {
-		w.WriteHeader(http.StatusConflict)
-		resp = "server is not running or RCON is unavailable"
-		return
-	}
-	reqID, err := server.Rcon.Write("/server-save")
+	reqID, err := server.ConsoleCommand("/server-save")
 	if err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
+		w.WriteHeader(http.StatusConflict)
 		resp = fmt.Sprintf("error saving server: %s", err)
 		return
 	}

@@ -86,6 +86,7 @@ const LayoutContent = ({handleLogout}) => {
                         <h1 className="text-dirty-white text-lg mb-2 mx-4">{t("server_management")}</h1>
                         <div className="text-white text-center rounded-sm bg-black shadow-inner mx-4 p-1">
                             <Link to="/">{t("controls.title")}</Link>
+                            <a className="block w-full bg-orange text-black font-bold accentuated py-2 px-4 mb-1" href="/play">VPN &amp; game controls</a>
                             <Link to={`${serverPrefix}/saves`}>{t("saves.title")}</Link>
                             <Link to={`${serverPrefix}/mods`}>{t("mods.title")}</Link>
                             <Link to={`${serverPrefix}/server-settings`}>{t("server_settings.title")}</Link>
