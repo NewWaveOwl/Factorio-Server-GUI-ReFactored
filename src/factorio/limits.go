@@ -36,11 +36,21 @@ func (m *ServerManager) SetMemory(s *Server, mib int) error {
 	if s.GetRunning() {
 		return errors.New("stop the server before changing memory")
 	}
-	old := s.MemoryMiB
-	s.MemoryMiB = mib
-	if err := m.UpdateServer(s); err != nil {
-		s.MemoryMiB = old
-		return err
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.catalog.Servers {
+		record := &m.catalog.Servers[i]
+		if record.ID != s.ID {
+			continue
+		}
+		old := record.MemoryMiB
+		record.MemoryMiB = mib
+		if err := m.saveCatalogLocked(); err != nil {
+			record.MemoryMiB = old
+			return err
+		}
+		s.MemoryMiB = mib
+		return nil
 	}
-	return nil
+	return errors.New("server no longer exists")
 }
