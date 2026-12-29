@@ -20,6 +20,11 @@ impl Lab {
         fs::create_dir(&dir).disk()?;
         let run = dir.join("work");
         let result = (|| {
+            let binary = server
+                .install
+                .join("bin/x64")
+                .join(format!("factorio{}", std::env::consts::EXE_SUFFIX));
+            crate::discovery::check_version(&dir, &binary, &server.config.version)?;
             let instance = Instance::create(&server.install, &pack, &run, server.cap_mib)
                 .map_err(|_| "cannot prepare isolated game")?;
             let copied = files::directory(&run, "mods")?;
@@ -52,7 +57,7 @@ impl Lab {
         if backup.config != self.server(destination)?.config {
             return Err("incompatible game or mods");
         }
-        let path = backup.archive.verify(&self.vault()?)?;
+        let path = self.independent_copy(backup, &self.vault()?)?;
         self.job(destination, |instance, _| {
             fs::copy(&path, instance.world()).disk()?;
             backup.archive.validate_copy(&instance.world())?;
@@ -68,7 +73,7 @@ impl Lab {
             }
             Ok(())
         })?;
-        backup.archive.verify(&self.vault()?)?;
+        self.independent_copy(backup, &self.vault()?)?;
         let proof = backup.signature()?;
         self.index.backups.get_mut(b).ok_or(MISSING)?.proof = Some(proof);
         self.commit()?;

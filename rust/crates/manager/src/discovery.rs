@@ -6,6 +6,7 @@ use crate::{
     mods,
     tree::{self, Tree},
 };
+pub(crate) use game::check_version;
 use serde::Serialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};

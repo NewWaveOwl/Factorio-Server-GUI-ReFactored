@@ -134,6 +134,10 @@ fn serve(mut s: TcpStream) -> io::Result<bool> {
 }
 
 fn main() -> io::Result<()> {
+    if env::args().any(|a| a == "--version") {
+        println!("Version: 2.1.28 (scripted engine)");
+        return Ok(());
+    }
     if Path::new("mods/lab-fixture").is_file() {
         if env::args().any(|a| a == "--dump-data") {
             fs::create_dir("script-output")?;

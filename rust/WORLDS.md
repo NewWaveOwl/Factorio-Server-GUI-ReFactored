@@ -37,6 +37,8 @@ Review the server IDs, name, scope and digest. Apply only the reviewed action. A
 
 Restore publishes a new save. Rehearsal independently restores the same archive into a disposable working directory using the destination configuration. It checks the copy, starts the world, queries authenticated loopback RCON, publishes a save and confirms exit twice, including a restart from the published ZIP. The indexed saves are unchanged. A player joining from a client is a separate manual qualification.
 
+Every trusted job checks the executable's `--version` against the pinned game version before running. Rehearse older backups again before relying on them for deletion or retention. Proofs recorded before this version check no longer qualify.
+
 ## Operations
 
 All fields are top-level JSON properties unless shown inside an object. Use the opaque identities returned by the manager. Requests are limited to 64 KiB.
@@ -86,6 +88,10 @@ Use zero for infinite dimensions or 64–2000000 tiles. Starting area ranges fro
 | `delete_backup` | `source`, `backup` | One unpinned copy with another rehearsed recovery point for the same content. |
 
 Save deletion, wipe and retirement require a verified independent backup that passed rehearsal for every affected save. Empty scopes are refused. The manager checks stopped state and recovery again at execution. Scheduled retention runs only after publication. It groups identical content by source, name and configuration, excludes pins and manual copies from the count, and protects a rehearsed copy even when that exceeds the requested count.
+
+The manager prepares the full index, including the next due time, before copying a new backup. If the 8 MiB index limit is reached, retries leave the vault and schedule unchanged. Stop the watcher and review existing records before retrying. A hard link to the source save never qualifies as an independent recovery point.
+
+A successful scheduled capture returns a backup ID and a separate `retention` report. `damaged` lists unverifiable or linked copies left for inspection. They do not count toward the healthy retention limit. `pruned` counts removed records, `orphans` identifies their ZIPs that could not be removed, and `error` reports a cleanup failure. Inspect these warnings before manual cleanup. The new backup stays committed.
 
 The vault is outside every instance. Keep an independent off-host copy for disk failure. The [M3 archive checks](crates/runtime/README.md) and a 1 GiB file limit apply. ZIPs are staged and flushed before the index changes. Only indexed files participate in selection. If interrupted, preserve unreferenced files until reviewed. Failed cleanup can leave an orphan after the index commits. If `runs/SERVER` remains, reconcile the process and ownership marker before retiring that working copy. Never remove a live game's files.
 

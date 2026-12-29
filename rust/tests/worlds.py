@@ -90,6 +90,20 @@ class Worlds(unittest.TestCase):
     def backup(self):
         return self.call("backup", **self.world)["backup"]
 
+    def due(self, fail=False):
+        state = json.loads(self.index.read_text())
+        state["servers"][self.a]["schedule"]["next"] = 0
+        write_json(self.index, state)
+        return self.call("tick", server=self.a, fail=fail)
+
+    def alias_live_save(self, backup):
+        key = self.call("status", server=self.a)["saves"]["Factory.zip"]["key"]
+        original = self.lab / "instances" / self.a / (key + ".zip")
+        recovery = self.lab / "vault" / (backup + ".zip")
+        recovery.unlink()
+        recovery.hardlink_to(original)
+        return original, recovery
+
     def verify(self, backup):
         args = dict(source=self.a, destination=self.b, backup=backup)
         self.assertEqual(self.call("rehearse", trust=True, **args)["confirmed_exits"], 2)
@@ -159,11 +173,7 @@ class Worlds(unittest.TestCase):
         self.verify(backup)
         action = dict(kind="wipe", server=self.a)
         plan = self.call("plan", action=action)
-        key = self.call("status", server=self.a)["saves"]["Factory.zip"]["key"]
-        original = self.lab / "instances" / self.a / (key + ".zip")
-        recovery = self.lab / "vault" / (backup + ".zip")
-        recovery.unlink()
-        recovery.hardlink_to(original)
+        original, recovery = self.alias_live_save(backup)
         self.call("apply", action=action, confirmation=plan["confirmation"], fail=True)
         self.assertTrue(original.exists())
         recovery.unlink()
@@ -233,29 +243,89 @@ class Worlds(unittest.TestCase):
 
     def test_retention_only_after_successful_replacement(self):
         self.call("schedule", server=self.a, interval_seconds=60, keep=1)
-
-        def due(fail=False):
-            state = json.loads(self.index.read_text())
-            state["servers"][self.a]["schedule"]["next"] = 0
-            write_json(self.index, state)
-            return self.call("tick", server=self.a, fail=fail)
-
-        first = due()["backup"]
+        first = self.due()["backup"]
         self.verify(first)
         self.call("metadata", source=self.a, backup=first, pinned=True, label="Keep")
-        old = due()["backup"]
+        old = self.due()["backup"]
         self.assertIn("next", self.call("tick", server=self.a))
         key = self.call("status", server=self.a)["saves"]["Factory.zip"]["key"]
         source = self.lab / "instances" / self.a / (key + ".zip")
         source.write_bytes(b"interrupted")
-        due(fail=True)
+        self.due(fail=True)
         self.assertIn(old, self.call("backups")["backups"])
         shutil.copyfile(self.source, source)
-        fresh = due()
+        fresh = self.due()
         self.assertEqual(fresh["pruned"], 1)
         saved = self.call("backups")["backups"]
         self.assertEqual(set(saved), {first, fresh["backup"]})
         self.assertEqual(saved[first]["label"], "Keep")
+
+    def test_delete_rechecks_independence_after_confirmation(self):
+        safe, alias = self.backup(), self.backup()
+        self.verify(safe)
+        self.verify(alias)
+        action = dict(kind="delete_backup", source=self.a, backup=safe)
+        plan = self.call("plan", action=action)
+        self.alias_live_save(alias)
+        self.call("apply", action=action, confirmation=plan["confirmation"], fail=True)
+        self.call("plan", action=action, fail=True)
+        self.call("export", source=self.a, backup=safe)
+
+    def test_retention_keeps_independent_proof_over_pinned_alias(self):
+        self.call("schedule", server=self.a, interval_seconds=60, keep=1)
+        safe, alias = sorted([self.due()["backup"], self.due()["backup"]])
+        self.verify(safe)
+        self.verify(alias)
+        self.call("metadata", source=self.a, backup=alias, pinned=True)
+        self.alias_live_save(alias)
+        self.due()
+        self.assertIn(safe, self.call("backups")["backups"])
+        self.call("plan", action=dict(kind="wipe", server=self.a))
+
+    def test_full_index_retries_leave_no_archive(self):
+        self.call("schedule", server=self.a, interval_seconds=60, keep=1)
+        state = json.loads(self.index.read_text())
+        server = state["servers"][self.a]
+        server["schedule"]["next"] = 0
+        server["settings"]["opaque"] = ""
+        size = len(json.dumps(state, separators=(",", ":"), ensure_ascii=False).encode())
+        server["settings"]["opaque"] = "x" * (8 * 1024 * 1024 - size - 32)
+        before = json.dumps(state, separators=(",", ":"), ensure_ascii=False).encode()
+        self.index.write_bytes(before)
+        for _ in range(2):
+            self.assertIn("index full", self.call("tick", server=self.a, fail=True))
+        self.assertEqual(self.index.read_bytes(), before)
+        self.assertEqual(list((self.lab / "vault").iterdir()), [])
+
+    def test_damaged_archive_does_not_block_healthy_retention(self):
+        proof = self.backup()
+        self.verify(proof)
+        self.call("schedule", server=self.a, interval_seconds=60, keep=1)
+        damaged = self.due()["backup"]
+        path = self.lab / "vault" / (damaged + ".zip")
+        path.write_bytes(b"damaged")
+        for _ in range(3):
+            result = self.due()
+            self.assertIn(damaged, result["retention"]["damaged"])
+            self.assertIn("next", self.call("tick", server=self.a))
+            self.assertEqual(set(self.call("backups")["backups"]),
+                             {proof, damaged, result["backup"]})
+        self.assertEqual(path.read_bytes(), b"damaged")
+
+    def test_wrong_executable_version_blocks_proof_and_discovery(self):
+        version = "2.1.27"
+        write_json(self.game / "data/base/info.json", {"name": "base", "version": version})
+        server = self.call("add", install=str(self.game), mods=str(self.root / "base"),
+                           version=version)["server"]
+        args = dict(server=server, name="Mismatch.zip")
+        self.call("upload", **args, file=str(self.source))
+        backup = self.call("backup", **args)["backup"]
+        error = self.call("rehearse", trust=True, fail=True, source=server,
+                          backup=backup, destination=server)
+        self.assertIn("version mismatch", error)
+        self.assertIsNone(self.call("backups")["backups"][backup]["proof"])
+        self.call("plan", action=dict(kind="wipe", server=server), fail=True)
+        self.assertIn("version mismatch", self.call("discover", trust=True, fail=True, server=server))
 
     def test_settings_and_planet_specific_controls(self):
         modded = self.add("modded")

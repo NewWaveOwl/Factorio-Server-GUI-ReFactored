@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use std::{
     fs,
     io::{self, Write},
-    path::Path,
+    path::{Path, PathBuf},
     thread,
     time::Duration,
 };
@@ -66,7 +66,14 @@ pub struct Backup {
 
 impl Backup {
     pub fn signature(&self) -> Check<String> {
-        digest(&(&self.source, &self.world, &self.config, &self.archive))
+        // Rehearsals from before the executable version check cannot authorize deletion.
+        digest(&(
+            "version-checked-v1",
+            &self.source,
+            &self.world,
+            &self.config,
+            &self.archive,
+        ))
     }
 
     pub fn proven(&self) -> Check<bool> {
@@ -89,6 +96,23 @@ pub struct Schedule {
 }
 
 impl Lab {
+    // A valid hash alone cannot distinguish a recovery copy from a second
+    // directory entry for the live save. Retired sources can still have backups.
+    pub(super) fn independent_copy(&self, backup: &Backup, vault: &Path) -> Check<PathBuf> {
+        let path = backup.archive.verify(vault)?;
+        if let Some(server) = self.index.servers.get(&backup.source) {
+            for (name, live) in &server.saves {
+                if (name == &backup.world || live.sha256 == backup.archive.sha256)
+                    && same_file::is_same_file(&path, live.path(&self.dir(&backup.source)?)?)
+                        .disk()?
+                {
+                    return Err("backup aliases live save");
+                }
+            }
+        }
+        Ok(path)
+    }
+
     pub fn backup(&self, s: &str, b: &str) -> Check<&Backup> {
         self.index
             .backups
@@ -157,8 +181,7 @@ impl Lab {
         let (world, save) = self.save(s, name)?;
         let source = save.path(&self.dir(s)?)?;
         let vault = self.vault()?;
-        let archive = stage(&source, &vault, Some(&save.sha256))?;
-        archive.verify(&vault)?;
+        let archive = Blob::plan(&source, Some(&save.sha256))?;
         let b = archive.key.clone();
         let backup = Backup {
             source: s.into(),
@@ -175,46 +198,78 @@ impl Lab {
             let job = self.edit(s)?.schedule.as_mut().ok_or(MISSING)?;
             job.next = now()? + job.interval_seconds;
         }
-        self.commit()?;
-        let pruned = if scheduled { self.prune(s, &b)? } else { 0 };
-        Ok(json!({"backup":b,"pruned":pruned}))
+        self.commit_archive(&self.backup(s, &b)?.archive, &source, &vault)?;
+        if !scheduled {
+            return Ok(json!({"backup":b,"pruned":0}));
+        }
+        // From here on the backup and the next due time are durable. A
+        // cleanup warning must not make the caller retry the capture.
+        let mut report = Retention::default();
+        if let Err(error) = self.prune(s, &b, &mut report) {
+            report.error = Some(error);
+        }
+        Ok(json!({"backup":b,"pruned":report.pruned,"retention":report}))
     }
 
     // Keep at least one independently rehearsed copy for this exact source,
     // world and configuration. Pinned and manual copies never consume slots.
-    fn prune(&mut self, s: &str, fresh: &str) -> Check<usize> {
+    fn prune(&mut self, s: &str, fresh: &str, report: &mut Retention) -> Check<()> {
         let keep = self.server(s)?.schedule.as_ref().ok_or(MISSING)?.keep;
         let vault = self.vault()?;
         let new = self.backup(s, fresh)?;
-        new.archive.verify(&vault)?;
+        self.independent_copy(new, &vault)?;
         let mut candidates = Vec::new();
         let mut proof = None;
         for (id, b) in &self.index.backups {
-            if !b.matches(new) {
+            if id == fresh || !b.matches(new) {
                 continue;
             }
-            if b.proven()? && b.archive.verify(&vault).is_ok() {
-                proof = Some(id.clone());
+            let Ok(path) = self.independent_copy(b, &vault) else {
+                report.damaged.push(id.clone());
+                continue;
+            };
+            if b.proven()? && (proof.is_none() || b.pinned || !b.scheduled) {
+                proof = Some((id.clone(), path.clone()));
             }
-            if b.scheduled && !b.pinned && id != fresh {
-                candidates.push(((b.archive.created, b.archive.subsec_nanos), id.clone()));
+            if b.scheduled && !b.pinned {
+                candidates.push((
+                    (b.archive.created, b.archive.subsec_nanos),
+                    id.clone(),
+                    path,
+                ));
             }
         }
-        let Some(proof) = proof else { return Ok(0) };
+        let Some((proof, protected)) = proof else {
+            return Ok(());
+        };
         candidates.sort_unstable_by(|a, b| b.cmp(a));
         let mut paths = Vec::new();
-        for (_, id) in candidates.into_iter().skip(keep - 1) {
-            if id == proof {
+        for (_, id, path) in candidates.into_iter().skip(keep - 1) {
+            if id == proof || same_file::is_same_file(&path, &protected).disk()? {
                 continue;
             }
-            let backup = self.backup(s, &id)?;
-            paths.push(backup.archive.verify(&vault)?);
+            paths.push((id.clone(), path));
             self.index.backups.remove(&id);
         }
-        self.commit()?;
-        for path in &paths {
-            fs::remove_file(path).disk()?;
+        if paths.is_empty() {
+            return Ok(());
         }
-        Ok(paths.len())
+        self.independent_copy(self.backup(s, &proof)?, &vault)?;
+        self.commit()?;
+        report.pruned = paths.len();
+        for (id, path) in paths {
+            if fs::remove_file(path).is_err() {
+                report.orphans.push(id);
+            }
+        }
+        Ok(())
     }
+}
+
+#[derive(Default, Serialize)]
+struct Retention {
+    pruned: usize,
+    damaged: Vec<String>,
+    orphans: Vec<String>,
+    error: Option<&'static str>,
 }

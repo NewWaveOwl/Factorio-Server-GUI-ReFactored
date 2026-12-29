@@ -9,6 +9,20 @@ use std::{
 };
 
 const FAILED: &str = "game discovery failed";
+pub(crate) fn check_version(work: &Path, binary: &Path, version: &str) -> Check<()> {
+    let output = work.join("version.txt");
+    let mut command = isolated(work, binary);
+    command
+        .arg("--version")
+        .stdout(fs::File::create_new(&output).map_err(|_| FAILED)?);
+    run(command, 15)?;
+    let text = fs::read_to_string(output).map_err(|_| FAILED)?;
+    if text.split_whitespace().take(2).ne(["Version:", version]) {
+        return Err("pinned executable version mismatch");
+    }
+    Ok(())
+}
+
 pub(super) fn dump(work: &Path, binary: &Path, version: &str) -> Check<usize> {
     let config = work.join("config.ini");
     let data = work.join("game/data");
@@ -21,16 +35,7 @@ pub(super) fn dump(work: &Path, binary: &Path, version: &str) -> Check<usize> {
         ),
     )
     .map_err(|_| FAILED)?;
-    let output = work.join("version.txt");
-    let mut command = isolated(work, binary);
-    command
-        .arg("--version")
-        .stdout(fs::File::create(&output).map_err(|_| FAILED)?);
-    run(command, 15)?;
-    let text = fs::read_to_string(output).map_err(|_| FAILED)?;
-    if text.split_whitespace().take(2).ne(["Version:", version]) {
-        return Err("pinned executable version mismatch");
-    }
+    check_version(work, binary, version)?;
     let mut command = isolated(work, binary);
     command
         .arg("--config")

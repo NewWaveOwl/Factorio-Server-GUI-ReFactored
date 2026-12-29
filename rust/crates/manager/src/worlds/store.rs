@@ -137,16 +137,33 @@ impl Lab {
         })
     }
 
-    // Publish the index last. An interruption can leave an unreferenced ZIP,
-    // never a partial save or a reference to a pruned recovery point.
-    pub fn commit(&self) -> Check<()> {
+    fn prepare_index(&self) -> Check<NamedTempFile> {
         let file = NamedTempFile::new_in(&self.root).disk()?;
-        serde_json::to_writer(file.as_file(), &self.index).disk()?;
-        if file.as_file().metadata().disk()?.len() > 8 * 1024 * 1024 {
+        let bytes = serde_json::to_vec(&self.index).disk()?;
+        if bytes.len() > 8 * 1024 * 1024 {
             return Err("world index full");
         }
+        io::Write::write_all(&mut file.as_file(), &bytes).disk()?;
         file.as_file().sync_all().disk()?;
-        file.persist(self.root.join("worlds.json")).disk()?;
+        Ok(file)
+    }
+
+    pub fn commit(&self) -> Check<()> {
+        self.prepare_index()?
+            .persist(self.root.join("worlds.json"))
+            .disk()?;
+        sync_dir(&self.root)
+    }
+
+    // Reserve space for the exact index, including the next due time, before
+    // copying a potentially large ZIP. Only an unpublished index permits rollback.
+    pub fn commit_archive(&self, blob: &Blob, source: &Path, dir: &Path) -> Check<()> {
+        let index = self.prepare_index()?;
+        let path = blob.publish(source, dir)?;
+        if index.persist(self.root.join("worlds.json")).is_err() {
+            fs::remove_file(path).disk()?;
+            return Err("could not publish world index");
+        }
         sync_dir(&self.root)
     }
 
@@ -231,9 +248,9 @@ impl Lab {
     ) -> Check<Blob> {
         self.stopped(s)?;
         self.available(s, name)?;
-        let blob = stage(path, &self.dir(s)?, expected)?;
+        let blob = Blob::plan(path, expected)?;
         self.edit(s)?.saves.insert(name.into(), blob.clone());
-        self.commit()?;
+        self.commit_archive(&blob, path, &self.dir(s)?)?;
         Ok(blob)
     }
 }
@@ -272,38 +289,50 @@ impl Blob {
         self.validate_copy(&path)?;
         Ok(path)
     }
+
+    pub fn plan(source: &Path, expected: Option<&str>) -> Check<Self> {
+        let meta = fs::symlink_metadata(source).disk()?;
+        if !meta.is_file() || meta.len() > MAX_BYTES {
+            return Err("invalid or oversized archive");
+        }
+        let before = hash(source)?;
+        if expected.is_some_and(|h| h != before) {
+            return Err("source archive hash mismatch");
+        }
+        let created = SystemTime::now().duration_since(UNIX_EPOCH).disk()?;
+        Ok(Self {
+            key: id()?,
+            sha256: before,
+            created: created.as_secs(),
+            subsec_nanos: created.subsec_nanos(),
+            bytes: meta.len(),
+        })
+    }
+
+    fn publish(&self, source: &Path, dir: &Path) -> Check<PathBuf> {
+        let mut tmp = NamedTempFile::new_in(dir).disk()?;
+        let bytes = io::copy(
+            &mut File::open(source).disk()?.take(MAX_BYTES + 1),
+            &mut tmp,
+        )
+        .disk()?;
+        tmp.as_file().sync_all().disk()?;
+        if bytes != self.bytes || hash(source)? != self.sha256 {
+            return Err("save changed during transfer");
+        }
+        self.validate_copy(tmp.path())?;
+        let path = dir.join(format!("{}.zip", key(&self.key)?));
+        tmp.persist_noclobber(&path).disk()?;
+        if let Err(error) = sync_dir(dir) {
+            fs::remove_file(path).disk()?;
+            return Err(error);
+        }
+        Ok(path)
+    }
 }
 
 pub fn stage(source: &Path, dir: &Path, expected: Option<&str>) -> Check<Blob> {
-    let meta = fs::symlink_metadata(source).disk()?;
-    if !meta.is_file() || meta.len() > MAX_BYTES {
-        return Err("invalid or oversized archive");
-    }
-    let before = hash(source)?;
-    if expected.is_some_and(|h| h != before) {
-        return Err("source archive hash mismatch");
-    }
-    let mut tmp = NamedTempFile::new_in(dir).disk()?;
-    let bytes = io::copy(
-        &mut File::open(source).disk()?.take(MAX_BYTES + 1),
-        &mut tmp,
-    )
-    .disk()?;
-    tmp.as_file().sync_all().disk()?;
-    if bytes != meta.len() || hash(tmp.path())? != before || hash(source)? != before {
-        return Err("save changed during transfer");
-    }
-    save_archive::validate_publication(tmp.path())?;
-    let created = SystemTime::now().duration_since(UNIX_EPOCH).disk()?;
-    let blob = Blob {
-        key: id()?,
-        sha256: before,
-        created: created.as_secs(),
-        subsec_nanos: created.subsec_nanos(),
-        bytes,
-    };
-    tmp.persist_noclobber(dir.join(format!("{}.zip", blob.key)))
-        .disk()?;
-    sync_dir(dir)?;
+    let blob = Blob::plan(source, expected)?;
+    blob.publish(source, dir)?;
     Ok(blob)
 }

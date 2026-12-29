@@ -40,8 +40,7 @@ impl Lab {
                 && b.config == *config
                 && b.archive.sha256 == save.sha256
                 && b.proven()?
-                && let Ok(path) = b.archive.verify(&vault)
-                && !same_file::is_same_file(path, save.path(&self.dir(s)?)?).disk()?
+                && self.independent_copy(b, &vault).is_ok()
             {
                 return Ok(id.clone());
             }
@@ -100,7 +99,8 @@ impl Lab {
                         && b.matches(other)
                         && other.proven()?
                         && other.archive.key != b.archive.key
-                        && other.archive.verify(&vault).is_ok()
+                        && let Ok(remaining) = self.independent_copy(other, &vault)
+                        && !same_file::is_same_file(&path, remaining).disk()?
                     {
                         return Ok((
                             json!({"world":b.world,"sha256":b.archive.sha256,"remaining":id}),
