@@ -5,11 +5,14 @@ mod inspect;
 mod migration;
 mod mods;
 mod tree;
+mod workshop;
 
 const USAGE: &str = "Usage: refactored inspect --source <snapshot> --dry-run
        refactored import --source <snapshot> --destination <new-lab>
        refactored verify-login --destination <lab>  (JSON on stdin)
-       refactored discover --source <snapshot> --server <id> --cache <directory> --trust-game";
+       refactored discover --source <snapshot> --server <id> --cache <directory> --trust-game
+       refactored workshop --source <snapshot> --lab <new-directory> --trust-game
+       refactored workshop --lab <existing-directory> --trust-game";
 
 fn output(result: inspect::Check<impl serde::Serialize>) -> ExitCode {
     match result {
@@ -24,10 +27,28 @@ fn output(result: inspect::Check<impl serde::Serialize>) -> ExitCode {
     }
 }
 
-#[tokio::main(flavor = "current_thread")]
+#[tokio::main(flavor = "multi_thread", worker_threads = 2)]
 async fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
+        [cmd, flag, source, dest, lab, trust]
+            if cmd == "workshop"
+                && flag == "--source"
+                && dest == "--lab"
+                && trust == "--trust-game"
+                && !source.is_empty()
+                && !lab.is_empty() =>
+        {
+            output(workshop::serve(Some(Path::new(source)), Path::new(lab)).await)
+        }
+        [cmd, dest, lab, trust]
+            if cmd == "workshop"
+                && dest == "--lab"
+                && trust == "--trust-game"
+                && !lab.is_empty() =>
+        {
+            output(workshop::serve(None, Path::new(lab)).await)
+        }
         [help] if help == "--help" || help == "-h" => {
             println!("{USAGE}");
             ExitCode::SUCCESS

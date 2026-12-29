@@ -41,7 +41,7 @@ fn location_key(published: &Path) -> String {
     )
 }
 
-pub(super) fn verify_location(published: &Path) -> Check<()> {
+pub(crate) fn verify_location(published: &Path) -> Check<()> {
     let intent = object(published, "rehearsal-intent.json")?;
     if intent["published_path_sha256"] != location_key(published) {
         return Err("candidate location mismatch; import into a fresh destination");
@@ -49,7 +49,7 @@ pub(super) fn verify_location(published: &Path) -> Check<()> {
     Ok(())
 }
 
-pub(super) fn isolate(root: &Path, published: &Path, config: &Config) -> Check<Vec<String>> {
+pub(crate) fn isolate(root: &Path, published: &Path, config: &Config) -> Check<Vec<String>> {
     let mut conf = object(root, "conf.json")?;
     let catalog_path = format!("{}/servers.json", config.servers_root);
     let mut catalog = object(root, &catalog_path)?;
@@ -231,7 +231,7 @@ fn instance(
     Ok(previous)
 }
 
-fn rebase_ini(path: &Path, instance: &Path, data: &Path) -> Check<()> {
+pub(crate) fn rebase_ini(path: &Path, instance: &Path, data: &Path) -> Check<()> {
     let original = fs::read_to_string(path).map_err(|_| INVALID)?;
     let data = data.to_str().ok_or(INVALID)?;
     let instance = instance.to_str().ok_or(INVALID)?;

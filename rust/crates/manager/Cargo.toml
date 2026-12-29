@@ -16,4 +16,13 @@ serde_json = "1"
 sha2 = "0.10"
 sqlx = { version = "0.8.6", default-features = false, features = ["sqlite", "runtime-tokio"] }
 tempfile = "3"
-tokio = { version = "1", features = ["rt", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync"] }
+axum = { version = "0.8", features = ["ws"] }
+futures-util = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+sha1 = "0.10"
+getrandom = "0.3"
+zip = { version = "6", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+tar = "0.4"
+lzma-rust2 = { version = "0.15", default-features = false, features = ["std","xz"] }
+tokio-util = { version = "0.7", features = ["io"] }
