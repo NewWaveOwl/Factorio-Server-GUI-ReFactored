@@ -6,6 +6,9 @@ pub mod instance;
 pub mod process;
 mod publication;
 mod rcon;
+mod selection;
+pub use selection::Selection;
+pub mod fleet;
 
 use std::{
     sync::Arc,

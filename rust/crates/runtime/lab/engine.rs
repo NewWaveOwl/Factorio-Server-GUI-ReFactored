@@ -48,6 +48,9 @@ fn serve(mut s: TcpStream) -> io::Result<bool> {
     let mut change_on_probe = false;
     while let Ok((id, 2, cmd)) = receive(&mut s) {
         if cmd == "/players online count" {
+            if fs::read_to_string("mode").ok().as_deref() == Some("offline") {
+                return Ok(false);
+            }
             if change_on_probe
                 || fs::read_to_string("mode").as_deref().ok() == Some("change-during-players")
             {
@@ -76,6 +79,15 @@ fn serve(mut s: TcpStream) -> io::Result<bool> {
                 continue;
             }
             respond(&mut s, id + 1, 0, "Saving the map")?;
+            if mode == "wait-for-peer" {
+                fs::write("waiting", [])?;
+                let until = Instant::now() + Duration::from_secs(4);
+                while !Path::new("proceed").exists() && Instant::now() < until {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                respond(&mut s, id, 0, "Failed to save")?;
+                continue;
+            }
             if mode == "reject" {
                 respond(&mut s, id, 0, "Failed to save")?;
                 continue;

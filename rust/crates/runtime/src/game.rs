@@ -39,7 +39,21 @@ fn invalid<T: std::fmt::Debug>(error: T) -> io::Error {
 impl Game {
     /// Launch only the world's explicit save. Ports are local and ephemeral.
     pub fn start(instance: &Instance) -> io::Result<Self> {
-        let world = instance.world();
+        Self::start_selected(instance, &crate::Selection::Named("World.zip".into()))
+    }
+
+    pub(crate) fn selection(&self) -> crate::Selection {
+        crate::Selection::Named(
+            self.world
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned(),
+        )
+    }
+
+    pub fn start_selected(instance: &Instance, selection: &crate::Selection) -> io::Result<Self> {
+        let world = instance.resolve(selection)?;
         let owner = regular(&world)?;
         save_archive::validate_publication(&world).map_err(io::Error::other)?;
         let password = nonce()?;

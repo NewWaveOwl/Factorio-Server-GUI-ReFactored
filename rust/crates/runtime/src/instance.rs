@@ -77,7 +77,7 @@ impl Instance {
         })
     }
 
-    fn check_directories(&self) -> io::Result<()> {
+    pub(crate) fn check_directories(&self) -> io::Result<()> {
         for (path, id) in &self.directories {
             if !fs::symlink_metadata(path)?.is_dir() || &same_file::Handle::from_path(path)? != id {
                 return Err(io::Error::other("instance directory changed"));
