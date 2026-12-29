@@ -20,12 +20,14 @@ pub struct Summary {
     pub limit_gib: u16,
     pub save_mib: u32,
     pub saved: &'static str,
+    pub autosave_minutes: u16,
     pub activity: &'static [Activity],
 }
 
 #[derive(Debug, PartialEq)]
 pub struct Player {
     pub name: &'static str,
+    pub color: PlayerColor,
     pub x: i32,
     pub y: i32,
     pub online: &'static str,
@@ -43,8 +45,10 @@ pub enum Event {
     Joined(&'static str, PlayerColor),
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PlayerColor {
+    Gold,
+    Blue,
     Green,
     Purple,
 }

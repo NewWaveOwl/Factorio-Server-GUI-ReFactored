@@ -54,27 +54,32 @@ pub(super) fn sample(server: Server) -> Result<Summary, Failure> {
             limit_gib: 6,
             save_mib: 182,
             saved: "2m ago",
+            autosave_minutes: 5,
             players: &[
                 Player {
                     name: "Mira",
+                    color: PlayerColor::Gold,
                     x: 48,
                     y: -32,
                     online: "2h 14m",
                 },
                 Player {
                     name: "Atlas",
+                    color: PlayerColor::Blue,
                     x: -94,
                     y: -75,
                     online: "1h 52m",
                 },
                 Player {
                     name: "Vega",
+                    color: PlayerColor::Purple,
                     x: 121,
                     y: 67,
                     online: "47m",
                 },
                 Player {
                     name: "Flint",
+                    color: PlayerColor::Green,
                     x: -58,
                     y: 81,
                     online: "28m",
@@ -112,6 +117,7 @@ pub(super) fn sample(server: Server) -> Result<Summary, Failure> {
             limit_gib: 4,
             save_mib: 46,
             saved: "1m ago",
+            autosave_minutes: 10,
             players: &[],
             activity: &[Activity {
                 event: Event::Autosave,
