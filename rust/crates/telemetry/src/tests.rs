@@ -171,3 +171,49 @@ async fn player_refreshes_do_not_create_fake_production_intervals() {
     let next = db.ingest("a", 1, frame(1200, 20)).await.unwrap().unwrap();
     assert_eq!(next["areas"][0]["flows"][0]["rates"], json!([[60.0, 30.0]]));
 }
+
+#[tokio::test]
+async fn rollup_never_bridges_counter_resets() {
+    let mut db = memory().await;
+    let mut report = Value::Null;
+    for (tick, made) in [(3000, 100), (3600, 10), (4200, 120), (12000, 150)] {
+        let mut data = sample(tick, made);
+        let flows = data["areas"][0]["flows"].as_array_mut().unwrap();
+        // An independent series stays continuous while only consumption resets on the third.
+        flows.push(json!({"name":"ore","kind":"item","made":tick/60,"used":0}));
+        flows.push(json!({"name":"water","kind":"fluid","made":0,"used":made}));
+        let reading = Frame::parse(&bytes(&data)).unwrap();
+        report = db.ingest("a", 1, reading).await.unwrap().unwrap();
+    }
+    assert_eq!(report["ticks"], json!([3000, 4200, 12000]));
+    let flows = &report["areas"][0]["flows"];
+    assert_eq!(flows[0]["rates"], json!([null, null]));
+    assert_eq!(flows[1]["rates"], json!([[60.0, 0.0], null]));
+    assert_eq!(flows[2]["rates"], json!([null, null]));
+}
+
+#[tokio::test]
+async fn legacy_counters_resume_without_guessing_past_continuity() {
+    let temp = tempfile::tempdir().unwrap();
+    let options = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(temp.path().join("old.sqlite"))
+        .create_if_missing(true);
+    let mut db = History::open(SqliteConnection::connect_with(&options).await.unwrap())
+        .await
+        .unwrap();
+    db.ingest("a", 1, frame(600, 10)).await.unwrap();
+    db.ingest("a", 1, frame(1200, 20)).await.unwrap();
+    drop(db);
+    let mut conn = SqliteConnection::connect_with(&options).await.unwrap();
+    sqlx::query("UPDATE telemetry_points SET counters=? WHERE tick=1200")
+        .bind(r#"[[["f","orbit","fluid","steam"],[20,10]]]"#)
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    let mut db = History::open(conn).await.unwrap();
+    let result = db.ingest("a", 1, frame(1800, 30)).await.unwrap().unwrap();
+    assert_eq!(
+        result["areas"][0]["flows"][0]["rates"],
+        json!([null, [60.0, 30.0]])
+    );
+}

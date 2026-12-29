@@ -1,12 +1,61 @@
 use super::Frame;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::{Connection, SqliteConnection};
 use std::collections::HashMap;
 
 // Only cumulative counters enter history. No positions, player names or log data.
 type Key = (String, String, String, String);
-type Counts = Vec<(Key, [f64; 2])>;
-type Point = (i64, HashMap<Key, [f64; 2]>);
+type Counts = Vec<(Key, Counters)>;
+type Point = (i64, HashMap<Key, Counters>);
+
+#[derive(Deserialize, Serialize)]
+struct Counters {
+    made: f64,
+    used: f64,
+    // Older databases have only [made, used]. Do not infer continuity for
+    // already compacted intervals when the reset boundary is unknown.
+    #[serde(default)]
+    since: Option<i64>,
+}
+
+fn decode((tick, data): (i64, String)) -> sqlx::Result<Point> {
+    let counts: Counts =
+        serde_json::from_str(&data).map_err(|e| sqlx::Error::Decode(Box::new(e)))?;
+    Ok((tick, counts.into_iter().collect()))
+}
+
+// Carry each series' first continuous tick forward before dropping any rows.
+// A reset or disappearing prototype only breaks that specific series.
+fn counters(frame: &Frame, previous: Option<&Point>) -> Counts {
+    let mut counts = Vec::new();
+    for area in &frame.areas {
+        for flow in &area.flows {
+            let key = (
+                area.force.clone(),
+                area.surface.clone(),
+                flow.kind.clone(),
+                flow.name.clone(),
+            );
+            let since = previous
+                .and_then(|(tick, series)| {
+                    let old = series.get(&key)?;
+                    (flow.made >= old.made && flow.used >= old.used)
+                        .then_some(old.since.unwrap_or(*tick))
+                })
+                .unwrap_or(frame.stats_tick);
+            counts.push((
+                key,
+                Counters {
+                    made: flow.made,
+                    used: flow.used,
+                    since: Some(since),
+                },
+            ));
+        }
+    }
+    counts
+}
 
 pub struct History(SqliteConnection);
 
@@ -58,23 +107,10 @@ impl History {
         }
         let stats = frame.stats_tick;
         if new_stats {
-            let counts: Counts = frame
-                .areas
-                .iter()
-                .flat_map(|a| {
-                    a.flows.iter().map(move |f| {
-                        (
-                            (
-                                a.force.clone(),
-                                a.surface.clone(),
-                                f.kind.clone(),
-                                f.name.clone(),
-                            ),
-                            [f.made, f.used],
-                        )
-                    })
-                })
-                .collect();
+            let previous = sqlx::query_as(
+                "SELECT tick,counters FROM telemetry_points WHERE instance=? ORDER BY tick DESC LIMIT 1"
+            ).bind(id).fetch_optional(&mut *tx).await?.map(decode).transpose()?;
+            let counts = counters(&frame, previous.as_ref());
             sqlx::query("INSERT INTO telemetry_points VALUES(?,?,?)")
                 .bind(id)
                 .bind(stats)
@@ -111,12 +147,10 @@ impl History {
         .fetch_all(&mut *tx)
         .await?;
         tx.commit().await?;
-        let mut points: Vec<Point> = Vec::new();
-        for (tick, data) in rows {
-            let counts: Counts =
-                serde_json::from_str(&data).map_err(|e| sqlx::Error::Decode(Box::new(e)))?;
-            points.push((tick, counts.into_iter().collect()));
-        }
+        let points = rows
+            .into_iter()
+            .map(decode)
+            .collect::<sqlx::Result<Vec<_>>>()?;
         for area in &mut frame.areas {
             for flow in &mut area.flows {
                 let key = (
@@ -143,11 +177,11 @@ fn rate(old: &Point, new: &Point, key: &Key) -> Option<[f64; 2]> {
     if !(1..=3600).contains(&dt) {
         return None;
     }
-    let [a, b] = old.1.get(key)?;
-    let [c, d] = new.1.get(key)?;
-    if c < a || d < b {
+    let a = old.1.get(key)?;
+    let b = new.1.get(key)?;
+    if b.since? > old.0 || b.made < a.made || b.used < a.used {
         return None;
     }
     let factor = 3600.0 / dt as f64;
-    Some([(c - a) * factor, (d - b) * factor])
+    Some([(b.made - a.made) * factor, (b.used - a.used) * factor])
 }
