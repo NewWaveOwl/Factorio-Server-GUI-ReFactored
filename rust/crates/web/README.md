@@ -23,11 +23,11 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 python bundle.py
 python -m pip install playwright==1.60.0
-python -m playwright install chromium --only-shell
+python -m playwright install --only-shell chromium webkit
 python browser_test.py
 ```
 
-The Chromium test serves `dist/` on an ephemeral loopback port. It checks 390 px and 1160 px layouts, asset dimensions, keyboard selection, refresh and rapid switching with a controlled clock.
+The browser tests serve `dist/` on an ephemeral loopback port. Chromium and WebKit check failed JavaScript and WASM downloads, 390 px, 414 px and 1160 px layouts, asset dimensions, keyboard focus, refresh and rapid switching with a controlled clock.
 
 ## Boundaries
 

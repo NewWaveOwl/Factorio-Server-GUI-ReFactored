@@ -6,10 +6,15 @@
   <title>Factorio Server ReFactored · Sample overview</title>
   <link rel="stylesheet" href="overview.css">
   <script type="module">
-    import init from "./refactored_web.js";
-    init().catch(() => {
-      document.body.textContent = "Unable to load the preview. Check the WebAssembly build and reload.";
-    });
+    try {
+      const { default: init } = await import("./refactored_web.js");
+      await init();
+    } catch {
+      const error = document.createElement("p");
+      error.setAttribute("role", "alert");
+      error.textContent = "Unable to load the preview. Check the web build and reload.";
+      document.body.replaceChildren(error);
+    }
   </script>
 </head>
 <body><noscript>Enable JavaScript to load this WebAssembly preview.</noscript></body>

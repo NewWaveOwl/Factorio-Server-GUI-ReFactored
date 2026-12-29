@@ -34,8 +34,8 @@ jobs:
           tar -xzf "$RUNNER_TEMP/cli.tar.gz" -C "$RUNNER_TEMP" "$name/wasm-bindgen"
           echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
       - run: python bundle.py
-      - name: Check viewer in Chromium
+      - name: Check viewer in Chromium and WebKit
         run: |
           python -m pip install playwright==1.60.0
-          python -m playwright install --with-deps chromium --only-shell
+          python -m playwright install --with-deps --only-shell chromium webkit
           python browser_test.py

@@ -27,7 +27,7 @@ pub fn overview(vm: DashboardVm) -> impl IntoView {
             <span role="status" class:running=move || matches!(vm.phase(), Phase::Ready(_))>
                 {move || vm.phase().status()}
             </span>
-            <button disabled=move || !matches!(vm.phase(), Phase::Ready(_))
+            <button aria-disabled=move || (!matches!(vm.phase(), Phase::Ready(_))).to_string()
                 on:click=move |_| vm.refresh()>"Refresh"</button>
             <span class="viewer"><Icon name="Eye"/>"Read only"</span>
         </div>
