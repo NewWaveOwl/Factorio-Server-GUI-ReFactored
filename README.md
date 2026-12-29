@@ -18,7 +18,7 @@ Stop the selected game before changing settings or generating maps. Preview and 
 
 On 64-bit Windows, a memory cap limits committed memory for each game or generator process through a [Windows job object](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects). Zero inherits the host limit. A parent job can impose a lower cap. A low value can cause a game to terminate.
 
-Windows **Save & stop** needs RCON and matching log entries for loading the world, starting its manual save and finishing it. A competing manager save returns a busy error. If confirmation times out, the game keeps running and further saves through the manager wait for the pending result. Check the game log before retrying.
+Windows **Save & stop** needs RCON and matching log entries for loading the world, starting its manual save and finishing it. A competing manager save returns a busy error. Use lowercase `/save` or `/server-save` in the console. A rejected command, save error or timeout cancels shutdown. After a timeout, the manager requires a fresh RCON acknowledgment and a new save cycle before quitting.
 
 For an isolated acceptance test, build both the Go executable and the web assets with `npm ci` and `npm run build`. Copy the built `app` directory beside the executable. Use a fresh configuration, data directory, server root, game ports and copies of saves. Verify that stopping one game leaves a second game running. Test both sharing modes with a second VPN device and verify that it cannot open the full manager.
 

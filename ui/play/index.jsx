@@ -3,6 +3,7 @@ import React, {useEffect, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import World from './World';
 import {latest, selectedSave, startAll} from './saves.mjs';
+import {readServerList} from './servers.mjs';
 import './play.scss';
 
 async function api(route, body) {
@@ -125,6 +126,7 @@ function Game({game,session,supported,run,save,setSelected}) {
 function Play() {
     const [session,setSession]=useState(null);
     const [games,setGames]=useState([]);
+    const [listStatus,setListStatus]=useState('Loading servers…');
     const [selections,setSelections]=useState({});
     const [supported,setSupported]=useState(false);
     const [id,setID]=useState('');
@@ -134,26 +136,36 @@ function Play() {
     const [notice,setNotice]=useState(null);
     const [offline,setOffline]=useState('');
     const game=games.find(g=>g.id===id) || games[0];
-    async function refresh() {
-        try {
-            const state=await api('session');
-            setSession(state);
-            if (state.can_play) {
-                const result=await api('servers');
-                setGames(result.servers);
-                setSupported(result.memory_supported);
-            } else setGames([]);
-            setOffline('');
-            return state;
-        } catch(e) {
-            if (e.status!==409) {setOffline(e.message);setSession(null);setGames([]);}
-        }
-    }
     useEffect(()=>{
         if(busy) return;
+        let cancelled=false;
+        let timer;
+        async function refresh() {
+            try {
+                const state=await api('session');
+                if(cancelled) return;
+                setSession(state);
+                setOffline('');
+                if(!state.can_play) {
+                    setGames([]);
+                    setListStatus('Loading servers…');
+                    return;
+                }
+                const {result,status}=await readServerList(api);
+                if(cancelled) return;
+                setListStatus(status);
+                if(result) {
+                    setGames(result.servers);
+                    setSupported(result.memory_supported);
+                }
+            } catch(e) {
+                if(!cancelled) {setOffline(e.message);setSession(null);setGames([]);setListStatus('Loading servers…');}
+            } finally {
+                if(!cancelled) timer=setTimeout(refresh,5000);
+            }
+        }
         refresh();
-        const timer=setInterval(refresh,5000);
-        return ()=>clearInterval(timer);
+        return ()=>{cancelled=true;clearTimeout(timer);};
     },[busy]);
     async function request(route,data,after){
         setBusy(data.action || route);
@@ -163,8 +175,12 @@ function Play() {
             if(after) after(response);
             if(route==='login' || route==='logout'){
                 setSelections({});
-                const state=await refresh();
-                if(route==='login' && !state?.admin) throw new Error('Administrator account required.');
+                const state=await api('session');
+                setSession(state);
+                setOffline('');
+                setGames([]);
+                setListStatus('Loading servers…');
+                if(route==='login' && !state.admin) throw new Error('Administrator account required.');
                 setSignIn(false);setAccess(false);
             } else if(response.failed?.length) throw new Error('Could not change: '+response.failed.join(', '));
             else {
@@ -193,6 +209,7 @@ function Play() {
                 Authentication still applies. Set FSM_ADMIN_IP to your trusted PC’s address and restart the manager to restrict access and enable VPN sharing.
             </p>}
             {offline && <p className="warn">Dashboard unavailable. {offline}</p>}
+            {session?.can_play && listStatus && <p className="notice">{listStatus}</p>}
             {busy && <p className="notice">Working on {busy.replaceAll('_',' ')}…</p>}
             {notice && <p className={notice.error?'warn':'notice'}>{notice.message}</p>}
         </div>
@@ -224,7 +241,7 @@ function Play() {
                     <div className="surface"><Access session={session} apply={p=>request('access',p)}/></div> :
                     game ? <Game key={game.id} game={game} session={session} supported={supported} run={run}
                         save={selectedSave(game, selections)} setSelected={name => setSelections(prev => ({...prev, [game.id]:name}))}/> :
-                        <p>No servers yet. Ask an administrator to create one in the manager.</p>}</section>
+                        !listStatus && <p>No servers yet. Ask an administrator to create one in the manager.</p>}</section>
             </div>}
         </fieldset>}
     </main>;

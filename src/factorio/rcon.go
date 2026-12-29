@@ -34,6 +34,9 @@ func (server *Server) connectRC() error {
 		return err
 	}
 	log.Printf("rcon session established on %s", rconAddr)
+	if server.saves != nil {
+		go server.saves.readReplies(server.Rcon)
+	}
 
 	return nil
 }
