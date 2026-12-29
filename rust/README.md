@@ -2,6 +2,8 @@
 
 For the opt-in M2 server and browser build, follow the [embedded dashboard lab](DASHBOARD.md). The default build keeps the offline commands independent of WebAssembly.
 
+For the isolated M4 workflow, see [backup, recovery and world management](WORLDS.md).
+
 ## Step 1 · Inspect an offline snapshot
 
 This first part of [M0 and M1](../docs/rust-migration.md#first-implementation-pr) checks an offline, sanitized snapshot. The inspect command never starts Factorio, connects to RCON, installs mods or migrates data.

@@ -22,7 +22,7 @@ pub(crate) struct Process {
     job: Option<windows::Job>,
 }
 
-pub(crate) fn check_cap(cap_mib: u32) -> io::Result<()> {
+pub fn check_cap(cap_mib: u32) -> io::Result<()> {
     if cap_mib == 0 {
         return Ok(());
     }
