@@ -136,6 +136,7 @@ struct Activity {
 }
 pub struct Host {
     pub id: String,
+    pub activated: bool,
     fleet: Fleet,
     root: PathBuf,
     activity: Mutex<Activity>,
@@ -205,6 +206,7 @@ impl Host {
         )?;
         Ok(Arc::new(Self {
             id,
+            activated: endpoint.is_some(),
             fleet,
             root,
             activity: Mutex::new(Activity {

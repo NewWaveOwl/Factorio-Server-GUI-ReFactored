@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn help(admin: bool) -> impl IntoView {
+pub(super) fn help(admin: bool, hosted: bool) -> impl IntoView {
     view! {<div class="panels">
         <section class="panel">
             <h2>"Using the dashboard"</h2>
@@ -16,14 +16,21 @@ pub(super) fn help(admin: bool) -> impl IntoView {
             <section class="panel">
                 <h2>"Administrator tools"</h2>
                 <p>"Manage accounts and requests in Users & access. Configure VPN sharing on the host. Check Maintenance for recent actions and the running build."</p>
-                <p>"Use the host commands for offline changes. The workshop verifies mods and versions in a disposable copy. The worlds command manages saves and backups. This preview cannot control a live game."</p>
+                {hosted.then(||view!{
+                    <p>"Game controls affect the selected game. Back up saves the world and makes a separate verified copy. Wait for completion before issuing another command."</p>
+                })}
+                {(!hosted).then(||view!{<p>"Use the host commands for offline changes. The workshop verifies mods and versions in a disposable copy. The worlds command manages saves and backups. This preview cannot control a live game."</p>})}
             </section>
-            <section class="panel">
+            {hosted.then(||view!{<section class="panel">
+                <h2>"Game recovery"</h2>
+                <p>"Use Save & stop and confirm the game has exited before stopping the manager. Keep a copy of the full host directory. Follow CUTOVER.md to test the newest world in isolation before rollback."</p>
+            </section>})}
+            {(!hosted).then(||view!{<section class="panel">
                 <h2>"Upgrade and recovery"</h2>
                 <p>"Stop the dashboard. Keep the old executable and private state together. Run the new executable with the following arguments and check sign-in before switching over."</p>
                 <p><code>"dashboard upgrade STATE NEW_STATE"</code></p>
                 <p>"To roll back, stop the new dashboard and restart the old executable on its original state. Keep any newer changes for review."</p>
-            </section>
+            </section>})}
         })}
     </div>}
 }

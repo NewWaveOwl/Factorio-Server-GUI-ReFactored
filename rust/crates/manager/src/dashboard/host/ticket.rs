@@ -84,10 +84,18 @@ fn backup(root: &Path) -> Result<()> {
 impl Host {
     pub fn status(&self) -> Value {
         let activity = self.activity.lock().unwrap();
-        let state = self
-            .fleet
-            .status(&self.id)
-            .map_or(State::Unknown, |s| s.state);
+        // Fleet uses try_lock. Once a ticket is reserved a WebSocket poll must
+        // never take the process lock ahead of the admitted command.
+        let state = match activity.pending.as_deref() {
+            Some("start") => State::Starting,
+            Some("stop") => State::Stopping,
+            Some("save" | "backup") => State::Saving,
+            Some(_) => State::Unknown,
+            None => self
+                .fleet
+                .status(&self.id)
+                .map_or(State::Unknown, |s| s.state),
+        };
         json!({"source":"host","state":format!("{state:?}").to_lowercase(),
             "revision":activity.revision,"pending":activity.pending,"result":activity.last,
             "last_backup":activity.backup})

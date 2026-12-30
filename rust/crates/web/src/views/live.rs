@@ -195,7 +195,7 @@ fn signed_in(vm: LiveVm, route: ReadSignal<Route>, role: &str) -> impl IntoView 
             Screen::Users if elevated=>view!{<div class="panels">{move ||if vm.panel.get().is_null(){
                 view!{<p>"Loading accounts…"</p>}.into_any()
             }else{admin::users(vm).into_any()}}</div>}.into_any(),
-            Screen::Help=>maintenance::help(elevated).into_any(),
+            Screen::Help=>maintenance::help(elevated,vm.status.with_untracked(|s|s["source"]=="host")).into_any(),
             Screen::Maintenance if elevated=>maintenance::screen(vm).into_any(),
             Screen::Dashboard | Screen::Users | Screen::Maintenance=>view!{
                 <div class="toolbar">{navigation(route)}</div>
@@ -231,7 +231,12 @@ pub fn dashboard() -> impl IntoView {
     });
     view! {
         <div class="live">
-            <header><Brand/><small class="sample">"ISOLATED PREVIEW"</small></header>
+            <header><Brand/><small class="sample">{move ||vm.list.with(|list| match list["mode"].as_str(){
+                Some("production")=>"PRODUCTION",
+                Some("rehearsal")=>"REHEARSAL",
+                Some("preview")=>"ISOLATED PREVIEW",
+                _=>"MANAGER"
+            })}</small></header>
             <div class="toolbar">
                 <select aria-label="Server" disabled=move ||vm.busy.get()
                     on:change=move |ev|vm.select(event_target_value(&ev))>

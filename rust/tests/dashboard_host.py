@@ -98,6 +98,11 @@ class HostedGame:
         admin = self.launch_host()
         self.assertEqual(world.read_bytes(), before)
         self.assertEqual(self.post(admin, "snapshot")["status"]["state"], "stopped")
+        self.stop()
+        self.host.extend(["--activate", "127.0.0.1:34197"])
+        admin = self.launch_host()
+        self.assertEqual(admin.get(self.base + "/api/v1/servers", timeout=5).json()["mode"], "production")
+        self.assertEqual(self.post(admin, "snapshot")["status"]["state"], "stopped")
 
     def test_host_browser(self):
         self.stage_host()
@@ -119,11 +124,15 @@ class HostedGame:
                         page.locator('input[name="username"]').fill("owner")
                         page.locator('input[name="password"]').fill(SECRET)
                         button("Sign in").click()
-                        button("Start").click()
-                        button("Back up").click()
-                        page.get_by_text("Completed · backup", exact=True).wait_for()
-                        button("Save & stop").click()
-                        page.get_by_text("Completed · stop", exact=True).wait_for()
+                        page.get_by_text("REHEARSAL", exact=True).wait_for()
+                        button("Help").click()
+                        page.get_by_text("Game recovery", exact=True).wait_for()
+                        button("Dashboard").click()
+                        for label, op in [("Start", "start"), ("Back up", "backup"), ("Save & stop", "stop")]:
+                            with page.expect_response("**/control") as response:
+                                button(label).click()
+                            self.assertEqual(response.value.status, 202)
+                            page.get_by_text("Completed · " + op, exact=True).wait_for()
                         self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
                     finally:
                         browser.close()

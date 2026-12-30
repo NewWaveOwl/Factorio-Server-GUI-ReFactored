@@ -37,7 +37,12 @@ pub(super) async fn servers(
                 "viewer_password":profile.policy.viewer.is_some(),"viewer":peer.local()||profile.policy.mode=="everyone",
                 "two_factor":profile.policy.two_factor}))
         }).collect();
-    Json(json!({"schema":1,"servers":servers,"local":peer.local()}))
+    let mode = match &site.shared.host {
+        Some(host) if host.activated => "production",
+        Some(_) => "rehearsal",
+        None => "preview",
+    };
+    Json(json!({"schema":1,"servers":servers,"local":peer.local(),"mode":mode}))
 }
 
 impl Shared {
