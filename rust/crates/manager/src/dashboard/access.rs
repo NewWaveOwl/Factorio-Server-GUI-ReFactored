@@ -106,8 +106,37 @@ impl Profile {
             ..Self::default()
         }
     }
-    pub(super) fn check_enrollments(&self, id: &str, key: &crypto::Key) -> Result<()> {
+    pub(super) fn validate_accounts(&self, id: &str, key: &crypto::Key) -> Result<()> {
+        let invalid = Error::invalid("Invalid dashboard account or setup state");
+        if !crypto::valid_digest(id)
+            || self
+                .policy
+                .viewer
+                .as_deref()
+                .is_some_and(|hash| !crypto::valid_password(hash))
+        {
+            return Err(invalid);
+        }
+        // A fresh dashboard has a one-time setup digest and no users.
+        // Legacy imports may have an administrator without an owner.
+        if let Some(setup) = &self.setup {
+            if !self.accounts.is_empty() || !crypto::valid_digest(setup) {
+                return Err(invalid);
+            }
+        } else if !self
+            .accounts
+            .values()
+            .any(|a| !a.banned && !a.temporary && matches!(a.role.as_str(), "owner" | "admin"))
+        {
+            return Err(invalid);
+        }
         for (name, account) in &self.accounts {
+            if username(name)? != *name
+                || !matches!(account.role.as_str(), "owner" | "admin" | "viewer")
+                || !crypto::valid_password(&account.hash)
+            {
+                return Err(invalid);
+            }
             if let Some(secret) = &account.otp {
                 crypto::authenticator(key, &format!("{id}:{name}"), secret)?;
             }

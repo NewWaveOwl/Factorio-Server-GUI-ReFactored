@@ -146,6 +146,9 @@ impl LiveVm {
     }
 
     pub fn show(self, screen: Screen) {
+        if self.busy.get_untracked() {
+            return;
+        }
         self.notice.set(String::new());
         self.panel.set(Value::Null);
         self.screen.set(screen);
@@ -401,6 +404,7 @@ impl LiveVm {
         }
         let id = self.instance.get_untracked();
         let epoch = self.epoch.get_untracked();
+        let screen = self.screen.get_untracked();
         if action == "login" {
             data["challenge"] = self.challenge.get_untracked()["challenge"].clone()
         }
@@ -430,6 +434,11 @@ impl LiveVm {
                 return;
             }
             self.busy.set(false);
+            // The session epoch scopes requests to an identity. Within that
+            // identity, only the initiating screen owns its panel response.
+            if self.screen.get_untracked() != screen {
+                return;
+            }
             match response {
                 Ok(value)
                     if value["sign_in_again"] == true

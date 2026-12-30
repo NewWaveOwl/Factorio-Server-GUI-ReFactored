@@ -1,5 +1,7 @@
 //! A candidate is published once. Replays compare both trees and never overwrite.
 mod database;
+#[cfg(feature = "dashboard")]
+pub(crate) use database::validate_bcrypt;
 mod journal;
 pub(crate) mod policy;
 use crate::{

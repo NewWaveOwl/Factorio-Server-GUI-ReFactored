@@ -372,6 +372,94 @@ class Dashboard(unittest.TestCase):
     def test_telemetry(self):
         telemetry.verify(self)
 
+    def assert_offline_rejected(self):
+        before = fingerprint(self.state)
+        for command in ("check", "upgrade", "restore"):
+            with self.subTest(command=command), tempfile.TemporaryDirectory(dir=self.root) as parent:
+                target = Path(parent) / "candidate"
+                args = [] if command == "check" else [target]
+                self.invoke("dashboard", command, self.state, *args, expected=1)
+                self.assertFalse(target.exists())
+                self.assertEqual(fingerprint(self.state), before)
+
+    def test_invalid_accounts_block_offline_publication(self):
+        init = self.invoke("dashboard", "init", self.state)
+        self.a, = init["instances"]
+        self.start()
+        self.post(self.client(), "setup", username="owner", setup_key=init["setup_key"],
+                  **credentials(SECRET))
+        self.stop()
+        with closing(sqlite3.connect(self.state / "manager.sqlite")) as db:
+            profile = json.loads(db.execute("SELECT profile FROM instances").fetchone()[0])
+            owner = profile["accounts"]["owner"]
+            cases = {
+                "corrupt password": dict(hash="invalid"),
+                "truncated Argon2": dict(hash=owner["hash"][:-4]),
+                "unsupported role": dict(role="operator"),
+                "no administrator": dict(role="viewer"),
+                "banned owner": dict(banned=True),
+                "temporary owner": dict(temporary=True),
+            }
+            changes = {label: dict(accounts={"owner": dict(owner, **patch)})
+                       for label, patch in cases.items()}
+            changes.update({
+                "noncanonical username": dict(accounts={" Owner ": owner}),
+                "setup alongside owner": dict(setup="invalid"),
+                "empty account set": dict(accounts={}),
+                "bad viewer credential": dict(policy=dict(profile["policy"], viewer="invalid")),
+                "invalid second account": dict(accounts={"owner": owner,
+                    "other": dict(owner, role="viewer", hash="$2b$04$" + "!" * 53)}),
+            })
+            for label, update in changes.items():
+                with self.subTest(label=label):
+                    with db:
+                        db.execute("UPDATE instances SET profile=?", (json.dumps(dict(profile, **update)),))
+                    self.assert_offline_rejected()
+
+    def test_offline_commands_preserve_wal_and_read_commits(self):
+        self.imported()
+        self.stop()
+        original = self.state
+        # Freeze the database before the last writer checkpoints its committed change.
+        with closing(sqlite3.connect(original / "manager.sqlite")) as db:
+            self.assertEqual(db.execute("PRAGMA journal_mode=WAL").fetchone()[0], "wal")
+            db.execute("PRAGMA wal_autocheckpoint=0")
+            db.execute("INSERT INTO audit VALUES (1, ?, '', 'wal-marker', 200, '{}')", (self.a,))
+            db.commit()
+            self.state = self.root / "frozen"
+            shutil.copytree(original, self.state)
+        self.assertGreater((self.state / "manager.sqlite-wal").stat().st_size, 32)
+        before = fingerprint(self.state)
+        for command in ("check", "upgrade", "restore"):
+            with self.subTest(command=command):
+                target = self.root / command
+                args = [] if command == "check" else [target]
+                result = self.invoke("dashboard", command, self.state, *args)
+                self.assertEqual(result["integrity"], "ok")
+                self.assertEqual(fingerprint(self.state), before)
+                if args:
+                    with closing(sqlite3.connect(target / "manager.sqlite")) as db:
+                        count, = db.execute("SELECT count(*) FROM audit WHERE action='wal-marker'").fetchone()
+                        self.assertEqual(count, 1)
+        # Validation must also see an invalid record committed solely in the WAL.
+        with closing(sqlite3.connect(original / "manager.sqlite")) as db:
+            db.execute("UPDATE instances SET profile='{}'")
+            db.commit()
+            self.state = self.root / "bad-wal"
+            shutil.copytree(original, self.state)
+        self.assert_offline_rejected()
+
+    def test_delayed_diagnostics_cannot_replace_users(self):
+        self.imported()
+        with sync_playwright() as runtime:
+            for engine in (runtime.chromium, runtime.webkit):
+                with self.subTest(engine=engine.name):
+                    browser = engine.launch()
+                    try:
+                        dashboard_recovery.delayed_diagnostics(self, browser)
+                    finally:
+                        browser.close()
+
     def test_upgrade_checks_enrolled_authenticator(self):
         self.imported()
         client = self.admin()

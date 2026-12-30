@@ -146,17 +146,17 @@ fn tools(vm: LiveVm, data: &Value, elevated: bool) -> impl IntoView + use<> {
                     <option selected=code==&selected value=code.clone()>{text(dict,"name")}</option>
                 }).collect_view()}
             </select>
-            <button class="action" on:click=move |_|vm.show(Screen::Dashboard)>{label("dashboard","Dashboard")}</button>
-            <button class="action" on:click=move |_|vm.show(Screen::Help)>{label("help","Help")}</button>
+            <button class="action" disabled=move ||vm.busy.get() on:click=move |_|vm.show(Screen::Dashboard)>{label("dashboard","Dashboard")}</button>
+            <button class="action" disabled=move ||vm.busy.get() on:click=move |_|vm.show(Screen::Help)>{label("help","Help")}</button>
             {elevated.then(||view!{<button class="action" disabled=move ||vm.busy.get() on:click=move |_|{
                 vm.show(Screen::Maintenance);vm.submit("diagnostics",json!({}));
             }>{maintenance}</button>})}
-            {elevated.then(||view!{<button class="action" on:click=move |_|{
+            {elevated.then(||view!{<button class="action" disabled=move ||vm.busy.get() on:click=move |_|{
                 vm.show(Screen::Users);vm.submit("admin",json!({}));
             }>{users}</button>})}
-            {guest.then(||view!{<button class="action" on:click=move |_|vm.show(Screen::Request)>"Request admin access"</button>})}
-            {(!guest).then(||view!{<button class="action" on:click=move |_|vm.show(Screen::Password)>{password}</button>})}
-            <button class="action" on:click=move |_|vm.submit("logout",json!({}))>{label("logout","Sign out")}</button>
+            {guest.then(||view!{<button class="action" disabled=move ||vm.busy.get() on:click=move |_|vm.show(Screen::Request)>"Request admin access"</button>})}
+            {(!guest).then(||view!{<button class="action" disabled=move ||vm.busy.get() on:click=move |_|vm.show(Screen::Password)>{password}</button>})}
+            <button class="action" disabled=move ||vm.busy.get() on:click=move |_|vm.submit("logout",json!({}))>{label("logout","Sign out")}</button>
         </div>
     }
 }

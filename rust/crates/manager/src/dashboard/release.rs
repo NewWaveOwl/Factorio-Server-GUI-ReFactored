@@ -1,9 +1,13 @@
 //! Offline, side-by-side upgrades. Never migrate the only copy in place.
-use super::{Error, Result, store::Store};
-use crate::tree;
+use super::{
+    Error, Result,
+    store::{Store, lock_state},
+};
+use crate::{inspect::files, tree};
 use serde_json::{Value, json};
 use sqlx::{Connection, SqliteConnection};
-use std::{fs, path::Path};
+use std::{fs, io, path::Path};
+use tempfile::TempDir;
 
 pub async fn diagnostics(db: &mut SqliteConnection, id: &str, status: &Value) -> Result<Value> {
     // Omit actor names, paths, account details, coordinates and log lines.
@@ -22,6 +26,54 @@ pub async fn diagnostics(db: &mut SqliteConnection, id: &str, status: &Value) ->
     )
 }
 
+// Even reading a WAL database with SQLite may checkpoint it on close.
+// Copy only durable SQLite inputs under the dashboard's exclusive lease.
+// The transient shared-memory index must be rebuilt from the copied WAL.
+struct Snapshot {
+    dir: TempDir,
+    _lease: fs::File,
+}
+
+impl Snapshot {
+    fn capture(source: &Path) -> Result<Self> {
+        let (lease, key) = lock_state(source)?;
+        let dir = private_dir(&std::env::temp_dir())?;
+        fs::write(dir.path().join("manager.key"), key)?;
+        for name in [
+            "manager.sqlite",
+            "manager.sqlite-wal",
+            "manager.sqlite-journal",
+        ] {
+            let Some(path) = files::resolve(source, name)? else {
+                if name == "manager.sqlite" {
+                    return Err(Error::invalid("Missing dashboard database"));
+                }
+                continue;
+            };
+            if !path.is_file() {
+                return Err(Error::INTERNAL);
+            }
+            // A read-only backup must still produce a writable scratch copy.
+            let mut input = fs::File::open(path)?;
+            let mut output = fs::File::create_new(dir.path().join(name))?;
+            io::copy(&mut input, &mut output)?;
+        }
+        Ok(Self { dir, _lease: lease })
+    }
+}
+
+fn private_dir(parent: &Path) -> Result<TempDir> {
+    let dir = tempfile::Builder::new()
+        .prefix(".upgrade-")
+        .tempdir_in(parent)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(dir)
+}
+
 async fn verified(dir: &Path) -> Result<Store> {
     let mut store = Store::open(dir).await?;
     let checks: Vec<String> = sqlx::query_scalar("PRAGMA integrity_check")
@@ -34,13 +86,15 @@ async fn verified(dir: &Path) -> Result<Store> {
         .execute(&mut store.db)
         .await?;
     for (id, instance) in &store.instances {
-        instance.profile.check_enrollments(id, &store.key)?;
+        instance.profile.validate_accounts(id, &store.key)?;
     }
     Ok(store)
 }
 
 pub async fn check(dir: &Path) -> Result<Value> {
-    let store = verified(dir).await?;
+    let snapshot = Snapshot::capture(&tree::source(dir)?)?;
+    let store = verified(snapshot.dir.path()).await?;
+    store.db.close().await?;
     Ok(json!({"schema":1,"instances":store.order.len(),"integrity":"ok"}))
 }
 
@@ -50,16 +104,10 @@ pub async fn copy(from: &Path, to: &Path) -> Result<Value> {
     if target.try_exists()? {
         return Err(Error::invalid("Choose a new state directory"));
     }
-    let mut store = verified(&source).await?;
-    let staging = tempfile::Builder::new()
-        .prefix(".upgrade-")
-        .tempdir_in(target.parent().ok_or(Error::INTERNAL)?)?;
+    let snapshot = Snapshot::capture(&source)?;
+    let mut store = verified(snapshot.dir.path()).await?;
+    let staging = private_dir(target.parent().ok_or(Error::INTERNAL)?)?;
     let dir = staging.path();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
-    }
     // SQLite includes committed WAL pages and telemetry tables in the snapshot.
     let database = dir.join("manager.sqlite");
     sqlx::query("VACUUM INTO ?")
@@ -74,6 +122,7 @@ pub async fn copy(from: &Path, to: &Path) -> Result<Value> {
         }
         next.db.close().await?;
     }
+    store.db.close().await?;
     fs::rename(dir, &target)?;
     Ok(json!({"schema":1,"instances":store.order.len(),"integrity":"ok"}))
 }
