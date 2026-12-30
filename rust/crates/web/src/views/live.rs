@@ -1,5 +1,6 @@
 mod admin;
 mod forms;
+mod maintenance;
 mod telemetry;
 
 use super::{Brand, Page, Route, navigation};
@@ -114,6 +115,12 @@ fn details(page: Page, data: &Value, status: &Value) -> impl IntoView + use<> {
 
 fn tools(vm: LiveVm, data: &Value, elevated: bool) -> impl IntoView + use<> {
     let guest = text(data, "user").is_empty();
+    let selected = vm.language.get();
+    let labels = &data["languages"][&selected]["labels"];
+    let label = |key: &str, default: &str| labels[key].as_str().unwrap_or(default).to_owned();
+    let users = label("users", "Users & access");
+    let maintenance = label("maintenance", "Maintenance");
+    let password = label("password", "Password");
     let role = text(data, "role");
     let interfaces = data["interfaces"].as_array().cloned().unwrap_or_default();
     let title = format!(
@@ -134,13 +141,22 @@ fn tools(vm: LiveVm, data: &Value, elevated: bool) -> impl IntoView + use<> {
                     }).collect_view()}
                 </select>
             })}
-            <button class="action" on:click=move |_|vm.show(Screen::Dashboard)>"Dashboard"</button>
+            <select aria-label="Language" on:change=move |ev|vm.language.set(event_target_value(&ev))>
+                {data["languages"].as_object().into_iter().flatten().map(|(code,dict)|view!{
+                    <option selected=code==&selected value=code.clone()>{text(dict,"name")}</option>
+                }).collect_view()}
+            </select>
+            <button class="action" on:click=move |_|vm.show(Screen::Dashboard)>{label("dashboard","Dashboard")}</button>
+            <button class="action" on:click=move |_|vm.show(Screen::Help)>{label("help","Help")}</button>
+            {elevated.then(||view!{<button class="action" disabled=move ||vm.busy.get() on:click=move |_|{
+                vm.show(Screen::Maintenance);vm.submit("diagnostics",json!({}));
+            }>{maintenance}</button>})}
             {elevated.then(||view!{<button class="action" on:click=move |_|{
                 vm.show(Screen::Users);vm.submit("admin",json!({}));
-            }>"Users & access"</button>})}
+            }>{users}</button>})}
             {guest.then(||view!{<button class="action" on:click=move |_|vm.show(Screen::Request)>"Request admin access"</button>})}
-            {(!guest).then(||view!{<button class="action" on:click=move |_|vm.show(Screen::Password)>"Password"</button>})}
-            <button class="action" on:click=move |_|vm.submit("logout",json!({}))>"Sign out"</button>
+            {(!guest).then(||view!{<button class="action" on:click=move |_|vm.show(Screen::Password)>{password}</button>})}
+            <button class="action" on:click=move |_|vm.submit("logout",json!({}))>{label("logout","Sign out")}</button>
         </div>
     }
 }
@@ -153,7 +169,9 @@ fn signed_in(vm: LiveVm, route: ReadSignal<Route>, role: &str) -> impl IntoView 
             Screen::Users if elevated=>view!{<div class="panels">{move ||if vm.panel.get().is_null(){
                 view!{<p>"Loading accounts…"</p>}.into_any()
             }else{admin::users(vm).into_any()}}</div>}.into_any(),
-            Screen::Dashboard | Screen::Users=>view!{
+            Screen::Help=>maintenance::help(elevated).into_any(),
+            Screen::Maintenance if elevated=>maintenance::screen(vm).into_any(),
+            Screen::Dashboard | Screen::Users | Screen::Maintenance=>view!{
                 <div class="toolbar">{navigation(route)}</div>
                 <div class="panels reports">{move ||vm.snapshot.with(|model|details(route.get().page,model,&vm.status.get()))}</div>
             }.into_any(),

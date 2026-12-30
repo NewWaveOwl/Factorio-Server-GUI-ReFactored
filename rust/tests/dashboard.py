@@ -28,6 +28,9 @@ def credentials(password):
 
 
 def otp(key):
+    # Leave enough time for password verification even on slow CI workers.
+    if time.time() % 30 > 26:
+        time.sleep(4)
     step = struct.pack(">Q", int(time.time()) // 30)
     digest = hmac.digest(base64.b32decode(key), step, "sha1")
     number = struct.unpack_from(">I", digest, digest[-1] & 15)[0] & 0x7fffffff
@@ -154,9 +157,6 @@ class Dashboard(unittest.TestCase):
         login = dict(username="owner", password=SECRET)
         challenge = self.post(admin, "login", **login)
         self.post(admin, "snapshot", 403)
-        # Generate a code with enough time left for bcrypt even on a slow CI runner.
-        if time.time() % 30 > 26:
-            time.sleep(4)
         code = otp(challenge["enroll"])
         self.post(admin, "login", **login, otp=code, challenge=challenge["challenge"])
         self.post(self.client(), "login", 403, **login, otp=code)
@@ -372,6 +372,70 @@ class Dashboard(unittest.TestCase):
     def test_telemetry(self):
         telemetry.verify(self)
 
+    def test_upgrade_checks_enrolled_authenticator(self):
+        self.imported()
+        client = self.admin()
+        self.post(client, "policy", current_password=SECRET, two_factor=True)
+        auth = dict(username="owner", password=SECRET)
+        challenge = self.post(client, "login", **auth)
+        self.post(client, "login", otp=otp(challenge["enroll"]), challenge=challenge["challenge"], **auth)
+        self.stop()
+        copied = self.root / "copy"
+        self.invoke("dashboard", "upgrade", self.state, copied)
+        (copied / "manager.key").write_bytes(os.urandom(32))
+        self.invoke("dashboard", "check", copied, expected=1)
+        self.invoke("dashboard", "restore", copied, self.root / "broken", expected=1)
+        self.assertFalse((self.root / "broken").exists())
+
+    def test_language_access_diagnostics_and_upgrade(self):
+        self.imported()
+        owner, guest = self.admin(), self.client()
+        public = self.base + "/api/locales/"
+        template = guest.get(public + "template", timeout=10).json()
+        self.assertEqual({x["code"] for x in guest.get(public + "list", timeout=10).json()},
+                         {"en", "ru", "zh"})
+        self.assertEqual(guest.get(public + "en", timeout=10).json(), template)
+        self.post(guest, "diagnostics", 403)
+        self.post(guest, "view")
+        self.post(guest, "diagnostics", 403)
+        template.update(_lang_name="Français", refactored={"dashboard": "Accueil"})
+        upload = dict(current_password=SECRET, code="fr", dictionary=template)
+        self.post(guest, "locale", 403, **upload)
+        self.post(owner, "locale", 403, **dict(upload, current_password="wrong"))
+        for invalid in ["en", "../fr", "xx//", "f", "fr.", "zh"]:
+            self.post(owner, "locale", 400, **dict(upload, code=invalid))
+        for invalid in [{}, {"_lang_name": "Invalid", "key": []},
+                        {"_lang_name": "Invalid", "refactored": {"logout": 1}}]:
+            self.post(owner, "locale", 400, **dict(upload, dictionary=invalid))
+        self.assertEqual(self.post(owner, "locale", None, **dict(upload, dictionary="x" * 100000)), 413)
+        self.post(owner, "locale", **upload)
+        self.assertEqual(self.post(guest, "language", code="fr"), template)
+        self.assertEqual(guest.get(public + "fr", timeout=10).status_code, 404)
+        self.post(self.admin(self.b), "language", 404, server=self.b, code="fr")
+        report = self.post(owner, "diagnostics")
+        self.assertNotIn("owner", json.dumps(report))
+        self.assertIn("locale", [event["action"] for event in report["events"]])
+        new = self.root / "upgraded state"
+        self.invoke("dashboard", "upgrade", self.state, new, expected=1)
+        self.assertFalse(new.exists())
+        self.stop()
+        old = self.state
+        before = fingerprint(old)
+        for target in (old, old / "nested", self.feed):
+            self.invoke("dashboard", "upgrade", old, target, expected=1)
+        self.invoke("dashboard", "upgrade", old, new)
+        self.assertEqual(self.invoke("dashboard", "check", new)["instances"], 2)
+        self.assertEqual(fingerprint(old), before)
+        self.state = self.root / "restored"
+        self.invoke("dashboard", "restore", new, self.state)
+        self.start()
+        self.assertEqual(self.post(self.admin(), "language", code="fr"), template)
+        self.stop()
+        with closing(sqlite3.connect(new / "manager.sqlite")) as db:
+            db.execute("PRAGMA user_version=300")
+        self.invoke("dashboard", "upgrade", new, self.root / "bad", expected=1)
+        self.assertFalse((self.root / "bad").exists())
+
     def test_embedded_browser(self):
         self.imported()
         admin = self.admin()
@@ -401,6 +465,11 @@ class Dashboard(unittest.TestCase):
         button("Request admin access").wait_for()
         fit()
         self.assertEqual(button("Users & access").count(), 0)
+        self.assertEqual(button("Maintenance").count(), 0)
+        button("Help").click()
+        page.get_by_text("Using the dashboard", exact=True).wait_for()
+        fit()
+        button("Dashboard").click()
         page.get_by_role("link", name="Saves & Backups").click()
         page.get_by_role("heading", name="Saves & Backups", exact=True).wait_for()
         page.locator("li").filter(has_text="A.zip").wait_for()
@@ -426,6 +495,19 @@ class Dashboard(unittest.TestCase):
         page.locator('input[name="username"]').fill("owner")
         page.locator('input[name="password"]').fill(SECRET)
         button("Sign in").click()
+        button("Maintenance").click()
+        page.get_by_text("Recent actions", exact=True).wait_for()
+        code = "fr" if width == 390 else "de"
+        dictionary = {"_lang_name": code, "refactored": {"dashboard": "Start here"}}
+        page.get_by_label("Language JSON").set_input_files(dict(
+            name=code + ".json", mimeType="application/json", buffer=json.dumps(dictionary).encode()))
+        page.get_by_label("Your password", exact=True).fill(SECRET)
+        button("Upload language").click()
+        page.get_by_text("Language saved.", exact=False).wait_for()
+        page.get_by_label("Language", exact=True).select_option(code)
+        button("Start here").wait_for()
+        fit()
+        page.get_by_label("Language", exact=True).select_option("en")
         button("Users & access").click()
         button("Save access policy").wait_for()
         fit()

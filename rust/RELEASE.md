@@ -1,0 +1,72 @@
+# M7 · Release candidate
+
+This build is for isolated rehearsals on copies. Keep the current manager and game data untouched. The archive includes one x64 executable with both browser applications, a launcher and an optional exporter ZIP. It contains no game, portal token, user account or world. Do not enable real-world writes or autostart during review.
+
+## Install from a checked archive
+
+Compare SHA-256 with the checksum from the same trusted build using `Get-FileHash` or `sha256sum -c`. The internal manifest lists every payload file and its SHA-256. Keep separate directories for releases and private state. Extract as the intended service user. Check `refactored --version` against the revision in the manifest. No Go, Node, Rust, Python or external UI files are required to serve the dashboard.
+
+### Windows x64
+
+Run these PowerShell commands from the extracted directory under a private account. Ensure that only that account can access the state directory. The first command prints a one-time setup key. Store it privately and use it in the browser to create the first owner.
+
+```powershell
+$env:REFACTORED_STATE = Join-Path $env:LOCALAPPDATA 'FactorioServerRefactored'
+.\refactored.exe dashboard init $env:REFACTORED_STATE
+.\start.cmd
+```
+
+Use the printed loopback URL. For later starts run only the launcher. To use Task Scheduler point the action at the absolute executable path with arguments `dashboard serve "ABSOLUTE_STATE_DIRECTORY" 8707`. Use the same account and prevent overlapping starts.
+
+### Linux x64
+
+The CI binary targets Ubuntu 24.04 with glibc. Use an unprivileged account.
+
+```sh
+umask 077
+export REFACTORED_STATE="$HOME/.factorio-server-refactored"
+./refactored dashboard init "$REFACTORED_STATE"
+./start.sh
+```
+
+Both launchers resolve the executable relative to themselves and default to port 8707. Use an absolute REFACTORED_STATE and set REFACTORED_PORT to change the listener. Port 0 chooses a free port. Pass feed, exporter or VPN options after the launcher as described in DASHBOARD.md. The Linux launcher accepts an explicit REFACTORED_LOADER and its matching REFACTORED_LIBRARY_PATH for a custom glibc. These settings apply to the manager only.
+
+The optional systemd unit uses /opt/refactored and a private /var/lib/refactored. Install the files as root-owned read-only assets. Create the dedicated refactored service user and a private /var/lib/refactored directory owned by that user. As that user run /opt/refactored/refactored dashboard init /var/lib/refactored/state before starting the unit. Keep the setup key out of the journal. Review the service environment and paths before enabling startup.
+
+### Docker on Linux
+
+Build from the extracted Linux folder. Keep the named volume private. The image runs as UID 10001. Use native Linux host networking to preserve loopback access and peer checks. Publishing a bridge port cannot reach the private listener. Never proxy it as an authenticated remote endpoint.
+
+```sh
+docker build -t refactored:review .
+docker volume create refactored-review
+docker run --rm --log-driver none -v refactored-review:/data refactored:review dashboard init /data/state
+docker run --rm --read-only --network host -v refactored-review:/data refactored:review
+```
+
+Recreate the container using the last command. On an upgrade stop the old container and use the new image with the same volume and arguments `dashboard upgrade /data/state /data/next`. Then serve /data/next. Never delete the volume to fix a startup error.
+
+## Upgrade and restore
+
+Stop the dashboard first. Use a private existing parent directory. Keep a separate private backup of the stopped state directory including manager.key, manager.sqlite and any SQLite sidecars. Never distribute the key or include it with support requests.
+
+```text
+refactored dashboard check OLD
+refactored dashboard upgrade OLD NEW
+refactored dashboard check NEW
+refactored dashboard serve NEW 8707
+```
+
+Check owner login, viewer restrictions, server order, status, language choices, audit and telemetry before changing the startup path. Both upgrade and restore use a locked SQLite snapshot and the original key. They accept dashboard schema 1 and require a new directory outside the source. State backups contain credentials. Restrict read access to the service account. The current game feed, TLS credentials, exporter bindings, world labs and workshop directories remain separate. Maintain separate backups for those. Verification checks stored authenticator enrollments with the supplied key. Test enrolled accounts before switching.
+
+For rollback stop NEW, preserve it, then start the earlier binary on OLD. To rehearse restoration from a trusted offline backup use `dashboard restore BACKUP FRESH` and serve FRESH. Reconcile account changes made since the backup before reopening sharing. Check for a stale service or a missing volume if startup fails. Never initialize over an existing account directory.
+
+## Administrator tools
+
+Maintenance shows build identity, platform, live feed state and recent action results for the selected instance. Language upload requires an admin or owner session and password confirmation. Use a lowercase language filename such as fr.json. Up to twelve 64 KiB dictionaries per instance are accepted. The refactored section translates the signed-in toolbar. English is the fallback. The remaining Go keys round-trip for editors. Full screen translations are still incomplete. Help describes stale readings and recovery. Users & access manages permissions.
+
+The runtime command exposes the local rehearsal console from README.md. Use `refactored runtime --trust-game --control - INSTALL NEW_ROOT MIB MODS` with trusted disposable copies. See WORLDS.md and WORKSHOP.md for local administrator commands. The dashboard cannot forward arbitrary game or filesystem commands. Old Go startup options, shared links and sessions are not silently imported. Use the offline inspect, import, discovery and dashboard import sequence in DASHBOARD.md. The old --dir option remains an input to snapshot preparation. Configure trusted game installations per lab. Keep the original Go launcher, environment and scheduled tasks disabled in this isolated rehearsal. Do not pass Go flags to the Rust executable.
+
+## Build and review
+
+From rust/ use the repository toolchain, wasm32-unknown-unknown target, wasm-bindgen 0.2.131 and Python 3.13. Run `python release/build.py` then `python tests/release.py`. Set TEST_DOCKER=1 on an isolated Linux Docker host for the volume rehearsal. CI stores short-lived test archives only. No GitHub release, registry push or deployment occurs.

@@ -58,6 +58,8 @@ pub struct Profile {
     pub policy: Policy,
     pub accounts: BTreeMap<String, Account>,
     pub setup: Option<String>,
+    #[serde(default)]
+    pub locales: BTreeMap<String, Value>,
     requests: BTreeMap<String, requests::Request>,
     #[serde(skip)]
     sessions: BTreeMap<String, Session>,
@@ -103,6 +105,14 @@ impl Profile {
             setup: Some(key),
             ..Self::default()
         }
+    }
+    pub(super) fn check_enrollments(&self, id: &str, key: &crypto::Key) -> Result<()> {
+        for (name, account) in &self.accounts {
+            if let Some(secret) = &account.otp {
+                crypto::authenticator(key, &format!("{id}:{name}"), secret)?;
+            }
+        }
+        Ok(())
     }
     pub fn actor(&self, ctx: &Context) -> Result<Actor> {
         let session = self
@@ -204,6 +214,10 @@ impl Profile {
         }
         match action {
             "admin" => Ok(self.admin(ctx)),
+            "locale" => {
+                self.confirm(ctx, &actor)?;
+                self.upload(ctx)
+            }
             "verify" => self.verify(ctx, &actor),
             "decide" | "member" | "policy" => {
                 self.confirm(ctx, &actor)?;

@@ -87,7 +87,7 @@ pub fn seal(key: &Key, scope: &str, secret: &[u8]) -> Result<String> {
     Ok(BASE.encode([nonce.as_slice(), &bytes].concat()))
 }
 
-pub fn check_otp(key: &Key, scope: &str, secret: &str, code: &str, now: u64) -> Result<()> {
+pub(super) fn authenticator(key: &Key, scope: &str, secret: &str) -> Result<TOTP> {
     let bytes = BASE.decode(secret).map_err(|_| Error::INTERNAL)?;
     let (nonce, msg) = bytes.split_at_checked(12).ok_or(Error::INTERNAL)?;
     let plain = ChaCha20Poly1305::new(key.into())
@@ -99,8 +99,11 @@ pub fn check_otp(key: &Key, scope: &str, secret: &str, code: &str, now: u64) -> 
             },
         )
         .map_err(|_| Error::INTERNAL)?;
-    let totp = TOTP::new(Algorithm::SHA1, 6, 0, 30, plain).map_err(|_| Error::INTERNAL)?;
-    if !totp.check(code, now) {
+    TOTP::new(Algorithm::SHA1, 6, 0, 30, plain).map_err(|_| Error::INTERNAL)
+}
+
+pub fn check_otp(key: &Key, scope: &str, secret: &str, code: &str, now: u64) -> Result<()> {
+    if !authenticator(key, scope, secret)?.check(code, now) {
         return Err(Error::DENIED);
     }
     Ok(())

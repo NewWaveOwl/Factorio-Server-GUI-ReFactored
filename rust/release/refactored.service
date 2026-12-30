@@ -1,0 +1,24 @@
+[Unit]
+Description=Factorio Server ReFactored dashboard
+After=network.target
+
+[Service]
+Type=simple
+User=refactored
+Group=refactored
+StateDirectory=refactored
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/refactored
+Environment=REFACTORED_STATE=/var/lib/refactored/state
+EnvironmentFile=-/etc/refactored/environment
+ExecStart=/opt/refactored/start.sh
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
