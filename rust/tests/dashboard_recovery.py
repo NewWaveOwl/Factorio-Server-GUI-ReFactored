@@ -210,7 +210,8 @@ def retry(case, browser):
     refresh.click()
     stale = page.get_by_role("status").filter(has_text="Stale")
     stale.wait_for()
-    page.get_by_text("A.zip", exact=True).wait_for()
+    # The collapsed server details also contain the name. Check the visible list.
+    page.locator(".activity").get_by_text("A.zip", exact=True).wait_for()
     case.assertEqual(refresh.get_attribute("aria-disabled"), "true")
     # A regular Playwright click would wait for the retry to finish.
     refresh.dispatch_event("click")
