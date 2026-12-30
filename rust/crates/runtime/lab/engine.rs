@@ -139,6 +139,17 @@ fn main() -> io::Result<()> {
         return Ok(());
     }
     if Path::new("mods/lab-fixture").is_file() {
+        if env::args().any(|a| a == "--benchmark") {
+            assert!(Path::new("mods/fsm-save-reader_0.1.0/control.lua").is_file());
+            assert!(Path::new(&argument("--benchmark")).is_file());
+            assert_eq!(argument("--benchmark-ticks"), "1");
+            fs::create_dir_all("script-output")?;
+            fs::copy(
+                "mods/fsm-telemetry.json",
+                "script-output/fsm-save-report.json",
+            )?;
+            return Ok(());
+        }
         if env::args().any(|a| a == "--dump-data") {
             fs::create_dir("script-output")?;
             fs::copy("mods/catalog.json", "script-output/data-raw-dump.json")?;
@@ -170,6 +181,12 @@ fn main() -> io::Result<()> {
     while Instant::now() < deadline {
         if Path::new("exit-fixture").exists() {
             return Ok(());
+        }
+        if fs::remove_file("autosave-request").is_ok() {
+            println!("3.1 Info AppManager.cpp:313: Saving to _autosave1 (blocking).");
+            fs::copy("next.zip", "saves/_autosave1.zip")?;
+            println!("3.2 Info AppManagerStates.cpp:2146: Saving finished");
+            io::stdout().flush()?;
         }
         if fs::remove_file("last-player-left").is_ok() {
             let world = argument("--start-server");

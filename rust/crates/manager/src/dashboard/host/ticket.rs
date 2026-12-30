@@ -99,9 +99,14 @@ impl Host {
                 .status(&self.id)
                 .map_or(State::Unknown, |s| s.state),
         };
-        json!({"source":"host","state":format!("{state:?}").to_lowercase(),
+        let mut status = json!({"source":"host","state":format!("{state:?}").to_lowercase(),
             "revision":activity.revision,"pending":activity.pending,"result":activity.last,
-            "last_backup":activity.backup})
+            "last_backup":activity.backup});
+        drop(activity);
+        if let Some(reports) = &self.reports {
+            reports.attach(self, &mut status);
+        }
+        status
     }
 
     pub fn reserve(self: &Arc<Self>, operation: &str, revision: &str) -> Result<Ticket> {
@@ -137,6 +142,9 @@ impl Host {
     pub fn begin(self: &Arc<Self>) {
         if self.autostart {
             self.automatic("start");
+        }
+        if let Some(reports) = &self.reports {
+            reports.start(self);
         }
         if !self.interval.is_zero() {
             let host = self.clone();

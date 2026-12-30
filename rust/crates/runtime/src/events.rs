@@ -11,8 +11,14 @@ pub enum Event {
     Loaded(PathBuf),
     AutoSave(PathBuf),
     Start(Option<PathBuf>),
-    Finished(Option<Handle>),
+    Finished(Option<Completed>),
     Failed,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Completed {
+    World(Handle),
+    Rotation(String, Handle),
 }
 
 fn digits(s: &str) -> bool {
@@ -36,7 +42,14 @@ fn parse(line: &str) -> Option<Event> {
         return None;
     }
     match (severity, file, text) {
-        ("Info", "AppManager", s) if s.starts_with("Saving to ") => Some(Event::Start(None)),
+        ("Info", "AppManager", s) if s.starts_with("Saving to ") => {
+            let slot = s
+                .strip_prefix("Saving to _autosave")
+                .and_then(|s| s.strip_suffix(" (blocking)."))
+                .filter(|n| digits(n) && n.len() <= 10)
+                .map(|n| PathBuf::from(format!("_autosave{n}.zip")));
+            Some(Event::Start(slot))
+        }
         ("Info", "ServerMultiplayerManager", s) => s
             .strip_prefix("Auto saving map as ")
             .map(|path| Event::AutoSave(path.into())),
@@ -72,6 +85,7 @@ enum AutoSave {
     Idle,
     Announced,
     Writing,
+    Rotation(String),
 }
 
 impl AutoSave {
@@ -80,7 +94,24 @@ impl AutoSave {
             (_, Event::AutoSave(path)) if path == world => Self::Announced,
             (Self::Announced, Event::Start(Some(path))) if path == world => Self::Writing,
             (Self::Writing, Event::Finished(file)) => {
-                *file = crate::publication::regular(world).ok();
+                *file = crate::publication::regular(world)
+                    .ok()
+                    .map(Completed::World);
+                Self::Idle
+            }
+            (_, Event::Start(Some(path))) => path
+                .to_str()
+                .filter(|name| {
+                    name.strip_prefix("_autosave")
+                        .and_then(|n| n.strip_suffix(".zip"))
+                        .is_some_and(digits)
+                })
+                .map_or(Self::Idle, |name| Self::Rotation(name.to_owned())),
+            (Self::Rotation(name), Event::Finished(file)) => {
+                *file = world
+                    .parent()
+                    .and_then(|dir| crate::publication::regular(&dir.join(name)).ok())
+                    .map(|handle| Completed::Rotation(name.clone(), handle));
                 Self::Idle
             }
             _ => Self::Idle,
@@ -147,6 +178,7 @@ pub struct Tracker {
     active: u32,
     matched: bool,
     pub replacement: Option<Handle>,
+    pub rotation: Option<(String, Handle)>,
 }
 
 impl Tracker {
@@ -166,7 +198,13 @@ impl Tracker {
                 if self.active == 1
                     && let Event::Finished(Some(file)) = event
                 {
-                    self.replacement = Some(file);
+                    match file {
+                        Completed::World(handle) => {
+                            self.replacement = Some(handle);
+                            self.rotation = None;
+                        }
+                        Completed::Rotation(name, handle) => self.rotation = Some((name, handle)),
+                    }
                 }
                 self.active = self.active.saturating_sub(1);
                 let matched = std::mem::take(&mut self.matched);

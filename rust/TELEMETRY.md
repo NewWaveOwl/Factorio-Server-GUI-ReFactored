@@ -1,6 +1,16 @@
 # M6.0–M6.10 · Read-only telemetry lab
 
-The optional exporter and viewer are for disposable copies. No launch, mod install or sharing policy changes occur when the manager starts. The dashboard can run without any telemetry source.
+The dashboard can run without any telemetry source. The optional live exporter below is for disposable copies.
+
+## Saved reports
+
+Run `refactored dashboard host HOST 18476 3600 --trust-game --save-reports` for a loopback rehearsal. The host uses the verified published world on startup, then follows confirmed blocking rotation saves from the current game, manual saves, backups and the last-player save. It never chooses a rotation by timestamp or promotes one to the playable world. Keep last-player saving enabled for a current paused report.
+
+The reader checks installation inputs, copies the save, verifies its digest and archive, and loads it in a private one-tick Factorio 2.1 benchmark. An offline Lua reader samples during initialization before the tick advances. Only the disposable copy of the mod list changes. Players install nothing. The benchmark has no multiplayer listener. The host discards a reading if its source changed. Refresh takes a game load and failed reads retry automatically.
+
+Viewers see the save age and tick, cumulative production and consumption, research and charted terrain around spawn. Up to four areas can include a 136 × 136 tile view with machinery, logistics and power. Saved data has no live rates, player names or positions and stays available while paused. Live heartbeats still expire separately.
+
+Budget for one additional offline process (up to 2048 MiB with the Windows memory limit) and a working copy of the mods and save in a private `.save-reader-*` directory under HOST. After an interrupted shutdown, inspect any such directories for an active process or ownership marker before cleaning them up. Keep these copies private and out of backups.
 
 ## Try the viewer without a game
 

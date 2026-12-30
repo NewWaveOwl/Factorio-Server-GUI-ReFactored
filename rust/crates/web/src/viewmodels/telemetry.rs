@@ -18,6 +18,8 @@ pub struct Marker {
 pub struct Map {
     pub land: String,
     pub water: String,
+    pub buildings: [String; 3],
+    pub size: usize,
     pub players: Vec<Marker>,
 }
 
@@ -26,18 +28,36 @@ impl Map {
         let chart = &area["chart"];
         let mut land = String::new();
         let mut water = String::new();
-        for (i, tile) in chart["cells"]
-            .as_str()
-            .unwrap_or_default()
-            .bytes()
-            .enumerate()
-        {
-            let target = match tile {
+        let mut buildings: [String; 3] = Default::default();
+        let (cells, size) = match chart["layout"].as_str() {
+            Some(grid) => (grid, 136),
+            None => (chart["cells"].as_str().unwrap_or_default(), 17),
+        };
+        // Merge runs so the dense saved map needs only a few SVG paths.
+        let mut i = 0;
+        let bytes = cells.as_bytes();
+        while i < bytes.len() {
+            let start = i;
+            i += 1;
+            while i < bytes.len() && !i.is_multiple_of(size) && bytes[i] == bytes[start] {
+                i += 1;
+            }
+            let target = match bytes[start] {
                 b'.' => &mut land,
                 b'~' => &mut water,
+                b'b' => &mut buildings[0],
+                b'm' => &mut buildings[1],
+                b'p' => &mut buildings[2],
                 _ => continue,
             };
-            let _ = write!(target, "M{} {}h1v1h-1Z", i % 17, i / 17);
+            let _ = write!(
+                target,
+                "M{} {}h{}v1h-{}Z",
+                start % size,
+                start / size,
+                i - start,
+                i - start
+            );
         }
         let players = rows(players)
             .iter()
@@ -58,6 +78,8 @@ impl Map {
         Self {
             land,
             water,
+            buildings,
+            size,
             players,
         }
     }

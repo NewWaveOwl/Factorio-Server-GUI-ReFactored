@@ -140,6 +140,8 @@ struct Chart {
     x: i32,
     y: i32,
     cells: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    layout: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -181,19 +183,38 @@ impl Frame {
             return None;
         }
         let frame: Self = serde_json::from_slice(bytes).ok()?;
-        frame.valid().then_some(frame)
+        frame.valid(false).then_some(frame)
     }
 
-    fn valid(&self) -> bool {
+    /// A newly generated save may still be at tick zero. Saved reports never
+    /// carry player identities, positions, online counts or live rates.
+    pub fn saved(bytes: &[u8]) -> Option<serde_json::Value> {
+        if bytes.len() > super::MAX_BYTES || !bytes.ends_with(b"\n") {
+            return None;
+        }
+        let mut frame: Self = serde_json::from_slice(bytes).ok()?;
+        if !frame.valid(true) || frame.stats_tick != frame.tick {
+            return None;
+        }
+        frame.players.clear();
+        if let Some(mods) = &mut frame.mods {
+            mods.remove("fsm-save-reader");
+        }
+        let mut report = serde_json::to_value(frame).ok()?;
+        report.as_object_mut()?.remove("players");
+        Some(report)
+    }
+
+    fn valid(&self, saved: bool) -> bool {
         if self.schema != 1
             || self
                 .mods
                 .as_ref()
                 .is_some_and(|m| m.len() > 512 || !m.iter().all(|(k, v)| label(k) && label(v)))
             || !label(&self.world)
-            || !(1..=9_007_199_254_740_991).contains(&self.tick)
+            || !(0..=9_007_199_254_740_991).contains(&self.tick)
             || self.sequence <= 0
-            || self.stats_tick <= 0
+            || self.stats_tick < i64::from(!saved)
             || !(0..600).contains(&(self.tick - self.stats_tick))
             || self.players.len() > 256
             || !(1..=32).contains(&self.areas.len())
@@ -223,6 +244,9 @@ impl Frame {
                 || !label(&area.surface)
                 || !scopes.insert((&area.force, &area.surface))
                 || area.chart.cells.len() != 289
+                || area.chart.layout.as_ref().is_some_and(|s| {
+                    !saved || s.len() != 136 * 136 || !s.bytes().all(|b| b"?.~bmp".contains(&b))
+                })
                 || !area
                     .chart
                     .cells
