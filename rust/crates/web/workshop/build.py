@@ -1,5 +1,6 @@
 """Bundle the local M5 admin UI with the native manager."""
 import os
+import sys
 import shutil
 import subprocess
 from pathlib import Path
@@ -22,5 +23,6 @@ theme = (WEB / "theme.css").read_text(encoding="utf8")
 css = theme[theme.index(":root"):].replace("Titillium,", "system-ui,").replace("Barlow,", "system-ui,")
 (DIST / "workshop.css").write_text(css + (HERE / "workshop.css").read_text(encoding="utf8"),
                                     encoding="utf8")
-subprocess.run(["cargo", "build", "--locked", "--release"], cwd=RUST,
-               env={**os.environ, "WORKSHOP_UI": str(DIST)}, check=True)
+if "--bundle-only" not in sys.argv:
+    subprocess.run(["cargo", "build", "--locked", "--release"], cwd=RUST,
+                   env={**os.environ, "WORKSHOP_UI": str(DIST)}, check=True)

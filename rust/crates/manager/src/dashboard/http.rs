@@ -56,6 +56,11 @@ impl Site {
 
     fn router(self) -> Router {
         Router::new()
+            .route("/api/locales/{code}", get(actions::builtin))
+            .route(
+                "/api/v1/{instance}/locale",
+                post(actions::upload).layer(DefaultBodyLimit::max(96 * 1024)),
+            )
             .route("/api/v1/servers", get(actions::servers))
             .route("/api/v1/{instance}/events", get(socket::subscribe))
             .route("/api/v1/{instance}/{action}", post(actions::act))

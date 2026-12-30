@@ -75,14 +75,21 @@ pub async fn initialize(dir: &Path, lab: Option<&Path>, cache: Option<&Path>) ->
     Ok(json!({"instances":ids,"setup_key":setup,"sharing":"private"}))
 }
 
+// Offline commands must take the same lock without connecting SQLite to the source.
+pub(super) fn lock_state(dir: &Path) -> Result<(fs::File, crypto::Key)> {
+    let file = files::file(dir, "manager.key", "missing key")?;
+    // Windows locks also block reads through other handles.
+    let key = fs::read(&file)?.try_into().map_err(|_| Error::INTERNAL)?;
+    let lock = fs::File::open(file)?;
+    lock.try_lock()
+        .map_err(|_| Error::invalid("Stop the dashboard before recovery or restart"))?;
+    Ok((lock, key))
+}
+
 impl Store {
     pub async fn open(dir: &Path) -> Result<Self> {
         let dir = tree::source(dir)?;
-        let file = files::file(&dir, "manager.key", "missing key")?;
-        let key = fs::read(&file)?.try_into().map_err(|_| Error::INTERNAL)?;
-        let lock = fs::OpenOptions::new().read(true).write(true).open(file)?;
-        lock.try_lock()
-            .map_err(|_| Error::invalid("Stop the dashboard before recovery or restart"))?;
+        let (lock, key) = lock_state(&dir)?;
         files::file(&dir, "manager.sqlite", "missing state")?;
         let mut db = options(&dir).connect().await?;
         let version: i64 = sqlx::query_scalar("PRAGMA user_version")

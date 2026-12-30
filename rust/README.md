@@ -1,5 +1,7 @@
 # Rust migration
 
+For the combined M7 build, see [release packages and recovery](RELEASE.md) and the [route review](../docs/rust-release-routes.md).
+
 See the [M5 workshop guide](WORKSHOP.md) for the embedded mod and Factorio version manager, its isolated lab, API and tests.
 
 For the opt-in M2 server and browser build, follow the [embedded dashboard lab](DASHBOARD.md). The default build keeps the offline commands independent of WebAssembly.

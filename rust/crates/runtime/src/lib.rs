@@ -1,6 +1,7 @@
 //! Lifecycle decisions for one instance and isolated Factorio adapters.
 //! The caller serializes commands and supplies a monotonic clock.
 mod console;
+pub mod control;
 mod events;
 pub mod game;
 pub mod instance;
@@ -8,6 +9,7 @@ pub mod logs;
 pub mod process;
 mod publication;
 mod rcon;
+pub mod rehearsal;
 mod selection;
 pub use selection::{Selection, allowed as save_name_allowed};
 pub mod fleet;

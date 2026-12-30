@@ -14,6 +14,28 @@ def sign_in(page, username="owner"):
     button(page, "Sign in").click()
 
 
+def delayed_diagnostics(case, browser):
+    page = browser.new_page()
+    page.set_default_timeout(10000)
+    pending = []
+    page.route("**/diagnostics", lambda route: pending.append(route), times=1)
+    page.goto(case.base)
+    sign_in(page)
+    with page.expect_request("**/diagnostics"):
+        button(page, "Maintenance").click()
+    users = button(page, "Users & access")
+    disabled = users.is_disabled()
+    users.evaluate("el => el.click()")
+    pending.pop().continue_()
+    case.assertTrue(disabled)
+    page.get_by_text("Recent actions", exact=True).wait_for()
+    users.click()
+    button(page, "Save access policy").wait_for()
+    page.locator("li").filter(has_text="owner").first.wait_for()
+    case.assertEqual(page.get_by_text("Recent actions", exact=True).count(), 0)
+    page.close()
+
+
 def shared_session(case, browser):
     # Pages in the same context share the server's session cookie.
     context = browser.new_context()

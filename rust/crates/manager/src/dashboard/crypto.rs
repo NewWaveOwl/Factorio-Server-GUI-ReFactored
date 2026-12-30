@@ -42,6 +42,34 @@ pub fn password(value: &str) -> Result<String> {
         .map_err(|_| Error::INTERNAL)
 }
 
+pub(super) fn valid_digest(value: &str) -> bool {
+    BASE.decode(value).is_ok_and(|bytes| bytes.len() == 32)
+}
+
+// Schema 1 writes the default Argon2id profile or imports a Go bcrypt hash.
+// Parse the parameters without doing password work at a database-supplied cost.
+pub(super) fn valid_password(hash: &str) -> bool {
+    if hash.starts_with("$2") {
+        return crate::migration::validate_bcrypt(hash).is_ok();
+    }
+    let Ok(parsed) = PasswordHash::new(hash) else {
+        return false;
+    };
+    let defaults = argon2::Params::default();
+    parsed.algorithm.as_str() == "argon2id"
+        && parsed.version == Some(19)
+        && parsed.params.iter().count() == 3
+        && parsed.params.get_decimal("m") == Some(defaults.m_cost())
+        && parsed.params.get_decimal("t") == Some(defaults.t_cost())
+        && parsed.params.get_decimal("p") == Some(defaults.p_cost())
+        && parsed
+            .salt
+            .is_some_and(|s| s.decode_b64(&mut [0; 16]).is_ok_and(|b| b.len() == 16))
+        && parsed
+            .hash
+            .is_some_and(|output| output.len() == argon2::Params::DEFAULT_OUTPUT_LEN)
+}
+
 pub fn matches(hash: &str, password: &str) -> bool {
     if hash.starts_with("$2") {
         return bcrypt::verify(password, hash).unwrap_or(false);
@@ -87,7 +115,7 @@ pub fn seal(key: &Key, scope: &str, secret: &[u8]) -> Result<String> {
     Ok(BASE.encode([nonce.as_slice(), &bytes].concat()))
 }
 
-pub fn check_otp(key: &Key, scope: &str, secret: &str, code: &str, now: u64) -> Result<()> {
+pub(super) fn authenticator(key: &Key, scope: &str, secret: &str) -> Result<TOTP> {
     let bytes = BASE.decode(secret).map_err(|_| Error::INTERNAL)?;
     let (nonce, msg) = bytes.split_at_checked(12).ok_or(Error::INTERNAL)?;
     let plain = ChaCha20Poly1305::new(key.into())
@@ -99,8 +127,11 @@ pub fn check_otp(key: &Key, scope: &str, secret: &str, code: &str, now: u64) -> 
             },
         )
         .map_err(|_| Error::INTERNAL)?;
-    let totp = TOTP::new(Algorithm::SHA1, 6, 0, 30, plain).map_err(|_| Error::INTERNAL)?;
-    if !totp.check(code, now) {
+    TOTP::new(Algorithm::SHA1, 6, 0, 30, plain).map_err(|_| Error::INTERNAL)
+}
+
+pub fn check_otp(key: &Key, scope: &str, secret: &str, code: &str, now: u64) -> Result<()> {
+    if !authenticator(key, scope, secret)?.check(code, now) {
         return Err(Error::DENIED);
     }
     Ok(())

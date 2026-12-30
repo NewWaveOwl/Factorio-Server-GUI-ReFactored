@@ -82,11 +82,27 @@ async fn validate(db: &mut SqliteConnection) -> sqlx::Result<()> {
 fn hash(encoded: &str) -> Check<String> {
     let decoded = STANDARD.decode(encoded).map_err(|_| DB)?;
     let hash = String::from_utf8(decoded).map_err(|_| DB)?;
+    validate_bcrypt(&hash)?;
+    Ok(hash)
+}
+
+pub(crate) fn validate_bcrypt(hash: &str) -> Check<()> {
+    // HashParts parses the prefix, cost and field lengths, but does not
+    // decode either bcrypt field or enforce the canonical separators.
     let parts = hash.parse::<bcrypt::HashParts>().map_err(|_| DB)?;
     if !(4..=16).contains(&parts.get_cost()) {
         return Err("password cost requires manual review");
     }
-    Ok(hash)
+    if hash.len() != 60
+        || !hash.is_ascii()
+        || !hash.starts_with("$2")
+        || hash[3..7] != format!("${:02}$", parts.get_cost())
+        || bcrypt::BASE_64.decode(&hash[7..29]).is_err()
+        || bcrypt::BASE_64.decode(&hash[29..]).is_err()
+    {
+        return Err(DB);
+    }
+    Ok(())
 }
 
 fn proposed_role(role: &str) -> Check<&'static str> {
