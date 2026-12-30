@@ -2,6 +2,7 @@
 import base64
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from playwright.sync_api import expect, sync_playwright
 
 from fixtures import SECRET
@@ -230,6 +231,49 @@ class ManagedWorlds:
         req.update(preview=preview["preview"], username="second", password=SECRET,
                    confirm=SECRET, game_password="private-game", players=8, memory=0, port=info["next_port"])
         return req
+
+    def test_child_rejects_mod_changes_during_install_copy(self):
+        self.stage_host()
+        # Leave enough work in the installation copy for the writer to run
+        # even with a small scripted executable on a cached filesystem.
+        (self.state / "install/padding").write_bytes(bytes(2 * 1024 * 1024))
+        admin = self.launch_host()
+        children = self.state / "servers"
+        mods = self.state / "game/mods"
+        before = admin.get(self.base + "/api/v1/servers", timeout=5).json()["servers"]
+        for name, change in [
+            ("mod-settings.dat", b"changed startup settings"),
+            ("mod-list.json", b'{"mods":[{"name":"base","enabled":false}]}'),
+            ("mod-list.json", None),
+        ]:
+            with self.subTest(name=name, removed=change is None):
+                path = mods / name
+                original = path.read_bytes() if path.exists() else None
+                request = self.child_request(admin)
+                try:
+                    self.change_pack_during_copy(admin, request, children, path, change)
+                finally:
+                    if original is None:
+                        path.unlink(missing_ok=True)
+                    else:
+                        path.write_bytes(original)
+                self.assertEqual(list(children.iterdir()), [])
+                self.assertEqual(admin.get(self.base + "/api/v1/servers", timeout=5).json()["servers"], before)
+                self.assertEqual(self.post(admin, "snapshot")["worlds"]["next_port"], request["port"])
+
+    def change_pack_during_copy(self, admin, request, children, path, change):
+        with ThreadPoolExecutor(1) as pool:
+            result = pool.submit(self.world, admin, "create", 409, **request)
+            deadline = time.monotonic() + 15
+            while not any(children.glob("*/install")):
+                self.assertFalse(result.done(), "missed the child installation copy")
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(0.001)
+            if change is None:
+                path.unlink()
+            else:
+                path.write_bytes(change)
+            result.result()
 
     def test_damaged_child_isolated_until_repaired(self):
         self.stage_host()

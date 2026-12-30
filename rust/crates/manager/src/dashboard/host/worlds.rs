@@ -13,8 +13,34 @@ pub(super) struct Generator {
     preview: Option<(String, Value, Instant)>,
 }
 
-// The stage receipt already pins the executable, mods and startup settings.
-// Bind the installed game data to this discovery without changing old receipts.
+// The vanilla job uses its own base-only directory, not the primary mod pack.
+#[derive(serde::Serialize)]
+pub(super) struct Fingerprint {
+    pub data: String,
+    pub mods: String,
+}
+
+pub(super) const MOD_CONFLICT: Error = Error(409, "Mods changed since preview");
+
+impl Fingerprint {
+    pub(super) fn instance(
+        &self,
+        install: &Path,
+        mods: &Path,
+        game: &Path,
+        cap: u32,
+    ) -> Result<Instance> {
+        Instance::create(install, mods, game, cap).map_err(|error| {
+            // Removal of a mod or the list itself can interrupt the copy.
+            if Tree::read(mods).is_ok_and(|tree| tree.key() == self.mods) {
+                error.into()
+            } else {
+                MOD_CONFLICT
+            }
+        })
+    }
+}
+
 pub(super) fn game_data(root: &Path) -> Result<String> {
     Ok(Tree::read(&files::directory(root, "install/data")?)?.key())
 }
@@ -113,7 +139,11 @@ impl Host {
     pub fn world_job(&self, data: &Value) -> Result<Job> {
         let op = data["operation"].as_str().ok_or(Error::DENIED)?;
         let receipt: Value = files::json(&self.root, "host.json", INVALID)?;
-        if inputs(&self.root)? != receipt["inputs"] {
+        let current = inputs(&self.root)?;
+        if op == "create" && current["mods"] != receipt["inputs"]["mods"] {
+            return Err(MOD_CONFLICT);
+        }
+        if current != receipt["inputs"] {
             return Err(Error::invalid(INVALID));
         }
         if op == "switch" {
@@ -129,8 +159,6 @@ impl Host {
         if (server && !self.primary) || (vanilla && !server) {
             return Err(Error::DENIED);
         }
-        let fingerprint = game_data(&self.root)?;
-        let generation = json!([receipt["inputs"], fingerprint]);
         let tmp = tempfile::Builder::new()
             .prefix(".map-job-")
             .tempdir_in(&self.root)?;
@@ -145,13 +173,28 @@ impl Host {
         } else {
             files::directory(&self.root, "game/mods")?
         };
+        let fingerprint = Fingerprint {
+            data: game_data(&self.root)?,
+            mods: if vanilla {
+                Tree::read(&mods)?.key()
+            } else {
+                receipt["inputs"]["mods"]
+                    .as_str()
+                    .ok_or(Error::invalid(INVALID))?
+                    .to_owned()
+            },
+        };
+        let generation = json!([receipt["inputs"], fingerprint]);
         let install = files::directory(&self.root, "install")?;
         let run = tmp.path().join("run");
         let memory = receipt["memory"]
             .as_u64()
             .and_then(|n| u32::try_from(n).ok())
             .ok_or(Error::invalid(INVALID))?;
-        let engine = Instance::create(&install, &mods, &run, memory)?;
+        let engine = fingerprint.instance(&install, &mods, &run, memory)?;
+        if Tree::read(&files::directory(&run, "mods")?)?.key() != fingerprint.mods {
+            return Err(MOD_CONFLICT);
+        }
         let mut generator = self.generator.lock().unwrap();
         if op == "discover" {
             *generator = Generator::default();
@@ -189,7 +232,7 @@ impl Host {
                 .generate_map(Some(&settings), Some(&draft.planet))
                 .map_err(|_| Error::invalid("Preview failed"))?;
             let png = map::image(&run)?;
-            if game_data(&self.root)? != fingerprint {
+            if game_data(&self.root)? != fingerprint.data {
                 *generator = Generator::default();
                 return Err(Error(409, "Game data changed during preview"));
             }
@@ -214,9 +257,9 @@ impl Host {
             .generate_map(Some(&settings), None)
             .map_err(|_| Error::invalid("World creation failed"))?;
         if inputs(&self.root)? != receipt["inputs"] {
-            return Err(Error::invalid(INVALID));
+            return Err(Error(409, "Game inputs changed during generation"));
         }
-        if game_data(&self.root)? != fingerprint {
+        if game_data(&self.root)? != fingerprint.data {
             return Err(Error(409, "Game data changed during generation"));
         }
         if let Some(settings) = provision {

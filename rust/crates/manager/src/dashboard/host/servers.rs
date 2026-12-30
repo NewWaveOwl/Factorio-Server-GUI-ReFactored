@@ -138,7 +138,7 @@ impl Host {
         receipt: &Value,
         mods: &Path,
         world: &Path,
-        fingerprint: &str,
+        fingerprint: &worlds::Fingerprint,
     ) -> Result<Job> {
         let Provision {
             name,
@@ -151,7 +151,6 @@ impl Host {
         } = provision;
         let version = receipt["version"].as_str().ok_or(Error::invalid(INVALID))?;
         let install = files::directory(&self.root, "install")?;
-        let active = crate::mods::active(&install, mods, version)?;
         if files::resolve(&self.root, "servers")?.is_none() {
             fs::create_dir(self.root.join("servers"))?
         }
@@ -164,11 +163,11 @@ impl Host {
         let root = tree::source(directory.path())?;
         let copy = root.join("install");
         Tree::read(&install)?.copy(&install, &copy)?;
-        if worlds::game_data(&root)? != fingerprint {
+        if worlds::game_data(&root)? != fingerprint.data {
             return Err(Error(409, "Game data changed during server creation"));
         }
         let game = root.join("game");
-        let instance = Instance::create(&copy, mods, &game, cap)?;
+        let instance = fingerprint.instance(&copy, mods, &game, cap)?;
         let path = game.join("server-settings.json");
         let mut settings: Value = serde_json::from_slice(&fs::read(&path)?)?;
         settings["name"] = name.clone().into();
@@ -185,8 +184,15 @@ impl Host {
             return Err(Error::invalid(INVALID));
         }
         fs::create_dir(root.join("backups"))?;
+        // The primary can change while the installation is copied. Publish
+        // only the pack bound to the preview and describe that same copy.
+        let copied = inputs(&root)?;
+        if copied["mods"] != fingerprint.mods {
+            return Err(worlds::MOD_CONFLICT);
+        }
+        let active = crate::mods::active(&copy, &files::directory(&root, "game/mods")?, version)?;
         let receipt = json!({"schema":1,"instance":id,"version":version,"memory":cap,"endpoint":address.to_string(),
-            "inputs":inputs(&root)?,"world":digest(world)?});
+            "inputs":copied,"world":digest(world)?});
         let file = fs::File::create_new(root.join("host.json"))?;
         serde_json::to_writer(&file, &receipt)?;
         file.sync_all()?;
