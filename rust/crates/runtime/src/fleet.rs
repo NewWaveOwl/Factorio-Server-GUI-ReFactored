@@ -282,6 +282,16 @@ impl Fleet {
             .logs(tail))
     }
 
+    /// Recheck an owned child without capturing a new launch selection. If it
+    /// exited while the caller committed its audit record, never replace it.
+    pub fn retry_readiness(&self, id: &str) -> io::Result<()> {
+        let mut server = self.member(id)?.reserve()?;
+        if server.state()? != State::Starting {
+            return Err(io::ErrorKind::NotConnected.into());
+        }
+        server.await_ready(READINESS_RETRY)
+    }
+
     pub fn execute(&self, id: &str, action: Action) -> io::Result<Outcome> {
         let mut server = self.member(id)?.reserve()?;
         let choice = server.capture(action)?;

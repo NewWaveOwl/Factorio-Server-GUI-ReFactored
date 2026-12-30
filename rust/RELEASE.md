@@ -1,6 +1,6 @@
 # M7 · Release candidate
 
-This build is for isolated rehearsals on copies. Keep the current manager and game data untouched. The archive includes one x64 executable with both browser applications, a launcher and an optional exporter ZIP. It contains no game, portal token, user account or world. Do not enable real-world writes or autostart during review.
+For an explicitly activated Windows deployment, follow [the M8 cutover runbook](CUTOVER.md). The M7 launchers below are for isolated rehearsals on copies. Keep the current manager and game data untouched. The archive includes one x64 executable with both browser applications, a launcher and an optional exporter ZIP. It contains no game, portal token, user account or world. Do not enable real-world writes or autostart during review.
 
 ## Install from a checked archive
 

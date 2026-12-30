@@ -88,6 +88,9 @@ def routes(base):
 
 
 def native(root, folder):
+    if WINDOWS:
+        from snapshot_windows import exercise_snapshot
+        exercise_snapshot(root, folder / "Snapshot.ps1")
     state = root / "account state"
     cli = folder / EXE
     password = secrets.token_hex(16)

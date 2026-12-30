@@ -39,7 +39,7 @@ fn invalid<T: std::fmt::Debug>(error: T) -> io::Error {
 }
 
 impl Game {
-    /// Launch only the world's explicit save. Ports are local and ephemeral.
+    /// Launch only the world's explicit save. RCON is local and ephemeral.
     pub fn start(instance: &Instance) -> io::Result<Self> {
         Self::start_selected(instance, &crate::Selection::Named("World.zip".into()))
     }
@@ -59,22 +59,33 @@ impl Game {
         let owner = regular(&world)?;
         save_archive::validate_publication(&world).map_err(io::Error::other)?;
         let password = nonce()?;
-        let game_port = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?
-            .local_addr()?
-            .port();
+        let endpoint = match instance.endpoint {
+            Some(addr) => addr,
+            None => std::net::SocketAddrV4::new(
+                Ipv4Addr::LOCALHOST,
+                UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?
+                    .local_addr()?
+                    .port(),
+            ),
+        };
         let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?
             .local_addr()?
             .port();
         let mut life = Lifecycle::stopped(instance.root.display().to_string());
         let generation = life.start().map_err(invalid)?;
+        let mut command = instance.command();
+        let admins = instance.root.join("server-adminlist.json");
+        if admins.try_exists()? {
+            regular(&admins)?;
+            command.arg("--server-adminlist").arg(admins);
+        }
         let (mut lease, mut process) = Lease::reserve(instance, "start")?.spawn(
-            instance
-                .command()
+            command
                 .args([
                     "--bind",
-                    "127.0.0.1",
+                    &endpoint.ip().to_string(),
                     "--port",
-                    &game_port.to_string(),
+                    &endpoint.port().to_string(),
                     "--rcon-bind",
                     &format!("127.0.0.1:{port}"),
                     "--rcon-password",

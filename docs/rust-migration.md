@@ -392,6 +392,8 @@ Run formatting, Clippy, workspace tests, the WASM build and browser tests in CI.
 
 ### Rehearsal, switch and rollback
 
+The [M8 Windows runbook](../rust/CUTOVER.md) covers the single-instance handoff, private dashboard and return to Go. The [dashboard tests](../rust/tests/dashboard.py) exercise authorization, stale commands and backup publication. The [migration tests](../rust/tests/migration.py) cover Windows database paths. Keep the remaining fleet and retirement gates separate from the first live switch.
+
 1. Record the installed Go release, active games and latest save per game. Test the old release against a restored copy. Measure copy time, restart time, disk headroom, baseline memory, CPU and game update time. Confirm the downtime and performance limits during rehearsal.
 2. Run the Rust candidate for a proposed 24-hour trial on isolated copies, including a backup cycle, two simultaneous games, a second VPN client, a modded save and a manager restart. Compare against baseline. Resolve unexplained regressions before switching.
 3. Schedule a maintenance window after review. Pause new writes and scheduled work. Save and stop the selected game with confirmation. Disable its Go autostart, backup schedule and watchdog ownership. Confirm that Go cannot restart or modify the migrated instance after a host reboot. If the old manager cannot isolate it, stop the old manager and its games cleanly for a whole-host switch. Never share writable databases, roots or schedulers between managers.

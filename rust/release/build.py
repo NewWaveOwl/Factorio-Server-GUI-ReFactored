@@ -37,11 +37,11 @@ def build():
     system = "windows" if WINDOWS else "linux"
     with tempfile.TemporaryDirectory(dir=OUT) as temp:
         folder = Path(temp)
-        files = [ROOT / "target/release" / NAME, ROOT.parent / "LICENSE.md", ROOT / "RELEASE.md",
+        files = [ROOT / "target/release" / NAME, ROOT.parent / "LICENSE.md", ROOT / "RELEASE.md", ROOT / "CUTOVER.md",
                  ROOT / "crates/runtime/README.md", ROOT / "DASHBOARD.md", ROOT / "WORKSHOP.md", ROOT / "WORLDS.md", ROOT / "TELEMETRY.md",
                  *sorted((WEB / "assets").glob("*-LICENSE.txt"))]
         if WINDOWS:
-            files.append(HERE / "start.cmd")
+            files.extend([HERE / "start.cmd", HERE / "Snapshot.ps1"])
         else:
             files.extend(HERE / n for n in ("start.sh", "refactored.service", "Dockerfile"))
         for file in files:

@@ -27,6 +27,7 @@ struct Site {
     address: SocketAddr,
 }
 struct Shared {
+    host: Option<Arc<super::host::Host>>,
     store: Mutex<Store>,
     reports: super::reports::Reports,
     feed: Option<PathBuf>,
@@ -153,6 +154,7 @@ pub(super) async fn serve(
     dir: &Path,
     port: u16,
     options: &[OsString],
+    host: Option<Arc<super::host::Host>>,
 ) -> Result<Value> {
     let (feed, options) = match options {
         [flag, dir, rest @ ..] if flag == "--feed" => {
@@ -184,7 +186,11 @@ pub(super) async fn serve(
     };
     let local = tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], port))).await?;
     let address = local.local_addr()?;
+    if let Some(game) = &host {
+        game.begin();
+    }
     let shared = Arc::new(Shared {
+        host,
         store: Mutex::new(store),
         feed,
         reports,

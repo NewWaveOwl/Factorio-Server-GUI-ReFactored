@@ -11,7 +11,7 @@ mod publication;
 mod rcon;
 pub mod rehearsal;
 mod selection;
-pub use selection::{Selection, allowed as save_name_allowed};
+pub use selection::{Selection, allowed as save_name_allowed, select_save};
 pub mod fleet;
 
 use std::{

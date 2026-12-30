@@ -115,7 +115,60 @@ fn details(page: Page, data: &Value, status: &Value) -> impl IntoView + use<> {
     }.into_any()
 }
 
+fn game_button(vm: LiveVm, op: &'static str, label: &'static str) -> impl IntoView {
+    let disabled = move || {
+        vm.busy.get()
+            || vm.status.with(|s| {
+                !s["pending"].is_null()
+                    || !matches!(
+                        (op, s["state"].as_str()),
+                        ("start", Some("stopped" | "failed"))
+                            | ("retry", Some("starting"))
+                            | (
+                                "save" | "backup" | "restart" | "stop",
+                                Some("running" | "starting")
+                            )
+                    )
+            })
+    };
+    let submit = move |_| {
+        let session = vm.snapshot.with_untracked(|v| v["session_id"].clone());
+        let revision = vm.status.with_untracked(|v| v["revision"].clone());
+        vm.submit(
+            "control",
+            json!({"operation":op,"session_id":session,"revision":revision}),
+        );
+    };
+    view! { <button class="action" disabled=disabled on:click=submit>{label}</button> }
+}
+
+fn controls(vm: LiveVm) -> impl IntoView {
+    let retry = Memo::new(move |_| {
+        vm.status
+            .with(|s| s["state"] == "starting" && s["pending"].is_null())
+    });
+    view! {
+        <div class="tools">
+            <strong>"Game controls"</strong>
+            {move || if retry.get() {
+                game_button(vm, "retry", "Retry connection")
+            } else {
+                game_button(vm, "start", "Start")
+            }}
+            {game_button(vm, "save", "Save")}
+            {game_button(vm, "backup", "Back up")}
+            {game_button(vm, "restart", "Save & restart")}
+            {game_button(vm, "stop", "Save & stop")}
+            <span role="status">{move || vm.status.with(|s|match s["pending"].as_str(){
+                Some(op)=>format!("In progress · {op}"),
+                None=>text(s,"result"),
+            })}</span>
+        </div>
+    }
+}
+
 fn tools(vm: LiveVm, data: &Value, elevated: bool) -> impl IntoView + use<> {
+    let hosted = elevated && vm.status.with_untracked(|s| s["source"] == "host");
     let guest = text(data, "user").is_empty();
     let selected = vm.language.get();
     let labels = &data["languages"][&selected]["labels"];
@@ -160,6 +213,7 @@ fn tools(vm: LiveVm, data: &Value, elevated: bool) -> impl IntoView + use<> {
             {(!guest).then(||view!{<button class="action" disabled=move ||vm.busy.get() on:click=move |_|vm.show(Screen::Password)>{password}</button>})}
             <button class="action" disabled=move ||vm.busy.get() on:click=move |_|vm.submit("logout",json!({}))>{label("logout","Sign out")}</button>
         </div>
+        {hosted.then(||controls(vm))}
     }
 }
 
@@ -171,7 +225,7 @@ fn signed_in(vm: LiveVm, route: ReadSignal<Route>, role: &str) -> impl IntoView 
             Screen::Users if elevated=>view!{<div class="panels">{move ||if vm.panel.get().is_null(){
                 view!{<p>"Loading accounts…"</p>}.into_any()
             }else{admin::users(vm).into_any()}}</div>}.into_any(),
-            Screen::Help=>maintenance::help(elevated).into_any(),
+            Screen::Help=>maintenance::help(elevated,vm.status.with_untracked(|s|s["source"]=="host")).into_any(),
             Screen::Maintenance if elevated=>maintenance::screen(vm).into_any(),
             Screen::Dashboard | Screen::Users | Screen::Maintenance=>view!{
                 <div class="toolbar">{navigation(route)}</div>
@@ -207,7 +261,12 @@ pub fn dashboard() -> impl IntoView {
     });
     view! {
         <div class="live">
-            <header><Brand/><small class="sample">"ISOLATED PREVIEW"</small></header>
+            <header><Brand/><small class="sample">{move ||vm.list.with(|list| match list["mode"].as_str(){
+                Some("production")=>"PRODUCTION",
+                Some("rehearsal")=>"REHEARSAL",
+                Some("preview")=>"ISOLATED PREVIEW",
+                _=>"MANAGER"
+            })}</small></header>
             <div class="toolbar">
                 <select aria-label="Server" disabled=move ||vm.busy.get()
                     on:change=move |ev|vm.select(event_target_value(&ev))>
