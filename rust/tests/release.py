@@ -8,6 +8,8 @@ import json
 import os
 from pathlib import Path
 import secrets
+import sqlite3
+from contextlib import closing
 import shutil
 import subprocess
 import tempfile
@@ -96,6 +98,12 @@ def native(root, folder):
     init = dashboard("init", state)
     assert dashboard("check", state)["integrity"] == "ok"
     for index, name in enumerate(("original", "upgrade", "restore")):
+        if index == 1:
+            # Pre-M7 profiles did not have a locales field. Keep the old password
+            # and instance ID so login after upgrade checks actual compatibility.
+            with closing(sqlite3.connect(state / "manager.sqlite")) as db:
+                with db:
+                    db.execute("UPDATE instances SET profile=json_remove(profile, '$.locales')")
         if index:
             dest = root / name
             dashboard(name, state, dest)

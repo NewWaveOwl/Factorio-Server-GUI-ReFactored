@@ -67,6 +67,21 @@ Maintenance shows build identity, platform, live feed state and recent action re
 
 The runtime command exposes the local rehearsal console from README.md. Use `refactored runtime --trust-game --control - INSTALL NEW_ROOT MIB MODS` with trusted disposable copies. See WORLDS.md and WORKSHOP.md for local administrator commands. The dashboard cannot forward arbitrary game or filesystem commands. Old Go startup options, shared links and sessions are not silently imported. Use the offline inspect, import, discovery and dashboard import sequence in DASHBOARD.md. The old --dir option remains an input to snapshot preparation. Configure trusted game installations per lab. Keep the original Go launcher, environment and scheduled tasks disabled in this isolated rehearsal. Do not pass Go flags to the Rust executable.
 
+### Go launcher migration
+
+Leave the original install.sh, setup.sh, scheduled tasks and configuration with the old release. Start the candidate separately. The launcher ignores all FSM_* variables. Use these mappings when reviewing a host.
+
+| Old option and variable | Candidate behavior |
+|---|---|
+| --conf / FSM_CONF, --servers-root / FSM_SERVERS_ROOT, --fsm-data-dir / FSM_DATA_DIR | Rebase conf.json and the catalog in a snapshot. Select it explicitly with --source. Use REFACTORED_STATE for the new dashboard directory. |
+| --dir / FSM_DIR, --bin / FSM_BINARY, --config / FSM_FACTORIO_CONFIG_FILE | Preserve the rebased installation paths in the snapshot. The runtime takes a trusted INSTALL and generates a separate INI. |
+| --port / FSM_PORT, --host / FSM_SERVER_IP | Set REFACTORED_PORT or pass the port to dashboard serve. The local listener stays on loopback. VPN access requires explicit --https and per-instance policy. |
+| --game-bind-address / FSM_FACTORIO_IP, --game-port-range / FSM_GAME_PORT_RANGE, --rcon-port / FSM_RCON_PORT | Isolated runtime games use temporary loopback ports. No public game binding is inherited. |
+| --glibc-custom / FSM_GLIBC_CUSTOM, --glibc-loc / FSM_GLIBC_LOCATION, --glibc-lib-loc / FSM_GLIBC_LIB | For the Linux manager only use REFACTORED_LOADER with REFACTORED_LIBRARY_PATH. Custom Factorio loaders remain unqualified. |
+| --autostart / FSM_AUTOSTART | Service startup is separate from game startup. Use the local runtime --control policy only for disposable games. |
+| --max-upload / FSM_MAX_UPLOAD | Each command has its own limits. There is no global override. |
+| --mod-pack-dir / FSM_MODPACK_DIR, --locales-dir / FSM_LOCALES_DIR | Use the workshop library in a separate lab. Import reviewed JSON languages in Maintenance for each server. |
+
 ## Build and review
 
 From rust/ use the repository toolchain, wasm32-unknown-unknown target, wasm-bindgen 0.2.131 and Python 3.13. Run `python release/build.py` then `python tests/release.py`. Set TEST_DOCKER=1 on an isolated Linux Docker host for the volume rehearsal. CI stores short-lived test archives only. No GitHub release, registry push or deployment occurs.

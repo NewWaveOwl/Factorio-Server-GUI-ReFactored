@@ -497,6 +497,9 @@ class Dashboard(unittest.TestCase):
         button("Sign in").click()
         button("Maintenance").click()
         page.get_by_text("Recent actions", exact=True).wait_for()
+        review = page.locator("section").filter(has_text="Recovery review")
+        self.assertIn("A.zip", review.inner_text())
+        self.assertNotIn("B.zip", review.inner_text())
         code = "fr" if width == 390 else "de"
         dictionary = {"_lang_name": code, "refactored": {"dashboard": "Start here"}}
         page.get_by_label("Language JSON").set_input_files(dict(

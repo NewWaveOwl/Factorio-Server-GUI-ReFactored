@@ -37,6 +37,7 @@ pub(super) fn screen(vm: LiveVm) -> impl IntoView {
             {move ||vm.panel.with(diagnostics)}
             <button class="action" disabled=move ||vm.busy.get() on:click=move |_|vm.submit("diagnostics",json!({}))>"Refresh diagnostics"</button>
         </section>
+        {move ||vm.snapshot.with(|data|recovery(&data["server"]))}
         <section class="panel">
             <h2>"Language files"<a href="/api/locales/template" download="en.json">"Download template"</a></h2>
             <p>"Save a translated copy as fr.json or pt-br.json. Set _lang_name and translate the refactored navigation labels. Missing labels use English."</p>
@@ -55,6 +56,35 @@ pub(super) fn screen(vm: LiveVm) -> impl IntoView {
             </form>
         </section>
     </div>}
+}
+
+fn recovery(server: &Value) -> AnyView {
+    let selected = text(server, "selected");
+    let saves = server["saves"].as_array().map_or(&[][..], Vec::as_slice);
+    let backups = server["backups"].as_array().map_or(&[][..], Vec::as_slice);
+    let latest = |rows: &[Value]| {
+        rows.first()
+            .map(|row| text(row, "name"))
+            .unwrap_or_else(|| "None recorded".into())
+    };
+    let missing = !selected.is_empty()
+        && selected != "Load Latest"
+        && !saves.iter().any(|row| row["name"] == selected);
+    view!{
+        <section class="panel">
+            <h2>"Recovery review"</h2>
+            <p>"Imported snapshot · confirm current files on the host before an upgrade."</p>
+            <ul>
+                <li>"Selected save"<small>{if selected.is_empty(){"Unspecified".into()}else{selected}}</small></li>
+                <li>"Newest save"<small>{latest(saves)}</small></li>
+                <li>"Newest backup"<small>{latest(backups)}</small></li>
+                <li>"Discovered prototypes"<small>{metric(server,"prototypes")}</small></li>
+            </ul>
+            {missing.then(||view!{<p role="alert">"The selected save is missing from this snapshot."</p>})}
+            <p>{if backups.is_empty(){"No backup is listed. Ask the host operator to create a private backup and rehearse a restore."}
+                else{"A listed backup still needs a restore test. Rehearse it with the same Factorio version, mods and startup settings."}}</p>
+        </section>
+    }.into_any()
 }
 
 fn diagnostics(data: &Value) -> AnyView {

@@ -1,6 +1,6 @@
 # M3.1–M3.7 · Isolated Factorio runtime
 
-This library and opt-in example operate on newly created working directories. The manager CLI, browser, production catalog and existing games have no connection to this runtime.
+The M7 executable exposes the same isolated runtime as the opt-in example. Replace `cargo run --locked -p server-runtime --example runtime_lab --` below with `refactored runtime` when using the package. Both entry points require a new working directory. The dashboard has no command channel to this console. Existing games and the production catalog remain separate.
 
 ## Reproduce the checks
 
