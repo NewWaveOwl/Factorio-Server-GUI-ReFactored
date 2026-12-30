@@ -1,12 +1,17 @@
 //! Offline, side-by-side upgrades. Never migrate the only copy in place.
 use super::{
     Error, Result,
+    icons::Icons,
     store::{Store, lock_state},
 };
 use crate::{inspect::files, tree};
 use serde_json::{Value, json};
 use sqlx::{Connection, SqliteConnection};
-use std::{fs, io, path::Path};
+use std::{
+    fs,
+    io::{self, Write},
+    path::Path,
+};
 use tempfile::TempDir;
 
 pub async fn diagnostics(db: &mut SqliteConnection, id: &str, status: &Value) -> Result<Value> {
@@ -91,9 +96,29 @@ async fn verified(dir: &Path) -> Result<Store> {
     Ok(store)
 }
 
+// Only use instance IDs validated from the committed database, including its WAL.
+// The snapshot's lease keeps the source offline until publication finishes.
+fn private_icons(source: &Path, ids: &[String], target: Option<&Path>) -> Result<()> {
+    for id in ids {
+        let name = format!("{id}.icons.json");
+        if files::resolve(source, &name)?.is_none() {
+            continue;
+        }
+        let bytes = files::json_bytes(source, &name, "Cannot read dashboard icon cache")?;
+        serde_json::from_slice::<Icons>(&bytes)
+            .map_err(|_| Error::invalid("Invalid dashboard icon cache"))?;
+        if let Some(dir) = target {
+            fs::File::create_new(dir.join(name))?.write_all(&bytes)?;
+        }
+    }
+    Ok(())
+}
+
 pub async fn check(dir: &Path) -> Result<Value> {
-    let snapshot = Snapshot::capture(&tree::source(dir)?)?;
+    let source = tree::source(dir)?;
+    let snapshot = Snapshot::capture(&source)?;
     let store = verified(snapshot.dir.path()).await?;
+    private_icons(&source, &store.order, None)?;
     store.db.close().await?;
     Ok(json!({"schema":1,"instances":store.order.len(),"integrity":"ok"}))
 }
@@ -115,6 +140,7 @@ pub async fn copy(from: &Path, to: &Path) -> Result<Value> {
         .execute(&mut store.db)
         .await?;
     fs::write(dir.join("manager.key"), store.key)?;
+    private_icons(&source, &store.order, Some(dir))?;
     {
         let next = verified(dir).await?;
         if next.order != store.order || next.key != store.key {

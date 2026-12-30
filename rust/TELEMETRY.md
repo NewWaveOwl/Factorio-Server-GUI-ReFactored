@@ -56,7 +56,7 @@ Use an offline snapshot containing the same game, startup settings and enabled m
 
 The importer checks the M1 fingerprint, then resolves prototype PNGs in the installed data and enabled unpacked or zipped mods. It retains at most 4,096 IDs and a roughly 4 MiB encoded pixel budget per instance. The 24 × 24 tiles use the first icon layer and the left square of sprite strips. Tints and layer composition are outside this preview. Missing graphics, unsupported artwork and mismatched active mod versions use neutral markers. Snapshot import must be repeated after a configuration change, including changed startup settings or changed files with the same version. Cache files are private operator data. Exclude them from distributions and shared exports.
 
-Only authenticated loopback sessions can request these tiles. VPN sessions receive no icon index. The browser sends an instance and a numeric index, never a prototype path. No game graphics are bundled.
+Only authenticated loopback sessions can request these tiles. VPN sessions receive no icon index. The browser sends an instance and a numeric index, never a prototype path. No game graphics are bundled. [Dashboard upgrade and restore](RELEASE.md#upgrade-and-restore) preserve the private caches for registered instances. Keep them with the private state backup.
 
 ## Contract and limits
 

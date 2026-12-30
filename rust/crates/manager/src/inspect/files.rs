@@ -59,7 +59,7 @@ pub(crate) fn file(root: &Path, relative: &str, missing: &'static str) -> Check<
     path.is_file().then_some(path).ok_or(missing)
 }
 
-pub(crate) fn json<T: DeserializeOwned>(root: &Path, name: &str, error: &'static str) -> Check<T> {
+pub(crate) fn json_bytes(root: &Path, name: &str, error: &'static str) -> Check<Vec<u8>> {
     let path = file(root, name, error)?;
     let mut bytes = Vec::new();
     fs::File::open(path)
@@ -68,7 +68,11 @@ pub(crate) fn json<T: DeserializeOwned>(root: &Path, name: &str, error: &'static
     if bytes.len() as u64 > MAX_JSON {
         return Err("JSON exceeds size limit");
     }
-    serde_json::from_slice(&bytes).map_err(|_| error)
+    Ok(bytes)
+}
+
+pub(crate) fn json<T: DeserializeOwned>(root: &Path, name: &str, error: &'static str) -> Check<T> {
+    serde_json::from_slice(&json_bytes(root, name, error)?).map_err(|_| error)
 }
 
 #[cfg(test)]

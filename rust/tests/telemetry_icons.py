@@ -6,7 +6,7 @@ import zipfile
 import zlib
 
 from playwright.sync_api import sync_playwright
-from compatibility import TARGET, SUFFIX
+from compatibility import TARGET, SUFFIX, fingerprint
 from fixtures import generate, write_json
 from telemetry import publish
 
@@ -18,7 +18,7 @@ def png():
             + chunk(b"IDAT", zlib.compress(bytes([0, 42, 10, 8]))) + chunk(b"IEND", b""))
 
 
-def verify(case):
+def import_icons(case):
     source, lab, cache = case.root / "source", case.root / "lab", case.root / "cache"
     generate(source)
     game = source / "servers/versions/2.1.28"
@@ -49,9 +49,9 @@ def verify(case):
         write_json(raw / "data-raw-dump.json", dump)
     result = case.invoke("dashboard", "import", lab, case.state, "--cache", cache, "--icons")
     case.a, case.b = result["instances"]
-    directory = case.root / "output"
-    directory.mkdir()
-    case.start("--telemetry", case.a, "1", directory)
+
+
+def verify_access(case):
     client = case.client()
     url = case.base + f"/api/v1/{case.a}/icons/0"
     case.assertEqual(client.get(url).status_code, 403)
@@ -66,6 +66,42 @@ def verify(case):
     second = case.admin(case.b)
     other = case.post(second, "snapshot", server=case.b)
     case.assertIn("item/stellar-pack", other["icons"])
+    index = other["icons"]["item/stellar-pack"]
+    image = second.get(case.base + f"/api/v1/{case.b}/icons/{index}")
+    case.assertEqual(image.headers["Content-Type"], "image/png")
+    case.assertEqual(image.status_code, 200)
+
+
+def verify_release(case):
+    import_icons(case)
+    expected = {f"{id_}.icons.json": (case.state / f"{id_}.icons.json").read_bytes()
+                for id_ in (case.a, case.b)}
+    (case.state / "orphan.icons.json").write_bytes(b"unrelated")
+    for command in ("upgrade", "restore"):
+        with case.subTest(command=command):
+            source = case.state
+            target = case.root / command
+            before = fingerprint(source)
+            case.invoke("dashboard", command, source, target)
+            case.assertEqual(fingerprint(source), before)
+            actual = {p.name: p.read_bytes() for p in target.glob("*.icons.json")}
+            case.assertEqual(actual, expected)
+            for name in expected:
+                case.assertFalse((source / name).samefile(target / name))
+            case.state = target
+            case.start()
+            try:
+                verify_access(case)
+            finally:
+                case.stop()
+
+
+def verify(case):
+    import_icons(case)
+    directory = case.root / "output"
+    directory.mkdir()
+    case.start("--telemetry", case.a, "1", directory)
+    verify_access(case)
     with sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         try:

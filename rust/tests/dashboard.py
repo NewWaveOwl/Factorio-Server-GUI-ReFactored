@@ -19,7 +19,7 @@ from playwright.sync_api import sync_playwright
 
 import dashboard_recovery
 import telemetry
-from compatibility import CLI, TARGET, SUFFIX, fingerprint
+from compatibility import CLI, TARGET, SUFFIX, fingerprint, link_directory
 from fixtures import SECRET, generate, write_json
 
 
@@ -375,6 +375,22 @@ class Dashboard(unittest.TestCase):
     def test_private_icons(self):
         import telemetry_icons
         telemetry_icons.verify(self)
+
+    def test_release_preserves_private_icons(self):
+        import telemetry_icons
+        telemetry_icons.verify_release(self)
+
+    def test_offline_commands_reject_invalid_icon_caches(self):
+        self.imported()
+        self.stop()
+        cache = self.state / f"{self.a}.icons.json"
+        cache.write_bytes(b'{"ids":')
+        self.assert_offline_rejected()
+        cache.unlink()
+        outside = self.root / "outside"
+        outside.mkdir()
+        link_directory(cache, outside)
+        self.assert_offline_rejected()
 
     def test_runtime_handoff(self):
         import telemetry_runtime
