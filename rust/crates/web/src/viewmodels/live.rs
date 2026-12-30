@@ -1,3 +1,4 @@
+mod trend;
 use crate::services::backend;
 use gloo_timers::future::TimeoutFuture;
 use leptos::{
@@ -5,6 +6,7 @@ use leptos::{
     task::{spawn_local, spawn_local_scoped_with_cancellation},
 };
 use serde_json::{Value, json};
+use trend::Trend;
 
 // Runtime player totals share the report's lifetime. A separate process
 // feed may supply its own count even when the game exporter is unavailable.
@@ -52,6 +54,7 @@ pub struct LiveVm {
     pub instance: RwSignal<String>,
     pub snapshot: RwSignal<Value>,
     pub status: RwSignal<Value>,
+    pub trend: RwSignal<Trend>,
     pub panel: RwSignal<Value>,
     pub screen: RwSignal<Screen>,
     pub notice: RwSignal<String>,
@@ -73,6 +76,7 @@ impl LiveVm {
             instance: RwSignal::new(String::new()),
             snapshot: RwSignal::new(Value::Null),
             status: RwSignal::new(Value::Null),
+            trend: RwSignal::new(Trend::default()),
             panel: RwSignal::new(Value::Null),
             screen: RwSignal::new(Screen::Dashboard),
             notice: RwSignal::new(String::new()),
@@ -147,6 +151,7 @@ impl LiveVm {
         self.snapshot.set(Value::Null);
         self.clock_offset.set(None);
         self.last_reading.set(None);
+        self.trend.set(Trend::default());
         self.status.set(Value::Null);
         self.challenge.set(Value::Null);
         self.monitor.set(String::new());
@@ -234,6 +239,7 @@ impl LiveVm {
                 clear_telemetry(&mut status);
             }
         }
+        self.trend.update(|trend| trend.record(&status));
         self.status.set(status);
     }
 
@@ -291,6 +297,7 @@ impl LiveVm {
             if !self.current(epoch) {
                 return;
             }
+            self.trend.set(Trend::default());
             self.status.update(|status| {
                 status["state"] = json!("stale");
                 status["saved_report"] = Value::Null;

@@ -77,8 +77,8 @@ pub fn Metric(
     icon: &'static str,
     #[prop(into)] value: String,
     #[prop(into)] unit: String,
-    #[prop(optional)] meter: Option<Meter>,
-    #[prop(optional)] note: Option<String>,
+    #[prop(default=None,into)] meter: Option<Meter>,
+    #[prop(default=None,into)] note: Option<String>,
 ) -> impl IntoView {
     view! {
         <section class="metric" aria-label=label>

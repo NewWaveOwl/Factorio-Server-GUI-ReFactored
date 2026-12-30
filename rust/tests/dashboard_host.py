@@ -252,6 +252,27 @@ class HostedGame:
         self.assertIsNone(status["pending"])
         self.assertFalse(marker.exists())
 
+    def check_toolbar(self, page, button, width):
+        page.set_viewport_size({"width": 1360, "height": 900})
+        page.evaluate("document.fonts.ready")
+        self.assertEqual(page.locator(".metric").count(), 5)
+        self.assertEqual(page.locator("nav a[aria-current]").inner_text(), "Overview")
+        self.assertEqual(page.locator(".toolbar").bounding_box()["height"], 58)
+        self.assertEqual(page.locator("nav").bounding_box()["y"], 73)
+        self.assertEqual(page.locator("nav a").first.bounding_box()["height"], 44)
+        self.assertEqual(page.locator(".commands button").count(), 5)
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        color = lambda control: control.evaluate("el => getComputedStyle(el).backgroundColor")
+        save, stop = button("Save"), button("Save & stop")
+        self.assertTrue(stop.is_disabled())
+        self.assertEqual(color(stop), "rgb(58, 58, 58)")
+        self.assertEqual(color(save), color(stop))
+        self.assertTrue(button("Start").is_enabled())
+        page.locator("nav a").nth(1).hover()
+        self.assertEqual(color(page.locator("nav a").nth(1)), "rgb(228, 153, 34)")
+        page.mouse.move(0, 0)
+        page.set_viewport_size({"width": width, "height": 850})
+
     def test_host_browser(self):
         self.stage_host()
         admin = self.launch_host()
@@ -273,6 +294,8 @@ class HostedGame:
                         page.locator('input[name="password"]').fill(SECRET)
                         button("Sign in").click()
                         page.get_by_text("REHEARSAL", exact=True).wait_for()
+                        self.check_toolbar(page, button, width)
+                        button("Settings").click()
                         button("Help").click()
                         page.get_by_text("Game recovery", exact=True).wait_for()
                         button("Dashboard").click()
@@ -283,6 +306,10 @@ class HostedGame:
                         mode.unlink()
                         for label, op in [("Retry connection", "retry"), ("Back up", "backup"),
                                           ("Save & stop", "stop")]:
+                            if op == "backup":
+                                self.assertTrue(button("Start").is_disabled())
+                                self.assertEqual(button("Save & stop").evaluate(
+                                    "el => getComputedStyle(el).backgroundColor"), "rgb(255, 105, 97)")
                             with page.expect_response("**/control") as response:
                                 button(label).click()
                             self.assertEqual(response.value.status, 202)
