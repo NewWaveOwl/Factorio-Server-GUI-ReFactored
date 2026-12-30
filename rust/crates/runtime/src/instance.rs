@@ -210,6 +210,22 @@ impl Instance {
         )
     }
 
+    /// Load an isolated save offline. The report mod samples on initialization,
+    /// before the benchmark advances the first tick. Never open a game port.
+    pub fn sample_save(&self) -> io::Result<()> {
+        self.check_directories()?;
+        save_archive::validate_publication(&self.world()).map_err(io::Error::other)?;
+        self.run_generator(
+            Lease::reserve(self, "sample")?,
+            self.command().arg("--benchmark").arg(self.world()).args([
+                "--benchmark-ticks",
+                "1",
+                "--benchmark-runs",
+                "1",
+            ]),
+        )
+    }
+
     fn run_generator(&self, lease: Lease, cmd: &mut Command) -> io::Result<()> {
         let (mut lease, mut process) = lease.spawn(cmd, self.cap_mib)?;
         lease.record("generating", process.child.id())?;

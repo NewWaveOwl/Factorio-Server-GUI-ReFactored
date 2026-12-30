@@ -21,7 +21,7 @@ pub const HELP: &str = "Dashboard commands (build with --features dashboard):
   dashboard init STATE
   dashboard import LAB STATE [--cache DIRECTORY [--icons]]
   dashboard stage LAB NEW_ROOT GO_ID MEMORY_MIB --trust-game
-  dashboard host ROOT PORT BACKUP_SECONDS --trust-game [--activate IP:PORT] [--autostart]
+  dashboard host ROOT PORT BACKUP_SECONDS --trust-game [--activate IP:PORT] [--save-reports] [--autostart]
   dashboard check STATE
   dashboard upgrade STATE NEW_STATE
   dashboard restore STATE NEW_STATE

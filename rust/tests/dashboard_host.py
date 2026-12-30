@@ -12,7 +12,7 @@ from fixtures import SECRET, generate, write_json
 
 
 class HostedGame:
-    def stage_host(self, selection="Load Latest"):
+    def stage_host(self, selection="Load Latest", reports=False):
         from worlds import archive
         source, lab = self.root / "source", self.root / "lab"
         generate(source)
@@ -26,6 +26,9 @@ class HostedGame:
         write_json(source / paths["version_dir"] / "data/server-settings.example.json", {})
         archive(source / paths["saves_dir"] / "Selected.zip")
         (source / paths["mods_dir"] / "lab-fixture").touch()
+        if reports:
+            from telemetry import publish
+            publish(source / paths["mods_dir"], 600, 228)
         archive(source / paths["mods_dir"] / "world.bin", b"progress")
         os.utime(source / paths["saves_dir"] / "A.zip", (1_600_000_000,) * 2)
         write_json(catalog, document)
@@ -38,6 +41,8 @@ class HostedGame:
         self.assertEqual((self.state / "game/saves/World.zip").read_bytes(),
                          (source / paths["saves_dir"] / "Selected.zip").read_bytes())
         self.host = ["dashboard", "host", self.state, "0", "0", "--trust-game"]
+        if reports:
+            self.host.append("--save-reports")
 
     def launch_host(self):
         self.proc = subprocess.Popen([CLI, *self.host], text=True, stdout=subprocess.PIPE,
@@ -129,6 +134,51 @@ class HostedGame:
         backup = next((self.state / "backups").glob("*.zip"))
         self.assertEqual((game / "saves/World.zip").read_bytes(), backup.read_bytes())
         self.host_control(admin, "stop", "stopped")
+
+    def test_host_reports_follow_the_save_without_a_live_exporter(self):
+        self.stage_host(reports=True)
+        game = self.state / "game"
+        world = game / "saves/World.zip"
+        # The lab copies the source mtime on Windows, even during disconnect.
+        os.utime(world, (1_600_000_000,) * 2)
+        original, mods = world.read_bytes(), fingerprint(game / "mods")
+        admin = self.launch_host()
+        guest = self.client()
+        self.post(guest, "view")
+
+        def report(previous=None, autosave=False):
+            for _ in range(100):
+                status = self.post(guest, "snapshot")["status"]
+                data = status.get("saved_report")
+                if data and not data.get("refreshing") and data["saved_at"] != previous and data["autosave"] == autosave:
+                    self.assertNotIn("players", data)
+                    self.assertNotIn("Pilot", json.dumps(data))
+                    self.assertNotIn("telemetry", status)
+                    return data
+                time.sleep(0.1)
+            self.fail(f"report refresh failed: {status.get('save_reader')} previous={previous} current={data and data['saved_at']}")
+
+        (game / "saves/_autosave8.zip").write_bytes(b"unrelated old rotation")
+        first = report()
+        self.assertEqual(first["research"][0]["current"], "alien-science")
+        self.assertEqual(first["areas"][0]["flows"][0]["made"], 228)
+        self.assertEqual(len(first["areas"][0]["chart"]["cells"]), 289)
+        self.assertEqual(original, world.read_bytes())
+        self.host_control(admin, "start", "running")
+        time.sleep(7)
+        self.assertEqual(first, report())
+        other = guest.get(self.base + "/api/v1/servers", timeout=5).json()["servers"][1]["id"]
+        self.post(guest, "view", server=other)
+        self.assertNotIn("saved_report", self.post(guest, "snapshot", server=other)["status"])
+        (game / "autosave-request").touch()
+        report(first["saved_at"], autosave=True)
+        self.assertEqual(world.read_bytes(), original)
+        (game / "last-player-left").touch()
+        report(first["saved_at"])
+        self.host_control(admin, "stop", "stopped")
+        self.assertEqual(mods, fingerprint(game / "mods"))
+        world.write_bytes(b"invalid")
+        self.assertNotIn("saved_report", self.post(guest, "snapshot")["status"])
 
     def test_host_control_and_backup(self):
         self.stage_host()

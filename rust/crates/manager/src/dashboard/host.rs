@@ -1,5 +1,6 @@
 //! One private host per state directory. Only stage reads the imported lab.
 //! Reopening never recopies a world or falls back to another server.
+mod saved;
 mod ticket;
 use super::{Error, HELP, Result, crypto, release, store};
 use crate::{
@@ -140,6 +141,7 @@ pub struct Host {
     fleet: Fleet,
     root: PathBuf,
     activity: Mutex<Activity>,
+    reports: Option<saved::Reports>,
     interval: Duration,
     autostart: bool,
 }
@@ -154,6 +156,10 @@ impl Host {
         let receipt: Value = files::json(&root, "host.json", INVALID)?;
         let (args, autostart) = match args {
             [rest @ .., flag] if flag == "--autostart" => (rest, true),
+            _ => (args, false),
+        };
+        let (args, reports) = match args {
+            [rest @ .., flag] if flag == "--save-reports" => (rest, true),
             _ => (args, false),
         };
         let endpoint = match args {
@@ -209,6 +215,7 @@ impl Host {
             activated: endpoint.is_some(),
             fleet,
             root,
+            reports: reports.then(|| saved::Reports::new(memory)),
             activity: Mutex::new(Activity {
                 revision: crypto::token(),
                 pending: None,

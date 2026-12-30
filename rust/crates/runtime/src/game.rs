@@ -273,6 +273,23 @@ impl Game {
         self.request(false)
     }
 
+    /// Rotating saves can supply statistics, never publication authority.
+    pub(crate) fn report_source(&self) -> io::Result<(String, Handle)> {
+        let expected = self.tracker.replacement.as_ref().unwrap_or(&self.owner);
+        let world = regular(&self.world)?;
+        if &world != expected || Handle::from_path(self.world.parent().unwrap())? != self.saves {
+            return Err(io::Error::other("world identity changed"));
+        }
+        if let Some((name, pinned)) = &self.tracker.rotation {
+            let current = regular(&self.world.with_file_name(name))?;
+            if &current != pinned {
+                return Err(io::Error::other("autosave identity changed"));
+            }
+            return Ok((name.clone(), current));
+        }
+        Ok(("World.zip".into(), world))
+    }
+
     pub fn stop(&mut self) -> io::Result<()> {
         self.request(true)
     }
@@ -355,6 +372,7 @@ impl Game {
                 self.drain(Some(target))
             },
         )?;
+        self.tracker.rotation = None;
         self.record(if stop { "published-quit" } else { "published" })?;
         if self
             .life

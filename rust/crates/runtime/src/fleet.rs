@@ -263,6 +263,18 @@ impl Fleet {
         })
     }
 
+    /// Only consider rotation slots confirmed by the current game process.
+    pub fn report_source(&self, id: &str) -> io::Result<Option<(String, same_file::Handle)>> {
+        let mut server = self.member(id)?.reserve()?;
+        match server.state()? {
+            State::Running | State::Starting => {
+                server.game.as_ref().unwrap().report_source().map(Some)
+            }
+            State::Stopped | State::Failed => Ok(None),
+            _ => Err(io::ErrorKind::WouldBlock.into()),
+        }
+    }
+
     pub fn console(&self, id: &str, line: &str) -> io::Result<String> {
         self.member(id)?
             .reserve()?

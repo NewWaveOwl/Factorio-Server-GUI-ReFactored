@@ -293,6 +293,7 @@ impl LiveVm {
             }
             self.status.update(|status| {
                 status["state"] = json!("stale");
+                status["saved_report"] = Value::Null;
                 clear_telemetry(status);
             });
             self.reload(&id, epoch).await;

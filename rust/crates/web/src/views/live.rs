@@ -45,9 +45,16 @@ fn details(page: Page, data: &Value, status: &Value) -> impl IntoView + use<> {
     if matches!(
         page,
         Page::Map | Page::Research | Page::Production | Page::Resources
-    ) && status["telemetry"]["schema"] == 1
-    {
-        return telemetry::report(page, &status["telemetry"], data);
+    ) {
+        if status["telemetry"]["schema"] == 1 {
+            return telemetry::report(page, &status["telemetry"], data, None);
+        }
+        if status["saved_report"]["schema"] == 1 {
+            let saved = &status["saved_report"];
+            let age = status["sampled_ms"].as_u64().unwrap_or_default() / 1000;
+            let age = age.saturating_sub(saved["saved_at"].as_u64().unwrap_or_default());
+            return telemetry::report(page, saved, data, Some(age));
+        }
     }
     let server = &data["server"];
     let rows = |page: Page| -> Vec<(String, String)> {
@@ -96,6 +103,10 @@ fn details(page: Page, data: &Value, status: &Value) -> impl IntoView + use<> {
         Page::Mods if server["mods"].is_object() => "No enabled mods",
         Page::Mods => "Mod information unavailable",
         Page::Saves => "No saves or backups in this snapshot",
+        _ if status["save_reader"] == "loading" => "Reading the latest save…",
+        _ if status["save_reader"] == "unavailable" => {
+            "Could not verify the latest save report. Retrying automatically."
+        }
         _ => "No telemetry for this report. Waiting for a fresh game snapshot.",
     };
     view! {

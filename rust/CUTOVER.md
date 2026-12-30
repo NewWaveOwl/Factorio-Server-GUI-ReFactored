@@ -24,6 +24,8 @@ The example selects Go ID 1 with a 6144 MiB Windows process limit. `stage` impor
 
 ## Start and test
 
+For saved map, research and production reports, add `--save-reports` after the optional activation address and before `--autostart`. Rehearse with the same game, mods and save first. Allow space for a private copy of the mods and save and memory for one extra offline Factorio process during refresh. See [saved reports](TELEMETRY.md#saved-reports).
+
 ```powershell
 # Rehearsal only. Game uses a random loopback port. Timer in seconds, zero disables it.
 .\refactored.exe dashboard host .\host 18476 60 --trust-game
