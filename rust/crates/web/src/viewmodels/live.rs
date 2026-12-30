@@ -476,6 +476,7 @@ impl LiveVm {
                         self.challenge.set(value);
                     }
                 }
+                Ok(_) if action == "control" => self.refresh_now(),
                 Ok(_) if action == "locale" => {
                     self.notice
                         .set("Language saved. Choose it in the language menu.".into());

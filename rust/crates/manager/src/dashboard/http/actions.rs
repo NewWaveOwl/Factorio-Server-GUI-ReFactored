@@ -74,6 +74,11 @@ impl Shared {
         // The runtime can replace the entire preview status, including when stale.
         // Stamp the final HTTP or WebSocket status with the report's sample time.
         self.reports.attach(id, sampled, &mut status);
+        if let Some(host) = &self.host
+            && host.id == id
+        {
+            status = host.status();
+        }
         status["sampled_ms"] = json!(
             sampled
                 .duration_since(SystemTime::UNIX_EPOCH)
@@ -99,6 +104,7 @@ pub(super) async fn act(
             | "logout"
             | "snapshot"
             | "admin"
+            | "control"
             | "locale"
             | "language"
             | "diagnostics"
@@ -150,6 +156,35 @@ async fn perform(
     if action == "language" {
         actor?;
         return Ok(Json(server.profile.language(ctx.text("code"))?).into_response());
+    }
+    if action == "control" {
+        let actor = actor?;
+        if !peer.local()
+            || !matches!(actor.role.as_str(), "owner" | "admin")
+            || actor.session_id != ctx.text("session_id")
+        {
+            return Err(Error::DENIED);
+        }
+        let host = shared
+            .host
+            .as_ref()
+            .filter(|game| game.id == id)
+            .ok_or(Error::DENIED)?;
+        let operation = ctx.text("operation").to_owned();
+        let ticket = host.reserve(&operation, ctx.text("revision"))?;
+        let profile = server.profile.clone();
+        store
+            .save(
+                &id,
+                profile,
+                &actor.name,
+                "control",
+                202,
+                json!({"operation":operation}),
+            )
+            .await?;
+        ticket.dispatch();
+        return Ok((StatusCode::ACCEPTED, Json(json!({"accepted":true}))).into_response());
     }
     if action == "diagnostics" {
         if !matches!(actor?.role.as_str(), "owner" | "admin") {

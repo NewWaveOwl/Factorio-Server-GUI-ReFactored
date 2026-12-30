@@ -1,8 +1,9 @@
-//! Isolated, read-only game dashboard. This module has no game command channel.
+//! Read-only game dashboard unless explicitly hosting a staged instance.
 mod access;
 mod catalog;
 mod crypto;
 mod feed;
+mod host;
 mod http;
 mod icons;
 mod locales;
@@ -19,6 +20,8 @@ use std::{ffi::OsString, io::Read, path::Path};
 pub const HELP: &str = "Dashboard commands (build with --features dashboard):
   dashboard init STATE
   dashboard import LAB STATE [--cache DIRECTORY [--icons]]
+  dashboard stage LAB NEW_ROOT GO_ID MEMORY_MIB --trust-game
+  dashboard host ROOT PORT BACKUP_SECONDS --trust-game [--activate IP:PORT] [--autostart]
   dashboard check STATE
   dashboard upgrade STATE NEW_STATE
   dashboard restore STATE NEW_STATE
@@ -85,6 +88,35 @@ async fn command(args: &[OsString]) -> Result<Value> {
             )
             .await
         }
+        [cmd, lab, root, id, memory, trust] if cmd == "stage" && trust == "--trust-game" => {
+            host::stage(
+                Path::new(lab),
+                Path::new(root),
+                id.to_str().ok_or(Error::invalid(HELP))?,
+                memory
+                    .to_str()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or(Error::invalid(HELP))?,
+            )
+            .await
+        }
+        [cmd, root, port, seconds, trust, tail @ ..]
+            if cmd == "host" && trust == "--trust-game" =>
+        {
+            let path = Path::new(root);
+            let port = port
+                .to_str()
+                .and_then(|s| s.parse().ok())
+                .ok_or(Error::invalid(HELP))?;
+            let interval = seconds
+                .to_str()
+                .and_then(|s| s.parse().ok())
+                .ok_or(Error::invalid(HELP))?;
+            release::check(path).await?;
+            let store = store::Store::open(path).await?;
+            let host = host::Host::open(path, &store, interval, tail)?;
+            http::serve(store, path, port, &[], Some(host)).await
+        }
         [cmd, path] if cmd == "check" => release::check(Path::new(path)).await,
         [cmd, from, to] if cmd == "upgrade" || cmd == "restore" => {
             release::copy(Path::new(from), Path::new(to)).await
@@ -100,7 +132,7 @@ async fn command(args: &[OsString]) -> Result<Value> {
                 .to_str()
                 .and_then(|p| p.parse().ok())
                 .ok_or(Error::invalid(HELP))?;
-            http::serve(store, Path::new(path), port, options).await
+            http::serve(store, Path::new(path), port, options, None).await
         }
         _ => Err(Error::invalid(HELP)),
     }

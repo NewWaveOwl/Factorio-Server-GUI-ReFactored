@@ -115,7 +115,30 @@ fn details(page: Page, data: &Value, status: &Value) -> impl IntoView + use<> {
     }.into_any()
 }
 
+fn controls(vm:LiveVm)->impl IntoView {
+    view! {
+        <div class="tools">
+            <strong>"Game controls"</strong>
+            {["start","save","backup","restart","stop"].into_iter().map(|op|{
+                let title=match op {"start"=>"Start","save"=>"Save","backup"=>"Back up","restart"=>"Save & restart",_=>"Save & stop"};
+                view!{<button class="action" disabled=move || vm.busy.get() || vm.status.with(|s|{
+                    !s["pending"].is_null() || if op=="start"{s["state"]!="stopped" && s["state"]!="failed"}else{s["state"]!="running"}
+                }) on:click=move |_| {
+                    let session=vm.snapshot.with_untracked(|v|v["session_id"].clone());
+                    let revision=vm.status.with_untracked(|v|v["revision"].clone());
+                    vm.submit("control",json!({"operation":op,"session_id":session,"revision":revision}));
+                }>{title}</button>}
+            }).collect_view()}
+            <span role="status">{move || vm.status.with(|s|match s["pending"].as_str(){
+                Some(op)=>format!("In progress · {op}"),
+                None=>text(s,"result"),
+            })}</span>
+        </div>
+    }
+}
+
 fn tools(vm: LiveVm, data: &Value, elevated: bool) -> impl IntoView + use<> {
+    let hosted = elevated && vm.status.with_untracked(|s|s["source"]=="host");
     let guest = text(data, "user").is_empty();
     let selected = vm.language.get();
     let labels = &data["languages"][&selected]["labels"];
@@ -160,6 +183,7 @@ fn tools(vm: LiveVm, data: &Value, elevated: bool) -> impl IntoView + use<> {
             {(!guest).then(||view!{<button class="action" disabled=move ||vm.busy.get() on:click=move |_|vm.show(Screen::Password)>{password}</button>})}
             <button class="action" disabled=move ||vm.busy.get() on:click=move |_|vm.submit("logout",json!({}))>{label("logout","Sign out")}</button>
         </div>
+        {hosted.then(||controls(vm))}
     }
 }
 

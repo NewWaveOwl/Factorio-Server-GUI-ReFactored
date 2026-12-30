@@ -13,6 +13,7 @@ use std::{
 pub struct Instance {
     pub(crate) root: PathBuf,
     executable: PathBuf,
+    pub(crate) endpoint: Option<std::net::SocketAddrV4>,
     pub(crate) join_secret: String,
     directories: Vec<(PathBuf, same_file::Handle)>,
     pub(crate) cap_mib: u32,
@@ -67,12 +68,46 @@ impl Instance {
             root.join("server-settings.json"),
             serde_json::to_vec(&settings)?,
         )?;
+        Self::open_staged(&install, &root, cap_mib, None)
+    }
+
+    /// Only for a trusted, private game copy. A concrete endpoint is an explicit
+    /// opt-in. RCON is always local, including when the game is on a VPN.
+    pub fn open_staged(
+        install: &Path,
+        root: &Path,
+        cap_mib: u32,
+        endpoint: Option<std::net::SocketAddrV4>,
+    ) -> io::Result<Self> {
+        crate::process::check_cap(cap_mib)?;
+        let root = absolute(root)?;
+        let executable = absolute(install)?
+            .join("bin/x64")
+            .join(format!("factorio{}", std::env::consts::EXE_SUFFIX));
+        let settings: serde_json::Value =
+            serde_json::from_slice(&fs::read(root.join("server-settings.json"))?)?;
+        let join_secret = settings["game_password"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        if let Some(addr) = endpoint {
+            let ip = addr.ip();
+            if addr.port() == 0
+                || ip.is_unspecified()
+                || ip.is_multicast()
+                || ip.is_broadcast()
+                || (settings["require_user_verification"] != true && join_secret.is_empty())
+            {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
+        }
         let directories = [root.clone(), root.join("saves"), root.join("mods")]
             .into_iter()
             .map(|dir| Ok((dir.clone(), same_file::Handle::from_path(dir)?)))
             .collect::<io::Result<_>>()?;
         Ok(Self {
             directories,
+            endpoint,
             root,
             executable,
             join_secret,

@@ -1,0 +1,220 @@
+//! One private host per state directory. Only stage reads the imported lab.
+//! Reopening never recopies a world or falls back to another server.
+mod ticket;
+use super::{Error, HELP, Result, crypto, release, store};
+use crate::{
+    inspect::{Catalog, Config, files},
+    tree::{self, Tree},
+};
+use serde_json::{Value, json};
+use server_runtime::{
+    Selection,
+    fleet::{Fleet, Policy},
+    instance::Instance,
+};
+use sha2::{Digest, Sha256};
+use std::{
+    ffi::OsString,
+    fs,
+    net::SocketAddrV4,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+const INVALID: &str = "Staged installation mismatch";
+fn digest(path: &Path) -> Result<String> {
+    let mut hash = Sha256::new();
+    std::io::copy(&mut fs::File::open(path)?, &mut hash)?;
+    Ok(format!("{:x}", hash.finalize()))
+}
+
+fn inputs(root: &Path) -> Result<Value> {
+    let binary = format!("install/bin/x64/factorio{}", std::env::consts::EXE_SUFFIX);
+    let mut inputs =
+        json!({"location":root,"mods":Tree::read(&files::directory(root,"game/mods")?)?.key()});
+    for name in [
+        "game/config.ini",
+        "game/server-settings.json",
+        binary.as_str(),
+    ] {
+        inputs[name] = digest(&files::file(root, name, INVALID)?)?.into();
+    }
+    if let Some(path) = files::resolve(root, "game/server-adminlist.json")? {
+        inputs["admins"] = digest(&path)?.into();
+    }
+    Ok(inputs)
+}
+
+pub async fn stage(lab: &Path, root: &Path, id: &str, memory: u32) -> Result<Value> {
+    let lab = tree::source(lab)?;
+    let root = tree::outside(&lab, root)?;
+    // initialize verifies the entire published import before returning its ordered IDs.
+    let dashboard = store::initialize(&root, Some(&lab), None, false).await?;
+    release::check(&root).await?;
+    let snapshot = files::directory(&lab, "ready/snapshot")?;
+    let cfg: Config = files::json(&snapshot, "conf.json", INVALID)?;
+    let catalog: Catalog = files::json(
+        &snapshot,
+        &format!("{}/servers.json", cfg.servers_root),
+        INVALID,
+    )?;
+    let (index, server) = catalog
+        .servers
+        .unwrap_or_default()
+        .into_iter()
+        .enumerate()
+        .find(|(_, s)| s.id == id)
+        .ok_or(Error::invalid("Unknown Go instance"))?;
+    let intent: Value = files::json(&snapshot, "rehearsal-intent.json", INVALID)?;
+    let target = &intent["servers"][id];
+    let endpoint = format!(
+        "{}:{}",
+        target["bind_ip"].as_str().unwrap_or_default(),
+        target["port"]
+    );
+    let selection = match server.last_save.as_str() {
+        "" | "Load Latest" => Selection::Latest,
+        name => Selection::Named(name.into()),
+    };
+    let directory = |key: &str| files::directory(&snapshot, &server.paths[key]);
+    let save = server_runtime::select_save(&directory("saves_dir")?, &selection)?;
+    let game = root.join("game");
+    let install = root.join("install");
+    let version = directory("version_dir")?;
+    let binary = format!("bin/x64/factorio{}", std::env::consts::EXE_SUFFIX);
+    if version.join(binary) != snapshot.join(&server.paths["factorio_binary"]) {
+        return Err(Error::invalid(
+            "Catalog binary does not match this platform",
+        ));
+    }
+    Tree::read(&version)?.copy(&version, &install)?;
+    let instance = Instance::create(&install, &directory("mods_dir")?, &game, memory)?;
+    fs::copy(&save, instance.world())?;
+    save_archive::validate_publication(&instance.world())
+        .map_err(|_| Error::invalid("Unusable selected save"))?;
+    let source = digest(&save)?;
+    if source != digest(&instance.world())? {
+        return Err(Error::invalid(INVALID));
+    }
+    if let Some(ini) = files::resolve(&directory("root")?, "config/config.ini")? {
+        let target = game.join("config.ini");
+        fs::copy(ini, &target)?;
+        // The generated INI uses Factorio-compatible paths without Windows verbatim prefixes.
+        let root_path = Path::new(
+            root.to_str()
+                .ok_or(Error::invalid(INVALID))?
+                .trim_start_matches(r"\\?\"),
+        );
+        crate::migration::policy::rebase_ini(
+            &target,
+            &root_path.join("game"),
+            &root_path.join("install/data"),
+        )?;
+    }
+    for name in ["server-settings.json", "server-adminlist.json"] {
+        if let Some(path) = files::resolve(&directory("root")?, &format!("config/{name}"))? {
+            fs::copy(path, game.join(name))?;
+        }
+    }
+    fs::create_dir(root.join("backups"))?;
+    let receipt = json!({"schema":1,"instance":dashboard["instances"][index],"version":server.version,
+        "memory":memory,"endpoint":endpoint,"inputs":inputs(&root)?,"world":source});
+    let mut file = fs::File::create_new(root.join("host.json"))?;
+    serde_json::to_writer(&mut file, &receipt)?;
+    file.sync_all()?;
+    Ok(
+        json!({"instance":receipt["instance"],"version":server.version,"save_sha256":source,"activated":false}),
+    )
+}
+
+struct Activity {
+    revision: String,
+    pending: Option<String>,
+    last: String,
+    backup: Option<u64>,
+}
+pub struct Host {
+    pub id: String,
+    fleet: Fleet,
+    root: PathBuf,
+    activity: Mutex<Activity>,
+    interval: Duration,
+    autostart: bool,
+}
+impl Host {
+    pub fn open(
+        root: &Path,
+        store: &store::Store,
+        interval: u32,
+        args: &[OsString],
+    ) -> Result<Arc<Self>> {
+        let root = tree::source(root)?;
+        let receipt: Value = files::json(&root, "host.json", INVALID)?;
+        let (args, autostart) = match args {
+            [rest @ .., flag] if flag == "--autostart" => (rest, true),
+            _ => (args, false),
+        };
+        let endpoint = match args {
+            [] => None,
+            [flag, address]
+                if flag == "--activate" && address.to_str() == receipt["endpoint"].as_str() =>
+            {
+                Some(
+                    address
+                        .to_str()
+                        .and_then(|s| s.parse::<SocketAddrV4>().ok())
+                        .ok_or(Error::invalid(HELP))?,
+                )
+            }
+            _ => {
+                return Err(Error::invalid(
+                    "Activation must match the imported game address",
+                ));
+            }
+        };
+        let id = receipt["instance"]
+            .as_str()
+            .ok_or(Error::invalid(INVALID))?
+            .to_owned();
+        if receipt["schema"] != 1
+            || !store.instances.contains_key(&id)
+            || receipt["inputs"] != inputs(&root)?
+        {
+            return Err(Error::invalid(INVALID));
+        }
+        let memory = receipt["memory"]
+            .as_u64()
+            .and_then(|n| n.try_into().ok())
+            .ok_or(Error::invalid(INVALID))?;
+        let game = files::directory(&root, "game")?;
+        files::directory(&game, "saves")?;
+        files::directory(&root, "backups")?;
+        let instance = Instance::open_staged(
+            &files::directory(&root, "install")?,
+            &game,
+            memory,
+            endpoint,
+        )?;
+        let mut fleet = Fleet::default();
+        fleet.register(
+            &id,
+            instance,
+            Selection::Named("World.zip".into()),
+            Policy::default(),
+        )?;
+        Ok(Arc::new(Self {
+            id,
+            fleet,
+            root,
+            activity: Mutex::new(Activity {
+                revision: crypto::token(),
+                pending: None,
+                last: String::new(),
+                backup: None,
+            }),
+            interval: Duration::from_secs(interval.into()),
+            autostart,
+        }))
+    }
+}

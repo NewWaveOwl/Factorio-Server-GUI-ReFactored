@@ -25,6 +25,8 @@ pub(super) async fn upgrade(path: &Path, servers: &[String], key: &str) -> Check
         .map_err(|_| DB)?;
     let mut tx = db.begin().await.map_err(|_| DB)?;
     validate(&mut tx).await.map_err(|_| DB)?;
+    sqlx::query("UPDATE mod_assets SET artifact_path=replace(artifact_path,char(92),'/') WHERE deleted_at IS NULL AND instr(artifact_path,char(92))>0")
+        .execute(&mut *tx).await.map_err(|_|DB)?;
     sqlx::raw_sql(include_str!("001.sql"))
         .execute(&mut *tx)
         .await

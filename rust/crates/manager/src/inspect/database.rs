@@ -38,7 +38,9 @@ pub(super) async fn inspect(root: &Path, path: &Path, ids: &HashSet<&str>) -> Ch
     for (artifact, source) in &assets {
         // Bundled DLC is catalogued without a standalone mod ZIP.
         if !artifact.is_empty() || source != "dlc" {
-            files::file(root, artifact, "missing mod asset")?;
+            // Windows Go deployments persist native relative separators in SQLite.
+            // Validate each component after normalization, just as for catalog paths.
+            files::file(root, &artifact.replace('\\', "/"), "missing mod asset")?;
         }
     }
     Ok(Counts {

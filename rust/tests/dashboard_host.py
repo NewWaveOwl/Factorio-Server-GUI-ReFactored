@@ -1,0 +1,129 @@
+"""M8 host tests use the synthetic loopback engine and fresh dashboard state."""
+import json
+import os
+import shutil
+import subprocess
+import time
+
+from playwright.sync_api import sync_playwright
+
+from compatibility import CLI, SUFFIX, TARGET, fingerprint
+from fixtures import SECRET, generate, write_json
+
+
+class HostedGame:
+    def stage_host(self):
+        from worlds import archive
+        source, lab = self.root / "source", self.root / "lab"
+        generate(source)
+        catalog = source / "servers/servers.json"
+        document = json.loads(catalog.read_bytes())
+        game = document["servers"][0]
+        game.update(bind_ip="127.0.0.1", last_save="Load Latest")
+        paths = game["paths"]
+        paths["factorio_binary"] += SUFFIX
+        shutil.copy2(TARGET / ("lab-engine" + SUFFIX), source / paths["factorio_binary"])
+        write_json(source / paths["version_dir"] / "data/server-settings.example.json", {})
+        archive(source / paths["saves_dir"] / "Selected.zip")
+        (source / paths["mods_dir"] / "lab-fixture").touch()
+        archive(source / paths["mods_dir"] / "world.bin", b"progress")
+        os.utime(source / paths["saves_dir"] / "A.zip", (1_600_000_000,) * 2)
+        write_json(catalog, document)
+        self.invoke("import", "--source", source, "--destination", lab)
+        before = fingerprint(lab)
+        value = self.invoke("dashboard", "stage", lab, self.state, "1", "0", "--trust-game")
+        self.a = value["instance"]
+        self.assertFalse(value["activated"])
+        self.assertEqual(before, fingerprint(lab))
+        self.assertEqual((self.state / "game/saves/World.zip").read_bytes(),
+                         (source / paths["saves_dir"] / "Selected.zip").read_bytes())
+        self.host = ["dashboard", "host", self.state, "0", "0", "--trust-game"]
+
+    def launch_host(self):
+        self.proc = subprocess.Popen([CLI, *self.host], text=True, stdout=subprocess.PIPE,
+                                     stderr=subprocess.PIPE)
+        self.base = self.proc.stdout.readline().strip()
+        self.assertTrue(self.base.startswith("http://127.0.0.1:"))
+        return self.admin()
+
+    def test_host_fails_closed(self):
+        self.stage_host()
+        self.invoke(*self.host, "--activate", "0.0.0.0:34197", expected=1)
+        self.invoke(*self.host, "--activate", "127.0.0.1:34198", expected=1)
+        moved = self.root / "copied"
+        shutil.copytree(self.state, moved)
+        self.invoke("dashboard", "host", moved, "0", "0", "--trust-game", expected=1)
+        (self.state / "game/mods/mod-list.json").write_text("{}")
+        self.invoke(*self.host, expected=1)
+
+    def test_host_control_and_backup(self):
+        self.stage_host()
+        admin = self.launch_host()
+        guest = self.client()
+        self.post(guest, "view")
+        view = self.post(guest, "snapshot")
+        self.post(guest, "control", 403, operation="start", session_id=view["session_id"],
+                  revision=view["status"]["revision"])
+        self.post(admin, "control", 403, operation="start", session_id=view["session_id"],
+                  revision=view["status"]["revision"])
+        other = guest.get(self.base + "/api/v1/servers", timeout=5).json()["servers"][1]["id"]
+        account = self.admin(other)
+        session = self.post(account, "snapshot", server=other)["session_id"]
+        self.post(account, "control", 403, server=other, operation="start",
+                  session_id=session, revision=view["status"]["revision"])
+
+        def control(op, state):
+            snap = self.post(admin, "snapshot")
+            request = dict(operation=op, session_id=snap["session_id"], revision=snap["status"]["revision"])
+            self.post(admin, "control", 202, **request)
+            self.post(admin, "control", 409, **request)
+            for _ in range(150):
+                status = self.post(admin, "snapshot")["status"]
+                if not status["pending"]:
+                    self.assertEqual(status["state"], state, status)
+                    self.assertIn("Completed", status["result"])
+                    return
+                time.sleep(0.1)
+            self.fail(op)
+
+        control("start", "running")
+        control("backup", "running")
+        backup, = (self.state / "backups").glob("*.zip")
+        world = self.state / "game/saves/World.zip"
+        self.assertEqual(world.read_bytes(), backup.read_bytes())
+        control("restart", "running")
+        control("stop", "stopped")
+        before = world.read_bytes()
+        self.stop()
+        admin = self.launch_host()
+        self.assertEqual(world.read_bytes(), before)
+        self.assertEqual(self.post(admin, "snapshot")["status"]["state"], "stopped")
+
+    def test_host_browser(self):
+        self.stage_host()
+        self.launch_host()
+        with sync_playwright() as runtime:
+            for engine, width in [(runtime.chromium, 390), (runtime.webkit, 1160)]:
+                with self.subTest(engine=engine.name):
+                    browser = engine.launch()
+                    try:
+                        page = browser.new_page(viewport={"width": width, "height": 850})
+                        page.set_default_timeout(15000)
+                        page.goto(self.base + "/play")
+                        button = lambda label: page.get_by_role("button", name=label, exact=True)
+                        button("Open viewer").click()
+                        button("Request admin access").wait_for()
+                        self.assertEqual(button("Start").count(), 0)
+                        button("Sign out").click()
+                        page.get_by_label("Server", exact=True).select_option(self.a)
+                        page.locator('input[name="username"]').fill("owner")
+                        page.locator('input[name="password"]').fill(SECRET)
+                        button("Sign in").click()
+                        button("Start").click()
+                        button("Back up").click()
+                        page.get_by_text("Completed · backup", exact=True).wait_for()
+                        button("Save & stop").click()
+                        page.get_by_text("Completed · stop", exact=True).wait_for()
+                        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                    finally:
+                        browser.close()

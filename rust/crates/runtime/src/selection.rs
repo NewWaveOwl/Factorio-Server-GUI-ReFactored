@@ -28,35 +28,39 @@ impl Instance {
     pub(crate) fn resolve(&self, selection: &Selection) -> io::Result<PathBuf> {
         self.check_directories()?;
         let dir = self.root.join("saves");
-        match selection {
-            Selection::Named(name) => {
-                if !allowed(name) {
-                    return Err(io::ErrorKind::InvalidInput.into());
-                }
-                let path = dir.join(name);
-                regular(&path)?;
-                Ok(path)
+        select_save(&dir, selection)
+    }
+}
+
+pub fn select_save(dir: &Path, selection: &Selection) -> io::Result<PathBuf> {
+    match selection {
+        Selection::Named(name) => {
+            if !allowed(name) {
+                return Err(io::ErrorKind::InvalidInput.into());
             }
-            Selection::Latest => {
-                let mut latest = None;
-                for file in fs::read_dir(&dir)? {
-                    let file = file?;
-                    let Ok(name) = file.file_name().into_string() else {
-                        continue;
-                    };
-                    if !file.file_type()?.is_file() || !allowed(&name) {
-                        continue;
-                    }
-                    // Match Go's ListSavesInDir: newest first, then ascending UTF-8 name.
-                    let candidate = (Reverse(file.metadata()?.modified()?), name);
-                    if latest.as_ref().is_none_or(|old| &candidate < old) {
-                        latest = Some(candidate);
-                    }
+            let path = dir.join(name);
+            regular(&path)?;
+            Ok(path)
+        }
+        Selection::Latest => {
+            let mut latest = None;
+            for file in fs::read_dir(dir)? {
+                let file = file?;
+                let Ok(name) = file.file_name().into_string() else {
+                    continue;
+                };
+                if !file.file_type()?.is_file() || !allowed(&name) {
+                    continue;
                 }
-                latest
-                    .map(|(_, name)| dir.join(name))
-                    .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no saves available"))
+                // Match Go's ListSavesInDir: newest first, then ascending UTF-8 name.
+                let candidate = (Reverse(file.metadata()?.modified()?), name);
+                if latest.as_ref().is_none_or(|old| &candidate < old) {
+                    latest = Some(candidate);
+                }
             }
+            latest
+                .map(|(_, name)| dir.join(name))
+                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no saves available"))
         }
     }
 }

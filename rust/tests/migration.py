@@ -85,6 +85,20 @@ class Import(Lab):
                     stdin=json.dumps({"username": "owner", "password": SECRET}))
         self.assertEqual(before, fingerprint(target))
 
+    def test_windows_asset_paths_are_rebased_only_on_the_copy(self):
+        with closing(sqlite3.connect(self.db)) as db:
+            db.execute("UPDATE mod_assets SET artifact_path=? WHERE id=1", (r"data\mods\example.zip",))
+            db.commit()
+        self.migrate()
+        with closing(sqlite3.connect(self.copy / "data/sqlite.db")) as db:
+            self.assertEqual(db.execute("SELECT artifact_path FROM mod_assets WHERE id=1").fetchone(),
+                             ("data/mods/example.zip",))
+        with closing(sqlite3.connect(self.db)) as db:
+            db.execute("UPDATE mod_assets SET artifact_path=? WHERE id=1", (r"data\..\data\mods\example.zip",))
+            db.commit()
+        self.dest = self.lab / "unsafe"
+        self.migrate(expected=1)
+
     def test_canonical_destination_and_mixed_roles(self):
         with closing(sqlite3.connect(self.db)) as db:
             for uid, role in [(9, "user"), (10, "viewer"), (11, "owner")]:

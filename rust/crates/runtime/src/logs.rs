@@ -85,7 +85,10 @@ impl Filter {
     pub fn line(&self, line: &str) -> String {
         if line.len() > 2048
             || line.chars().any(char::is_control)
-            || self.secrets.iter().any(|s| line.contains(s.as_ref()))
+            || self
+                .secrets
+                .iter()
+                .any(|s| !s.is_empty() && line.contains(s.as_ref()))
         {
             return "[redacted]".into();
         }
