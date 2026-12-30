@@ -10,6 +10,7 @@ const READER: &str = "fsm-save-reader";
 
 #[derive(PartialEq)]
 struct Stamp {
+    selected: String,
     identity: Handle,
     modified: SystemTime,
     size: u64,
@@ -23,10 +24,11 @@ impl Stamp {
             return Err(Error::invalid(INVALID));
         }
         let source = host.fleet.report_source(&host.id)?;
+        let selected = activity.selected.clone();
         drop(activity);
         let name = source
             .as_ref()
-            .map_or("World.zip", |(name, _)| name.as_str());
+            .map_or(selected.as_str(), |(name, _)| name.as_str());
         let path = files::file(&host.root, &format!("game/saves/{name}"), INVALID)?;
         let file = fs::File::open(&path)?;
         let meta = file.metadata()?;
@@ -35,6 +37,7 @@ impl Stamp {
             return Err(Error::invalid(INVALID));
         }
         Ok(Self {
+            selected,
             identity,
             modified: meta.modified()?,
             size: meta.len(),
@@ -70,9 +73,10 @@ impl Reports {
             State::Ready(source, value) if Some(source) == stamp.as_ref() => {
                 status["saved_report"] = value.clone();
             }
-            State::Ready(_, value)
-                if status["state"] == "saving"
-                    || (status["state"] == "running" && stamp.is_some()) =>
+            State::Ready(source, value)
+                if status["selected"] == source.selected
+                    && (status["state"] == "saving"
+                        || (status["state"] == "running" && stamp.is_some())) =>
             {
                 status["saved_report"] = value.clone();
                 status["saved_report"]["refreshing"] = true.into();
@@ -119,7 +123,7 @@ fn read(root: &Path, memory: u32, reader: &mut Option<Reader>, stamp: &Stamp) ->
         *reader = Some(Reader::new(root, memory)?);
     }
     let mut report = reader.as_ref().unwrap().sample(&stamp.path)?;
-    report["autosave"] = (stamp.path.file_name().unwrap() != "World.zip").into();
+    report["autosave"] = (stamp.path.file_name().unwrap() != stamp.selected.as_str()).into();
     report["saved_at"] = stamp
         .modified
         .duration_since(UNIX_EPOCH)

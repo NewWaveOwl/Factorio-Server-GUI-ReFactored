@@ -35,6 +35,9 @@ pub enum Screen {
     Dashboard,
     Users,
     Maintenance,
+    MapDesigner,
+    NewServer,
+    SwitchWorld,
     Help,
     Request,
     Password,
@@ -55,6 +58,7 @@ pub struct LiveVm {
     pub snapshot: RwSignal<Value>,
     pub status: RwSignal<Value>,
     pub trend: RwSignal<Trend>,
+    pub map_catalog: RwSignal<Value>,
     pub panel: RwSignal<Value>,
     pub screen: RwSignal<Screen>,
     pub notice: RwSignal<String>,
@@ -77,6 +81,7 @@ impl LiveVm {
             snapshot: RwSignal::new(Value::Null),
             status: RwSignal::new(Value::Null),
             trend: RwSignal::new(Trend::default()),
+            map_catalog: RwSignal::new(Value::Null),
             panel: RwSignal::new(Value::Null),
             screen: RwSignal::new(Screen::Dashboard),
             notice: RwSignal::new(String::new()),
@@ -166,6 +171,7 @@ impl LiveVm {
         }
         self.notice.set(String::new());
         self.panel.set(Value::Null);
+        self.map_catalog.set(Value::Null);
         self.screen.set(screen);
     }
 
@@ -416,6 +422,51 @@ impl LiveVm {
         });
     }
 
+    pub fn world(self, operation: &str, mut input: Value) {
+        input["operation"] = operation.into();
+        input["new_server"] = (self.screen.get_untracked() == Screen::NewServer).into();
+        input["session_id"] = self.snapshot.with_untracked(|s| s["session_id"].clone());
+        input["revision"] = self.status.with_untracked(|s| s["revision"].clone());
+        self.submit("world", input);
+    }
+
+    pub fn design(self, new_server: bool) {
+        if self.busy.get_untracked() {
+            return;
+        }
+        self.show(if new_server {
+            Screen::NewServer
+        } else {
+            Screen::MapDesigner
+        });
+        self.world("discover", json!({}));
+    }
+
+    fn world_result(self, value: Value) {
+        if value["created_server"] == true {
+            self.select(value["instance"].as_str().unwrap_or_default().to_owned());
+            self.directory();
+            self.notice
+                .set("Server created. Sign in with its new owner account to start it.".into());
+            return;
+        }
+        if value["catalog"].is_object() {
+            self.map_catalog.set(value["catalog"].clone());
+        } else if value["preview"].is_string() {
+            self.panel.set(value);
+        } else {
+            self.show(Screen::Dashboard);
+            let _ = window().location().set_hash("#saves");
+            let message = if let Some(name) = value["created"].as_str() {
+                format!("Created {name}. Select it to switch worlds.")
+            } else {
+                "Backup verified. World selected. Press Start when ready.".to_owned()
+            };
+            self.notice.set(message);
+        }
+        self.refresh_now();
+    }
+
     pub fn submit(self, action: &'static str, mut data: Value) {
         if self.busy.get_untracked() {
             return;
@@ -483,6 +534,26 @@ impl LiveVm {
                     } else {
                         self.challenge.set(value);
                     }
+                }
+                Ok(value) if action == "world" => self.world_result(value),
+                Err(status) if action == "world" => {
+                    let settings_error = status == 400
+                        && data["operation"] == "create"
+                        && data["new_server"] == true;
+                    if data["operation"] != "switch" && !settings_error {
+                        self.panel.set(Value::Null);
+                    }
+                    if status == 409 && data["operation"] != "switch" {
+                        self.map_catalog.set(Value::Null);
+                    }
+                    self.notice.set(match status{
+                        409=>"Game or selection changed, name or port already in use, or preview expired. Check the selection and rediscover map settings.",
+                        403=>"Only local administrators can manage worlds. Check your session.",
+                        400=>"Check the world settings, memory limit, name, passwords and game installation.",
+                        413=>"Too many custom control settings for one request.",
+                        _=>"Game job could not be confirmed. Check the server and save lists before retrying.",
+                    }.into());
+                    self.refresh_now();
                 }
                 Ok(_) if action == "control" => self.refresh_now(),
                 Err(409) if action == "control" && data["operation"] == "retry" => {

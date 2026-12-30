@@ -240,10 +240,16 @@ impl Fleet {
 
     pub fn select(&self, id: &str, selection: Selection) -> io::Result<()> {
         let mut server = self.member(id)?.reserve()?;
-        if !matches!(server.state()?, State::Stopped | State::Failed) {
+        let state = server.state()?;
+        if !matches!(state, State::Stopped | State::Failed) {
             return Err(io::ErrorKind::WouldBlock.into());
         }
         server.instance.resolve(&selection)?;
+        // The reaped process failed on the previous selection. A different
+        // world has no current process and should start in Stopped.
+        if state == State::Failed && selection != server.selection {
+            server.game = None;
+        }
         server.selection = selection;
         Ok(())
     }

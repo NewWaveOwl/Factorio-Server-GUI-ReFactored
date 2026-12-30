@@ -1,4 +1,6 @@
-# M8 · One Windows game under Rust supervision
+# M8 · Windows games under Rust supervision
+
+The initial import stages one primary server. Local administrators can then [create independent servers and preview, create and switch maps](WORLDS.md#hosted-dashboard). Before manager maintenance, stop all games and preserve the entire host directory. For recovery check the active selection in each server’s `active-world.json` when present.
 
 Factorio still runs the operator's pinned binary with the same mods. The Rust manager owns the process, loopback RCON, game saves, backup timer and private dashboard. The standard `dashboard serve` command remains read-only for games. Never point both managers at one working directory.
 

@@ -1,5 +1,42 @@
 # M4 · Backups, recovery and world management
 
+## Hosted dashboard
+
+In a staged Windows **dashboard host**, sign in locally as an owner or administrator. A loopback SSH tunnel works. Viewer sessions, shared network access and the read-only dashboard service cannot submit game jobs.
+
+### Create a map
+
+1. Open **Saves & Backups → + New map**. The host discovers the installed planets and their available controls in a temporary working directory.
+2. Enter a name using letters, numbers, spaces, hyphens or underscores. The filename will be `Map-<name>.zip`. Choose a planet and seed, adjust dimensions or starting area, and choose peaceful mode if desired. Blank resource rows keep the game defaults.
+3. Choose **Preview map**. Factorio renders a 512 × 512 preview. The preview expires after 15 minutes. Changes to the map settings require a new preview. If installed game data changes, choose **Discover settings** and preview again. Another administrator’s discovery or preview on the same server also replaces the pending preview.
+4. Choose **Create map**. The generator validates the new ZIP and publishes it under an unused name. The active world stays selected. Factorio supports previewing other planets, but the creation command here supports only Nauvis.
+
+### Switch the active world
+
+Select a managed save under **Saves & Backups** and choose **Switch world**. If the game is running, first coordinate downtime with the players and use **Save & stop**. Wait for **Stopped**, review both names, then choose **Back up & switch**. After confirmation, choose **Start**. To return to the earlier world repeat these steps with its original entry.
+
+The initial save is `World.zip`. New saves live alongside it in `game/saves`. A successful switch records the exact filename in `active-world.json` after validating the destination and backing up the outgoing world. The manager never selects the newest ZIP automatically at startup. Host snapshots display the host’s own save and backup directories. Autosaves and backups are not switch targets.
+
+If a launch fails, **Failed** allows a switch back to the previous world once the runtime has confirmed the process exited and released ownership. **Unknown** blocks switching. Check for an existing process and resolve ownership before retrying. The normal backup and archive checks still apply.
+
+### Create a server
+
+From the primary server, use **+ Create server** in the server selector or **Saves & Backups**. Choose the current pack or vanilla, preview the new world, then supply a separate UDP port, player limit, memory cap, game password and dashboard owner credentials. The new server uses the same pinned Factorio installation version and inherits the primary bind address. Rehearsal stays on loopback. For an activated host, choose an unused UDP port accessible to your players on that interface. No firewall or VPN settings are changed.
+
+Choose **Create server**, sign into the new instance with its owner account and press **Start**. Each child has its own private account policy, copied installation, mod directory, settings, ownership marker, saves and backups. It starts stopped after a manager restart. The primary host alone honors the boot task’s autostart flag. Children use the same backup interval and save-report setting as the primary. Keep space for installation and mod copies. The primary supports up to 32 additional servers.
+
+Use 0 for unlimited memory. On 64-bit Windows, a nonzero limit must be between 512 and 1048576 MiB. Correcting an invalid memory limit does not require another preview.
+
+### Recover an unavailable server or storage directory
+
+If a child fails its startup checks, the manager keeps its account and UDP port reserved and shows **Unavailable**. Healthy servers remain usable. Check the affected child’s installation, settings, saves and process ownership in `servers/<instance>`. Restore missing files from a verified copy. After repairing the child, restart the manager to repeat validation.
+
+If a running server’s save or backup listing cannot be read, the dashboard identifies the affected directory and keeps game controls available. Restore storage access and refresh the dashboard. Operations that need the missing files may still fail.
+
+Before stopping or upgrading the manager, save and stop **every** running server. Preserve the full host tree, including `servers`, any `active-world.json` files, the SQLite database and the manager key. Dashboard account exports alone do not contain the playable worlds. Older single-world binaries ignore named selections and additional servers. Avoid starting one against this updated state.
+
+## Offline lab
+
 Use this workflow as the local administrator of **both** instances in a new private lab. Each invocation reads one JSON object from stdin and prints one JSON result. The manager takes an exclusive file lock for the transaction. The lab has its own index, instance directories, recovery vault, exports and temporary game jobs.
 
 Keep the entire lab and copied installation private. Use trusted disposable game and mod directories outside the lab. The game and mods can run native or scripted code. Never point this at a live manager, service directory or a production save. Do not forward requests from a browser. Network authorization, viewer projections and live data binding remain integration work.

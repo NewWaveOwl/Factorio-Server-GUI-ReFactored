@@ -13,7 +13,7 @@ from fixtures import SECRET, generate, write_json
 
 class HostedGame:
     def stage_host(self, selection="Load Latest", reports=False):
-        from worlds import archive
+        from worlds import archive, pack
         source, lab = self.root / "source", self.root / "lab"
         generate(source)
         catalog = source / "servers/servers.json"
@@ -25,7 +25,7 @@ class HostedGame:
         shutil.copy2(TARGET / ("lab-engine" + SUFFIX), source / paths["factorio_binary"])
         write_json(source / paths["version_dir"] / "data/server-settings.example.json", {})
         archive(source / paths["saves_dir"] / "Selected.zip")
-        (source / paths["mods_dir"] / "lab-fixture").touch()
+        pack(source / paths["mods_dir"], False)
         if reports:
             from telemetry import publish
             publish(source / paths["mods_dir"], 600, 228)
@@ -55,7 +55,8 @@ class HostedGame:
         # A newer save arrived after Go rendered its selection label.
         self.stage_host("Load Latest (A.zip)")
         snapshot = self.post(self.launch_host(), "snapshot")
-        self.assertEqual(snapshot["server"]["selected"], "Load Latest")
+        self.assertEqual(snapshot["server"]["import_selection"], "Load Latest")
+        self.assertEqual(snapshot["server"]["selected"], "World.zip")
 
     def host_control(self, admin, operation, state, outcome="Completed"):
         snap = self.post(admin, "snapshot")
@@ -177,6 +178,16 @@ class HostedGame:
         report(first["saved_at"])
         self.host_control(admin, "stop", "stopped")
         self.assertEqual(mods, fingerprint(game / "mods"))
+        self.world(admin, "discover")
+        draft = self.draft()
+        preview = self.world(admin, "preview", **draft)
+        created = self.world(admin, "create", preview=preview["preview"], **draft)["created"]
+        self.world(admin, "switch", name=created)
+        os.utime(game / "saves" / created, (1_600_000_100,) * 2)
+        self.host_control(admin, "start", "running")
+        self.assertEqual(report()["saved_at"], 1_600_000_100)
+        self.host_control(admin, "stop", "stopped")
+        self.world(admin, "switch", name="World.zip")
         world.write_bytes(b"invalid")
         self.assertNotIn("saved_report", self.post(guest, "snapshot")["status"])
 

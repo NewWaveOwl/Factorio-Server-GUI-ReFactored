@@ -106,16 +106,30 @@ pub(super) fn toolbar(
     signed: bool,
     elevated: bool,
 ) -> impl IntoView {
-    let hosted = Memo::new(move |_| elevated && vm.status.with(|s| s["source"] == "host"));
+    let hosted = Memo::new(move |_| {
+        elevated
+            && vm
+                .status
+                .with(|s| s["source"] == "host" && s["recovery_required"] != true)
+    });
     view! {
         <div class="toolbar">
             <div class="server-picker"><Icon name="Server"/>
                 <select aria-label="Server" disabled=move ||vm.busy.get()
-                    on:change=move |ev|vm.select(event_target_value(&ev))>
+                    on:change=move |ev|{
+                        let id=event_target_value(&ev);
+                        if id=="create-server"{
+                            event_target::<web_sys::HtmlSelectElement>(&ev).set_value(&vm.instance.get_untracked());
+                            vm.design(true)
+                        }else{vm.select(id)}
+                    }>
                     {move ||vm.list.get()["servers"].as_array().into_iter().flatten().map(|s|{
                         let id=text(s,"id");
                         view!{<option value=id.clone() selected=vm.instance.get()==id>{text(s,"label")}</option>}
                     }).collect_view()}
+                    {move ||vm.snapshot.with(|d|(d["worlds"]["primary"]==true).then(||view!{
+                        <option value="create-server">"+ Create server"</option>
+                    }))}
                 </select>
 
                 <Icon name="ChevronDown1"/>
@@ -139,6 +153,13 @@ pub(super) fn toolbar(
             Refresh::Fetching=>"Refreshing…".to_owned(),
             Refresh::Idle=>vm.notice.get(),
         }}</div>
+        {move ||vm.status.with(|s|(s["recovery_required"]==true).then(||view!{
+            <div class="notice" role="alert">"Server unavailable. An administrator must check its files and process ownership before restarting the manager."</div>
+        }))}
+        {move ||vm.snapshot.with(|s|s["storage_errors"].as_array().into_iter().flatten()
+            .filter_map(Value::as_str).map(|area|view!{
+                <div class="notice" role="alert">{format!("Cannot list {area}. Check storage and refresh. Game controls remain available.")}</div>
+            }).collect_view())}
         {move ||(hosted.get() && (vm.screen.get()!=Screen::Dashboard || route.get().page!=Page::Overview)).then(||view!{
             <div class="notice" role="status">{move ||vm.status.with(result)}</div>
         })}

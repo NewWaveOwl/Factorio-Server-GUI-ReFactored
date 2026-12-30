@@ -22,11 +22,13 @@ pub struct FileInfo {
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct Summary {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) child_port: Option<u16>,
     pub name: String,
     version: String,
     selected: String,
     prototypes: Option<u64>,
-    mods: Option<BTreeMap<String, String>>,
+    pub(super) mods: Option<BTreeMap<String, String>>,
     saves: Vec<FileInfo>,
     backups: Vec<FileInfo>,
 }
@@ -37,6 +39,20 @@ pub struct Instance {
     pub icons: super::icons::Icons,
 }
 impl Summary {
+    pub(super) fn child(
+        name: String,
+        version: String,
+        port: u16,
+        mods: BTreeMap<String, String>,
+    ) -> Self {
+        Self {
+            name,
+            version,
+            child_port: Some(port),
+            mods: Some(mods),
+            ..Default::default()
+        }
+    }
     pub fn local() -> Self {
         Self {
             name: "Local preview".into(),
@@ -45,7 +61,7 @@ impl Summary {
     }
 }
 
-fn archives(directory: &Path) -> Result<Vec<FileInfo>> {
+pub(super) fn archives(directory: &Path) -> Result<Vec<FileInfo>> {
     let mut list = Vec::new();
     for entry in fs::read_dir(directory)? {
         let entry = entry?;
@@ -185,6 +201,7 @@ pub async fn read(
         let mut icons = super::icons::Icons::default();
         instances.push(Instance {
             summary: Summary {
+                child_port: None,
                 name,
                 prototypes: cache.as_deref().zip(active.as_ref()).and_then(|(c, m)| {
                     prototypes(c, &root, &server, m, include_icons.then_some(&mut icons)).ok()

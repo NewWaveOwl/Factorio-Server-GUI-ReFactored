@@ -42,8 +42,15 @@ struct Control {
     richness: Option<f64>,
 }
 
+impl Draft {
+    // --map-preview-planet has no equivalent on --create.
+    pub(crate) fn creatable(&self) -> bool {
+        self.planet == "nauvis"
+    }
+}
+
 impl Catalog {
-    fn read(dir: &Path) -> Check<Self> {
+    pub(crate) fn read(dir: &Path) -> Check<Self> {
         let file = files::file(dir, "script-output/data-raw-dump.json", MISSING)?;
         if file.metadata().disk()?.len() > 256 * 1024 * 1024 {
             return Err("prototype dump too large");
@@ -73,7 +80,7 @@ impl Catalog {
         Ok(Self { planets })
     }
 
-    fn validate(&self, draft: &Draft) -> Check<()> {
+    pub(crate) fn validate(&self, draft: &Draft) -> Check<()> {
         let controls = self
             .planets
             .get(&draft.planet)
@@ -100,7 +107,7 @@ impl Catalog {
     }
 }
 
-fn image(dir: &Path) -> Check<Vec<u8>> {
+pub(crate) fn image(dir: &Path) -> Check<Vec<u8>> {
     let file = files::file(dir, "preview.png", MISSING)?;
     if file.metadata().disk()?.len() > 8 * 1024 * 1024 {
         return Err("preview too large");
@@ -163,7 +170,7 @@ impl Lab {
             }
             // Factorio's --map-preview-planet has no matching --create flag.
             // A non-starting planet must never silently create the default map.
-            if draft.planet != "nauvis" {
+            if !draft.creatable() {
                 return Err("this planet is preview only");
             }
             let vault = self.vault()?;
@@ -196,6 +203,6 @@ impl Lab {
         temp.persist_noclobber(dir.join(&file)).disk()?;
         self.edit(s)?.preview = Some(token.clone());
         self.commit()?;
-        Ok(json!({"preview":token,"image":file,"creation_supported":draft.planet=="nauvis"}))
+        Ok(json!({"preview":token,"image":file,"creation_supported":draft.creatable()}))
     }
 }

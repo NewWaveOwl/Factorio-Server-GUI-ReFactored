@@ -1,0 +1,356 @@
+"""Exercise managed worlds through a private dashboard with a scripted engine."""
+import base64
+import os
+import time
+from concurrent.futures import ThreadPoolExecutor
+from playwright.sync_api import expect, sync_playwright
+
+from fixtures import SECRET
+from worlds import preview_png
+
+
+class ManagedWorlds:
+    def world(self, client, op, expected=200, **fields):
+        s = self.post(client, "snapshot")
+        if op == "switch":
+            fields.setdefault("previous", s["status"]["selected"])
+        return self.post(client, "world", expected, session_id=s["session_id"],
+                         revision=s["status"]["revision"], operation=op, **fields)
+
+    def draft(self, name="Frontier"):
+        settings = dict(seed=123, width=0, height=0, starting_area=1, peaceful_mode=False,
+                        autoplace_controls={"coal": dict(size=1, frequency=1, richness=2)})
+        return dict(name=name, draft=dict(planet="nauvis", settings=settings))
+
+    def test_world_selection(self):
+        self.stage_host()
+        admin = self.launch_host()
+        guest = self.client()
+        self.post(guest, "view")
+        self.assertNotIn("worlds", self.post(guest, "snapshot"))
+        self.world(guest, "discover", 403)
+        self.post(admin, "world", 403, operation="discover", session_id="other")
+        self.post(admin, "world", 409, operation="discover", revision="old",
+                  session_id=self.post(admin, "snapshot")["session_id"])
+        snap = self.post(admin, "snapshot")
+        self.assertEqual(snap["worlds"]["choices"], ["World.zip"])
+        self.assertEqual(len(snap["server"]["backups"]), 0)
+        catalog = self.world(admin, "discover")["catalog"]
+        self.assertEqual(catalog["planets"]["nauvis"], {"coal": True})
+        self.world(admin, "preview", 400, **self.draft("../bad"))
+        request = self.draft()
+        self.world(admin, "create", 409, **request)
+        preview = self.world(admin, "preview", **request)
+        self.assertEqual(base64.b64decode(preview["image"].split(",")[1]), preview_png())
+        self.world(admin, "create", 409, preview=preview["preview"], **self.draft("Other"))
+        self.world(admin, "create", preview=preview["preview"], **request)
+        self.world(admin, "preview", 409, **request)
+        saves = self.state / "game/saves"
+        original = (saves / "World.zip").read_bytes()
+        generated = saves / "Map-Frontier.zip"
+        self.assertNotEqual(generated.read_bytes(), original)
+        self.world(admin, "switch", 409, name="../World.zip")
+        self.world(admin, "switch", 409, name=generated.name, previous="Map-Stale.zip")
+        self.world(admin, "switch", name=generated.name)
+        self.assertEqual(next((self.state / "backups").glob("*.zip")).read_bytes(), original)
+        self.stop()
+        admin = self.launch_host()
+        self.assertEqual(self.post(admin, "snapshot")["server"]["selected"], generated.name)
+        self.host_control(admin, "start", "running")
+        self.world(admin, "switch", 409, name="World.zip")
+        self.host_control(admin, "backup", "running")
+        self.assertIn(generated.read_bytes(), [f.read_bytes() for f in (self.state / "backups").glob("*.zip")])
+        self.host_control(admin, "stop", "stopped")
+        self.assertEqual((saves / "World.zip").read_bytes(), original)
+        self.world(admin, "switch", name="World.zip")
+        generated.write_bytes(b"damaged")
+        self.world(admin, "switch", 400, name=generated.name)
+        self.assertEqual(self.post(admin, "snapshot")["server"]["selected"], "World.zip")
+
+    def test_world_failed_launch_allows_safe_rollback(self):
+        self.stage_host()
+        admin = self.launch_host()
+        self.world(admin, "discover")
+        request = self.draft()
+        preview = self.world(admin, "preview", **request)
+        name = self.world(admin, "create", preview=preview["preview"], **request)["created"]
+        self.world(admin, "switch", name=name)
+        game = self.state / "game"
+        marker = game / ".runtime-owner"
+        signal = game / "exit-fixture"
+        signal.touch()
+        snap = self.post(admin, "snapshot")
+        self.post(admin, "control", 202, operation="start", session_id=snap["session_id"],
+                  revision=snap["status"]["revision"])
+        for _ in range(100):
+            if self.post(admin, "snapshot")["status"]["state"] == "failed":
+                break
+            time.sleep(0.1)
+        else:
+            self.fail("fixture did not exit")
+        self.assertFalse(marker.exists())
+        signal.unlink()
+        marker.touch()
+        self.world(admin, "switch", 409, name="World.zip")
+        marker.unlink()
+        self.world(admin, "switch", name="World.zip")
+        self.assertEqual(self.post(admin, "snapshot")["status"]["state"], "stopped")
+        self.assertEqual(len(list((self.state / "backups").glob("*.zip"))), 2)
+        self.host_control(admin, "start", "running")
+        self.host_control(admin, "stop", "stopped")
+
+    def test_preview_rejects_changed_game_data(self):
+        self.stage_host()
+        admin = self.launch_host()
+        data = self.state / "install/data/base"
+        data.mkdir(exist_ok=True)
+        prototype = data / "data.lua"
+        for server in (False, True):
+            prototype.write_bytes(b"-- old")
+            stamp = prototype.stat()
+            self.world(admin, "discover", new_server=server)
+            request = dict(**self.draft(), new_server=server)
+            preview = self.world(admin, "preview", **request)
+            prototype.write_bytes(b"-- new")
+            os.utime(prototype, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+            self.world(admin, "create", 409, preview=preview["preview"], **request)
+            self.assertFalse((self.state / "game/saves/Map-Frontier.zip").exists())
+            self.assertFalse((self.state / "servers").exists())
+
+    def test_storage_failure_preserves_game_controls(self):
+        self.stage_host()
+        admin = self.launch_host()
+        self.host_control(admin, "start", "running")
+        backups = self.state / "backups"
+        backups.rename(self.state / "offline")
+        snap = self.post(admin, "snapshot")
+        self.assertEqual(snap["storage_errors"], ["backups"])
+        self.assertEqual(snap["server"]["backups"], [])
+        self.assertEqual(snap["worlds"]["choices"], ["World.zip"])
+        self.assertEqual(snap["status"]["state"], "running")
+        self.host_control(admin, "stop", "stopped")
+        (self.state / "offline").rename(backups)
+        self.assertEqual(self.post(admin, "snapshot")["storage_errors"], [])
+
+    def test_world_designer_browser(self):
+        self.stage_host()
+        self.launch_host()
+        with sync_playwright() as runtime:
+            for engine, width in [(runtime.chromium, 1360), (runtime.webkit, 390)]:
+                with self.subTest(engine=engine.name):
+                    browser = engine.launch()
+                    try:
+                        self.design_world(browser, width)
+                    finally:
+                        browser.close()
+
+    def design_world(self, browser, width):
+        page = browser.new_page(viewport={"width": width, "height": 900})
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.set_default_timeout(12000)
+        page.goto(self.base + "/play")
+        button = lambda name: page.get_by_role("button", name=name, exact=True)
+        label = lambda name: page.get_by_label(name, exact=True)
+        fit = lambda: self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        saves = page.get_by_role("link", name="Saves & Backups", exact=True)
+        button("Open viewer").click()
+        saves.click()
+        self.assertEqual(button("+ New map").count(), 0)
+        self.assertEqual(button("+ Create server").count(), 0)
+        button("Sign out").click()
+        label("Username").fill("owner")
+        label("Password").fill(SECRET)
+        button("Sign in").click()
+        saves.click()
+        button("+ New map").click()
+        planet = page.get_by_role("combobox", name="Planet", exact=True)
+        planet.wait_for()
+        label("Map name").fill(f"Rail {width}")
+        planet.select_option("ice")
+        label("snow size").fill("1.5")
+        self.assertEqual(label("snow richness").count(), 0)
+        button("Preview map").click()
+        page.get_by_text("This planet supports preview only.").wait_for()
+        self.assertTrue(button("Create map").is_disabled())
+        planet.select_option("nauvis")
+        label("coal richness").fill("1.7")
+        button("Preview map").click()
+        page.get_by_role("img", name="Generated terrain preview").wait_for()
+        expect(page.locator("img.map-image")).to_have_js_property("naturalWidth", 512)
+        fit()
+        button("Randomize").click()
+        self.assertTrue(button("Create map").is_disabled())
+        button("Preview map").click()
+        button("Create map").click()
+        page.get_by_role("button", name=f"Map-Rail {width}.zip", exact=False).click()
+        button("Switch world").click()
+        button("Back up & switch").click()
+        page.locator(".inspector h3").filter(has_text=f"Map-Rail {width}.zip").wait_for()
+        page.get_by_text("Active world", exact=True).wait_for()
+        fit()
+        if width == 1360:
+            signal = self.state / "game/exit-fixture"
+            signal.touch()
+            button("Start").click()
+            page.locator(".toolbar .status").filter(has_text="failed").wait_for()
+            signal.unlink()
+            page.get_by_role("button", name="World.zip", exact=False).click()
+            button("Switch world").click()
+            button("Back up & switch").click()
+            page.locator(".toolbar .status").filter(has_text="stopped").wait_for()
+            page.locator(".inspector h3").filter(has_text="World.zip").wait_for()
+            page.get_by_text("Active world", exact=True).wait_for()
+            label("Server").select_option("create-server")
+            label("Server name").fill("Northern Rail")
+            planet.wait_for()
+            label("Owner username").fill("railowner")
+            label("Game password").fill("rail-player-secret")
+            label("New password").fill(SECRET)
+            label("Confirm password").fill(SECRET)
+            button("Preview map").click()
+            label("Memory (MiB)").fill("256")
+            button("Create server").click()
+            page.get_by_text("Use 0 for unlimited memory", exact=False).wait_for()
+            self.assertTrue(button("Create server").is_enabled())
+            label("Memory (MiB)").fill("0")
+            button("Create server").click()
+            page.get_by_text("Server created.", exact=False).wait_for()
+            label("Username").fill("railowner")
+            label("Password").fill(SECRET)
+            button("Sign in").click()
+            page.locator("footer").filter(has_text="Northern Rail").wait_for()
+            button("Start").wait_for()
+        self.assertFalse(errors, errors)
+
+    def child_request(self, admin, name="Another"):
+        self.world(admin, "discover", new_server=True)
+        req = dict(**self.draft(name), new_server=True)
+        preview = self.world(admin, "preview", **req)
+        info = self.post(admin, "snapshot")["worlds"]
+        req.update(preview=preview["preview"], username="second", password=SECRET,
+                   confirm=SECRET, game_password="private-game", players=8, memory=0, port=info["next_port"])
+        return req
+
+    def test_child_rejects_mod_changes_during_install_copy(self):
+        self.stage_host()
+        # Leave enough work in the installation copy for the writer to run
+        # even with a small scripted executable on a cached filesystem.
+        (self.state / "install/padding").write_bytes(bytes(2 * 1024 * 1024))
+        admin = self.launch_host()
+        children = self.state / "servers"
+        mods = self.state / "game/mods"
+        before = admin.get(self.base + "/api/v1/servers", timeout=5).json()["servers"]
+        for name, change in [
+            ("mod-settings.dat", b"changed startup settings"),
+            ("mod-list.json", b'{"mods":[{"name":"base","enabled":false}]}'),
+            ("mod-list.json", None),
+        ]:
+            with self.subTest(name=name, removed=change is None):
+                path = mods / name
+                original = path.read_bytes() if path.exists() else None
+                request = self.child_request(admin)
+                try:
+                    self.change_pack_during_copy(admin, request, children, path, change)
+                finally:
+                    if original is None:
+                        path.unlink(missing_ok=True)
+                    else:
+                        path.write_bytes(original)
+                self.assertEqual(list(children.iterdir()), [])
+                self.assertEqual(admin.get(self.base + "/api/v1/servers", timeout=5).json()["servers"], before)
+                self.assertEqual(self.post(admin, "snapshot")["worlds"]["next_port"], request["port"])
+
+    def change_pack_during_copy(self, admin, request, children, path, change):
+        with ThreadPoolExecutor(1) as pool:
+            result = pool.submit(self.world, admin, "create", 409, **request)
+            deadline = time.monotonic() + 15
+            while not any(children.glob("*/install")):
+                self.assertFalse(result.done(), "missed the child installation copy")
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(0.001)
+            if change is None:
+                path.unlink()
+            else:
+                path.write_bytes(change)
+            result.result()
+
+    def test_damaged_child_isolated_until_repaired(self):
+        self.stage_host()
+        admin = self.launch_host()
+        request = self.child_request(admin)
+        child = self.world(admin, "create", **request)["instance"]
+        sibling = self.world(admin, "create", **self.child_request(admin, "Sibling"))["instance"]
+        self.stop()
+        save = self.state / "servers" / child / "game/saves/World.zip"
+        save.rename(save.with_suffix(".missing"))
+        admin = self.launch_host()
+        self.host_control(admin, "start", "running")
+        self.host_control(admin, "stop", "stopped")
+        self.assertNotEqual(self.post(admin, "snapshot")["worlds"]["next_port"], request["port"])
+        healthy = self.client()
+        self.post(healthy, "login", server=sibling, username="second", password=SECRET)
+        self.assertEqual(self.post(healthy, "snapshot", server=sibling)["worlds"]["choices"], ["World.zip"])
+        other = self.client()
+        self.post(other, "login", server=child, username="second", password=SECRET)
+        snap = self.post(other, "snapshot", server=child)
+        self.assertTrue(snap["status"]["recovery_required"])
+        self.assertEqual(snap["status"]["state"], "unavailable")
+        self.assertNotIn("worlds", snap)
+        self.post(other, "control", 403, server=child, operation="start", session_id=snap["session_id"])
+        self.post(other, "world", 403, server=child, operation="discover", session_id=snap["session_id"])
+        with sync_playwright() as runtime:
+            browser = runtime.chromium.launch()
+            try:
+                page = browser.new_page()
+                page.set_default_timeout(12000)
+                page.goto(self.base + "/play")
+                page.get_by_label("Server", exact=True).select_option(child)
+                page.get_by_label("Username", exact=True).fill("second")
+                page.get_by_label("Password", exact=True).fill(SECRET)
+                page.get_by_role("button", name="Sign in", exact=True).click()
+                page.get_by_text("Server unavailable.", exact=False).wait_for()
+                self.assertEqual(page.get_by_role("button", name="Start", exact=True).count(), 0)
+            finally:
+                browser.close()
+        self.stop()
+        save.with_suffix(".missing").rename(save)
+        self.launch_host()
+        other = self.client()
+        self.post(other, "login", server=child, username="second", password=SECRET)
+        self.assertEqual(self.post(other, "snapshot", server=child)["status"]["state"], "stopped")
+
+    def test_create_managed_server(self):
+        self.stage_host()
+        admin = self.launch_host()
+        req = self.child_request(admin)
+        info = self.post(admin, "snapshot")["worlds"]
+        self.world(admin, "create", 400, **dict(req, memory=256))
+        self.world(admin, "create", 400, **dict(req, memory=1048577))
+        self.world(admin, "create", 400, **dict(req, port=int(info["address"].rsplit(":", 1)[1])))
+        self.assertFalse((self.state / "servers").exists())
+        new = self.world(admin, "create", **req)["instance"]
+        self.assertNotEqual(self.post(admin, "snapshot")["worlds"]["next_port"], req["port"])
+        duplicate = self.world(admin, "preview", **self.draft("Another"), new_server=True)
+        self.world(admin, "create", 409, **dict(req, preview=duplicate["preview"]))
+        self.assertEqual([p.name for p in (self.state / "servers").iterdir()], [new])
+        self.assertNotEqual(new, self.a)
+        self.post(admin, "snapshot", 403, server=new)
+        other = self.client()
+        self.post(other, "login", server=new, username="second", password=SECRET)
+        snap = self.post(other, "snapshot", server=new)
+        self.assertEqual(snap["role"], "owner")
+        self.assertFalse(snap["worlds"]["primary"])
+        self.assertEqual(snap["server"]["name"], "Another")
+        self.assertNotIn("private-game", str(snap))
+        self.assertEqual(snap["status"]["state"], "stopped")
+        self.stop()
+        self.launch_host()
+        other = self.client()
+        self.post(other, "login", server=new, username="second", password=SECRET)
+        initial = (self.state / "game/saves/World.zip").read_bytes()
+        self.a = new
+        self.host_control(other, "start", "running")
+        self.host_control(other, "stop", "stopped")
+        self.assertEqual((self.state / "game/saves/World.zip").read_bytes(), initial)
+        self.assertTrue((self.state / "servers" / new / "game/saves/World.zip").is_file())

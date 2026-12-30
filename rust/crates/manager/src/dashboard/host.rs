@@ -1,6 +1,10 @@
 //! One private host per state directory. Only stage reads the imported lab.
 //! Reopening never recopies a world or falls back to another server.
 mod saved;
+mod servers;
+pub(crate) use servers::Job;
+mod worlds;
+use std::collections::BTreeMap;
 mod ticket;
 use super::{Error, HELP, Result, crypto, release, store};
 use crate::{
@@ -130,6 +134,7 @@ pub async fn stage(lab: &Path, root: &Path, id: &str, memory: u32) -> Result<Val
 }
 
 struct Activity {
+    selected: String,
     revision: String,
     pending: Option<String>,
     last: String,
@@ -138,6 +143,10 @@ struct Activity {
 pub struct Host {
     pub id: String,
     pub activated: bool,
+    pub primary: bool,
+    address: String,
+    children: Mutex<BTreeMap<String, servers::Slot>>,
+    generator: Mutex<worlds::Generator>,
     fleet: Fleet,
     root: PathBuf,
     activity: Mutex<Activity>,
@@ -190,6 +199,74 @@ impl Host {
         {
             return Err(Error::invalid(INVALID));
         }
+        let host = Self::load(
+            root.clone(),
+            &receipt,
+            endpoint,
+            interval,
+            reports,
+            autostart,
+            true,
+        )?;
+        let mut ports = BTreeMap::new();
+        for port in store
+            .instances
+            .values()
+            .filter_map(|i| i.summary.child_port)
+        {
+            *ports.entry(port).or_insert(0usize) += 1;
+        }
+        for (child_id, info) in &store.instances {
+            let Some(port) = info.summary.child_port else {
+                continue;
+            };
+            // Never choose a winner for conflicting registrations. Keep every
+            // unavailable child's identity and port reserved until repaired.
+            let child = if ports[&port] == 1 {
+                host.open_child(child_id, port).ok()
+            } else {
+                None
+            };
+            host.children
+                .lock()
+                .unwrap()
+                .insert(child_id.clone(), servers::Slot { port, host: child });
+        }
+        Ok(host)
+    }
+
+    pub fn find(self: &Arc<Self>, id: &str) -> Option<Arc<Self>> {
+        if self.id == id {
+            Some(self.clone())
+        } else {
+            self.children.lock().unwrap().get(id)?.host.clone()
+        }
+    }
+
+    pub fn status_for(self: &Arc<Self>, id: &str) -> Option<Value> {
+        if let Some(host) = self.find(id) {
+            return Some(host.status());
+        }
+        self.children.lock().unwrap().contains_key(id).then(|| {
+            json!({
+                "source":"host","state":"unavailable","recovery_required":true
+            })
+        })
+    }
+
+    fn load(
+        root: PathBuf,
+        receipt: &Value,
+        endpoint: Option<SocketAddrV4>,
+        interval: u32,
+        reports: bool,
+        autostart: bool,
+        primary: bool,
+    ) -> Result<Arc<Self>> {
+        let id = receipt["instance"]
+            .as_str()
+            .ok_or(Error::invalid(INVALID))?
+            .to_owned();
         let memory = receipt["memory"]
             .as_u64()
             .and_then(|n| n.try_into().ok())
@@ -203,20 +280,29 @@ impl Host {
             memory,
             endpoint,
         )?;
+        let selected = worlds::selection(&root)?;
         let mut fleet = Fleet::default();
         fleet.register(
             &id,
             instance,
-            Selection::Named("World.zip".into()),
+            Selection::Named(selected.clone()),
             Policy::default(),
         )?;
         Ok(Arc::new(Self {
             id,
             activated: endpoint.is_some(),
+            primary,
+            address: receipt["endpoint"]
+                .as_str()
+                .ok_or(Error::invalid(INVALID))?
+                .into(),
+            children: Mutex::default(),
+            generator: Mutex::default(),
             fleet,
             root,
             reports: reports.then(|| saved::Reports::new(memory)),
             activity: Mutex::new(Activity {
+                selected,
                 revision: crypto::token(),
                 pending: None,
                 last: String::new(),
