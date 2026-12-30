@@ -77,6 +77,42 @@ fn setup(dir: &Path, cap: u32) -> (Instance, Game) {
 }
 
 #[test]
+fn disconnect_save_cannot_authorize_a_later_replacement_or_corrupt_archive() {
+    for corrupt in [false, true] {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("work");
+        let (instance, mut game) = setup(tmp.path(), 0);
+        let mut logs = game.logs(0);
+        if corrupt {
+            fs::write(dir.join("next.zip"), b"invalid").unwrap();
+        }
+        fs::write(dir.join("last-player-left"), []).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !logs
+            .read()
+            .lines
+            .iter()
+            .any(|line| line.ends_with("Saving finished"))
+        {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // The first poll is deliberately later than the external replacement.
+        if !corrupt {
+            fs::rename(dir.join("seed.zip"), instance.world()).unwrap();
+        }
+        fs::write(dir.join("next.zip"), archive(b"new progress")).unwrap();
+        let before = fs::read(instance.world()).unwrap();
+        assert!(game.save().is_err());
+        assert!(game.stop().is_err());
+        assert_eq!(fs::read(instance.world()).unwrap(), before);
+        assert!(!dir.join("quit").exists());
+        fs::write(dir.join("exit-fixture"), []).unwrap();
+        wait_for_state(&mut game, State::Failed);
+    }
+}
+
+#[test]
 fn two_games_save_independently_and_report_effective_caps() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
