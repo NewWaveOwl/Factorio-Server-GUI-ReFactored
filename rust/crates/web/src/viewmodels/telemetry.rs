@@ -92,15 +92,23 @@ pub struct Series {
 
 impl Series {
     pub fn new(flow: &Value, ticks: &Value) -> Self {
+        let peak = Self::peak(flow);
+        Self::scaled(flow, ticks, peak)
+    }
+
+    pub fn peak(flow: &Value) -> f64 {
+        rows(&flow["rates"])
+            .iter()
+            .flat_map(rows)
+            .map(number)
+            .fold(f64::EPSILON, f64::max)
+    }
+
+    pub fn scaled(flow: &Value, ticks: &Value, peak: f64) -> Self {
         let rates = rows(&flow["rates"]);
         let ticks = rows(ticks);
         let first = ticks.first().map(number).unwrap_or_default();
         let span = (ticks.last().map(number).unwrap_or_default() - first).max(1.);
-        let peak = rates
-            .iter()
-            .flat_map(rows)
-            .map(number)
-            .fold(f64::EPSILON, f64::max);
         let paths = std::array::from_fn(|channel| {
             let mut path = String::new();
             // Each interval is horizontal. Missing counters leave a real gap.

@@ -22,6 +22,7 @@ def delayed_diagnostics(case, browser):
     page.goto(case.base)
     sign_in(page)
     with page.expect_request("**/diagnostics"):
+        button(page, "Settings").click()
         button(page, "Maintenance").click()
     users = button(page, "Users & access")
     disabled = users.is_disabled()

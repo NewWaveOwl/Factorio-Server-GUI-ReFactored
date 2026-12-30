@@ -1,4 +1,4 @@
-use super::{Page, text};
+use super::{Icon, Page, text};
 use crate::viewmodels::telemetry::{Icons, Map, Series, rows};
 use leptos::prelude::*;
 use serde_json::Value;
@@ -7,7 +7,29 @@ fn title(area: &Value) -> String {
     format!("{} · {}", text(area, "surface"), text(area, "force"))
 }
 
-fn map(area: &Value, players: &Value, saved: bool) -> impl IntoView + use<> {
+pub(super) fn preview(status: &Value) -> AnyView {
+    let live = &status["telemetry"];
+    let saved = live["schema"] != 1;
+    let report = if saved { &status["saved_report"] } else { live };
+    let players = &live["players"];
+    let areas = rows(&report["areas"]);
+    let focus = rows(players).first().and_then(|p| {
+        areas
+            .iter()
+            .find(|a| p["surface"] == a["surface"] && p["force"] == a["force"])
+    });
+    if let Some(area) = focus.or_else(|| areas.first()) {
+        return map(area, players, saved, true).into_any();
+    }
+    view!{
+        <section class="panel map-panel"><h2><Icon name="Map"/>"Player map"<a class="open-map" href="#map">"Open map"</a></h2>
+            <div class="empty-map">"Terrain unavailable"</div>
+        </section>
+        <section class="panel"><h2><Icon name="Users1"/>"Online players"</h2><p>"Player details unavailable"</p></section>
+    }.into_any()
+}
+
+fn map(area: &Value, players: &Value, saved: bool, preview: bool) -> impl IntoView + use<> {
     let Map {
         land,
         water,
@@ -29,8 +51,11 @@ fn map(area: &Value, players: &Value, saved: bool) -> impl IntoView + use<> {
         })
         .collect_view();
     view! {
-        <section class="panel telemetry">
-            <h2>{heading}<small>{if saved {"Saved terrain".into()} else {format!("{} online",players.len())}}</small></h2>
+        <div class="telemetry map-layout" class:preview=preview>
+            <section class="panel map-panel"><h2><Icon name="Map"/>{heading}
+                {saved.then(||view!{<small>"Saved terrain"</small>})}
+                {preview.then(||view!{<a class="open-map" href="#map">"Open map"</a>})}
+            </h2>
             {(!players.is_empty() || terrain).then(||view!{
                 <div class="scope-map">
                     {terrain.then(||view!{<svg viewBox=format!("0 0 {size} {size}") aria-label="Charted terrain samples">
@@ -39,17 +64,19 @@ fn map(area: &Value, players: &Value, saved: bool) -> impl IntoView + use<> {
                     </svg>})}
                     {markers}
                 </div>
-                {if size == 136 {view!{<p>"136 × 136 tiles around spawn"</p>
+                {(!preview).then(||if size == 136 {view!{<p>"136 × 136 tiles around spawn"</p>
                     <div class="map-key"><span>"Logistics"</span><span>"Machines"</span><span>"Power"</span></div>}.into_any()}
-                else {view!{<p>{if terrain {"136 × 136 tiles · sampled land and water"} else {"Position grid · terrain unavailable"}}</p>}.into_any()}}
+                else {view!{<p>{if terrain {"136 × 136 tiles · sampled land and water"} else {"Position grid · terrain unavailable"}}</p>}.into_any()})}
             })}
             {(saved && !terrain).then(||view!{<p>"No charted terrain in this area"</p>})}
+            </section><section class="panel roster"><h2><Icon name="Users1"/>"Online players"<small>{(!saved).then(||format!("{} online",players.len()))}</small></h2>
+            {saved.then(||view!{<p>"Player details unavailable in saved terrain"</p>})}
             {(!saved && players.is_empty()).then(||view!{<p>"No players online"</p>})}
             <ul>{players.into_iter().enumerate().map(|(i,p)|view!{
-                <li><strong>{format!("{}  {}",i+1,p.name)}</strong>
+                <li><Icon name="User"/><strong>{format!("{}  {}",i+1,p.name)}</strong>
                 <small>{p.coordinates}{p.position.is_none().then_some(" · outside grid")}</small></li>
             }).collect_view()}</ul>
-        </section>
+        </section></div>
     }
 }
 
@@ -72,8 +99,8 @@ fn research(r: &Value, icons: &Icons<'_>) -> impl IntoView + use<> {
         .map(|p| view!{<span class="pack">{icon(icons,"item",&text(p,"name"))}{format!("{} × {}", text(p,"name"), p["amount"])}</span>})
         .collect_view();
     view! {
-        <section class="panel telemetry">
-            <h2>"Research"<small>{text(r,"force")}</small></h2>
+        <section class="panel telemetry wide science">
+            <h2><span class="sprite" style="background-image:url(assets/Lab.png)"></span>"Research"<small>{text(r,"force")}</small></h2>
             {if current.is_empty(){view!{<p>"No active research"</p>}.into_any()}else{
                 view!{
                     <div class="study"><strong>{icon(icons,"technology",&current)}{current}</strong><span>{format!("Level {} · {progress:.1}%",r["level"])}</span></div>
@@ -89,6 +116,11 @@ fn research(r: &Value, icons: &Icons<'_>) -> impl IntoView + use<> {
 
 fn totals(area: &Value, icons: &Icons<'_>) -> impl IntoView + use<> {
     let flows = rows(&area["flows"]);
+    let peak = flows
+        .iter()
+        .flat_map(|f| [f["made"].as_f64(), f["used"].as_f64()])
+        .flatten()
+        .fold(1., f64::max);
     let list = flows
         .iter()
         .map(|flow| {
@@ -97,8 +129,8 @@ fn totals(area: &Value, icons: &Icons<'_>) -> impl IntoView + use<> {
             view! {
                 <li class="flow totals">
                     <strong>{icon(icons,&kind,&name)}{name}</strong>
-                    <span class="made">{flow["made"].as_f64().map(|n| n.to_string())}</span>
-                    <span class="used">{flow["used"].as_f64().map(|n| n.to_string())}</span>
+                    <span class="made" style=format!("--amount:{}%",100.*flow["made"].as_f64().unwrap_or_default()/peak)>{flow["made"].as_f64().map(|n| n.to_string())}</span>
+                    <span class="used" style=format!("--amount:{}%",100.*flow["used"].as_f64().unwrap_or_default()/peak)>{flow["used"].as_f64().map(|n| n.to_string())}</span>
                 </li>
             }
         })
@@ -114,6 +146,46 @@ fn totals(area: &Value, icons: &Icons<'_>) -> impl IntoView + use<> {
             }}
         </section>
     }
+}
+
+// Plot the busiest flows on a shared scale. The table retains every row.
+fn charts(flows: &[Value], ticks: &Value) -> AnyView {
+    let mut ranked: Vec<_> = flows
+        .iter()
+        .filter(|f| {
+            rows(&f["rates"])
+                .iter()
+                .flat_map(rows)
+                .any(Value::is_number)
+        })
+        .collect();
+    ranked.sort_by(|a, b| Series::peak(b).total_cmp(&Series::peak(a)));
+    ranked.truncate(6);
+    let Some(first) = ranked.first() else {
+        return ().into_any();
+    };
+    let peak = Series::peak(first).max(1.);
+    let colors = [
+        "#ff6961", "#90db73", "#54cef5", "#e3a1ff", "#ffc362", "#fff",
+    ];
+    let lines = ranked
+        .into_iter()
+        .zip(colors)
+        .map(|(f, color)| (text(f, "name"), color, Series::scaled(f, ticks, peak)))
+        .collect::<Vec<_>>();
+    view!{
+        <div class="rate-charts">
+            {["Production","Consumption"].into_iter().enumerate().map(|(i,label)|view!{
+                <div>
+                    <h3>{label}<small>{format!("0 – {peak:.1} / min")}</small></h3>
+                    <svg viewBox="0 0 120 32" preserveAspectRatio="none" aria-label=label>
+                        {lines.iter().map(|(_,color,series)|view!{<path d=series.paths[i].clone() stroke=*color/>}).collect_view()}
+                    </svg>
+                </div>
+            }).collect_view()}
+        </div>
+        <div class="chart-key">{lines.into_iter().map(|(name,color,_)|view!{<span style:color=color>{name}</span>}).collect_view()}</div>
+    }.into_any()
 }
 
 fn production(area: &Value, ticks: &Value, icons: &Icons<'_>) -> impl IntoView + use<> {
@@ -136,7 +208,7 @@ fn production(area: &Value, ticks: &Value, icons: &Icons<'_>) -> impl IntoView +
             <h2>{heading}<small>"Per game minute"</small></h2>
             {if flows.is_empty(){view!{<p>"No production or consumption recorded"</p>}.into_any()}else{
                 view!{
-                    <div class="flow legend"><b>"Prototype"</b><b>"Trend"</b><b class="made">"Made"</b><b class="used">"Used"</b></div>
+                    {charts(flows,ticks)}<div class="flow legend"><b>"Prototype"</b><b>"Trend"</b><b class="made">"Made"</b><b class="used">"Used"</b></div>
                     <ul>{list}</ul><p>"Up to 10 game minutes · — needs two comparable readings"</p>
                 }.into_any()
             }}
@@ -151,13 +223,17 @@ fn quantities(
     kind: &str,
 ) -> impl IntoView + use<> {
     let entries = rows(data);
+    let peak = entries
+        .iter()
+        .filter_map(|e| e["count"].as_f64())
+        .fold(1., f64::max);
     view! {
         <h3>{label}</h3>
         {entries.is_empty().then(|| view!{<p>{if data.is_array() {"None recorded"} else {"Unavailable"}}</p>})}
         <ul>{entries.iter().map(|row| {
             let name = text(row,"name");
             let quality = row["quality"].as_str().map(|q|format!(" · {q}"));
-            view!{<li><span>{icon(icons,kind,&name)}{name}{quality}</span><small>{row["count"].to_string()}</small></li>}
+            view!{<li class="quantity" style=format!("--amount:{}%",100.*row["count"].as_f64().unwrap_or_default()/peak)><span>{icon(icons,kind,&name)}{name}{quality}</span><small>{row["count"].to_string()}</small></li>}
         }).collect_view()}</ul>
     }
 }
@@ -199,7 +275,7 @@ pub(super) fn report(page: Page, data: &Value, snapshot: &Value, age: Option<u64
             .into_any(),
         Page::Map => rows(&data["areas"])
             .iter()
-            .map(|area| map(area, &data["players"], age.is_some()))
+            .map(|area| map(area, &data["players"], age.is_some(), false))
             .collect_view()
             .into_any(),
         Page::Production if age.is_some() => rows(&data["areas"])
@@ -231,7 +307,7 @@ pub(super) fn report(page: Page, data: &Value, snapshot: &Value, age: Option<u64
         }
     });
     view!{
-        <div class="telemetry-heading"><strong>{page.label()}</strong><small>{format!("World {} · Tick {tick}",text(data,"world"))}</small></div>
+        <div class="telemetry-heading"><h1>{if page==Page::Production{"Production statistics"}else{page.label()}}</h1><small>{format!("World {} · Tick {tick}",text(data,"world"))}</small></div>
         {saved.map(|message|view!{<div class="saved-note">{message}</div>})}
         {panels}
     }.into_any()
