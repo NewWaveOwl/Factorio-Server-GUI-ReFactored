@@ -1,11 +1,23 @@
 use super::{Check, files};
 use save_archive::validate;
+use serde::{Deserialize, Deserializer};
 use std::{fs, path::Path};
+
+// Go's parenthesized filename is a display hint. It may be stale by the
+// time we take the snapshot. Keep the original catalog intact on disk.
+pub(super) fn selection<'de, D: Deserializer<'de>>(input: D) -> Result<String, D::Error> {
+    let value = String::deserialize(input)?;
+    if value.starts_with("Load Latest (") && value.ends_with(')') {
+        Ok("Load Latest".into())
+    } else {
+        Ok(value)
+    }
+}
 
 pub(super) fn check(dir: &Path, selected: &str) -> Check<usize> {
     let mut count = 0;
     let mut found = false;
-    let latest = selected == "Load Latest" || selected.starts_with("Load Latest (");
+    let latest = selected == "Load Latest";
     for entry in fs::read_dir(dir).map_err(|_| "cannot list saves")? {
         let entry = entry.map_err(|_| "cannot read save entry")?;
         let name = entry.file_name();

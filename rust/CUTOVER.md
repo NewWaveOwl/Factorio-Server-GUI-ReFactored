@@ -8,6 +8,8 @@ Use a new directory on a local disk accessible only to the service account and s
 
 The Windows helper supports one numeric instance in the default managed layout with local SQLite, version, mod library and backup directories. Run it first with `-RehearsalDatabase` pointing to a separate consistent database copy. It will copy the current files for practice only. Use quiescent input and verify checksums. Do not treat a rehearsal as the final snapshot. Keep credentials, account data, absolute paths and logs out of reports.
 
+Relative snapshot destinations use the current PowerShell filesystem location. Check it with `Get-Location` before running the helper.
+
 For the final snapshot use the old manager's confirmed Save and Stop. Confirm game exit and a readable final ZIP. Disable Go's scheduled task, including reboot triggers. Stop the old manager and verify the processes and port owners are gone. Preserve the Go root in place. The following PowerShell commands use an existing private parent directory and fresh paths. Stop on the first error.
 
 ```powershell
@@ -18,7 +20,7 @@ For the final snapshot use the old manager's confirmed Save and Stop. Confirm ga
 .\refactored.exe dashboard check .\host
 ```
 
-The example selects Go ID 1 with a 6144 MiB Windows process limit. `stage` imports the dashboard accounts, resolves Load Latest once and verifies a full working copy. Compare the reported SHA-256 with the chosen Go save and independently check the game binary, mods, admin list and settings. The new writable save is `host/game/saves/World.zip`. The original names, earlier saves and older backups remain in the snapshot. The dashboard catalog describes that import. Use the live controls for the active game. Keep the host at its original absolute path.
+The example selects Go ID 1 with a 6144 MiB Windows process limit. `stage` imports the dashboard accounts, resolves Load Latest once and verifies a full working copy. Both `Load Latest` and `Load Latest (name.zip)` select by modification time, even if the displayed filename is stale. Compare the reported SHA-256 with the chosen Go save and independently check the game binary, mods, admin list and settings. The new writable save is `host/game/saves/World.zip`. The original names, earlier saves and older backups remain in the snapshot. The dashboard catalog describes that import. Use the live controls for the active game. Keep the host at its original absolute path.
 
 ## Start and test
 
@@ -32,7 +34,9 @@ The example selects Go ID 1 with a 6144 MiB Windows process limit. `stage` impor
 
 Limit the game firewall rule to the selected VPN adapter and subnet. Keep the dashboard bound to loopback. For remote administration forward the same port over SSH and open `http://127.0.0.1:18476`. Verify the imported administrator can sign in and a viewer cannot issue commands. Start the game, verify the UDP bind and game logs, test a player join and check save, backup and restart. Backup makes a confirmed save and publishes a verified ZIP under `host/backups`. Monitor disk space and archive backups separately. No automatic deletion. Configure a single boot task after validation, waiting for the VPN and adding `--autostart` only when approved.
 
-A control response of 202 records admission. Wait for the result and matching state. If a command fails or a lease survives, inspect the process, logs, current ZIP and outstanding save stages before recovery. Never clear an ownership marker to force a restart. Always use Save & stop and confirm exit before stopping the manager. An unexpected host shutdown requires checking newer autosaves before starting again.
+A control response of 202 records admission. Wait for the result and matching state. If Start fails and the game remains in Starting, restore local RCON connectivity and choose **Retry connection**. This probes the same process. Save & stop also retries readiness before attempting a confirmed save and shutdown.
+
+If recovery fails or a lease survives, inspect the process, logs, current ZIP and outstanding save stages before recovery. Never clear an ownership marker to force a restart. Always use Save & stop and confirm exit before stopping the manager. An unexpected host shutdown requires checking newer autosaves before starting again.
 
 ## Roll back without discarding progress
 

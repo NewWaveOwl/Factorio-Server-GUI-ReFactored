@@ -120,9 +120,17 @@ fn controls(vm: LiveVm) -> impl IntoView {
         <div class="tools">
             <strong>"Game controls"</strong>
             {["start","save","backup","restart","stop"].into_iter().map(|op|{
-                let title=match op {"start"=>"Start","save"=>"Save","backup"=>"Back up","restart"=>"Save & restart",_=>"Save & stop"};
+                let title=move || match op {
+                    "start" if vm.status.with(|s|s["state"]=="starting" && s["pending"].is_null())=>"Retry connection",
+                    "start"=>"Start","save"=>"Save","backup"=>"Back up","restart"=>"Save & restart",_=>"Save & stop"
+                };
                 view!{<button class="action" disabled=move || vm.busy.get() || vm.status.with(|s|{
-                    !s["pending"].is_null() || if op=="start"{s["state"]!="stopped" && s["state"]!="failed"}else{s["state"]!="running"}
+                    !s["pending"].is_null() || match s["state"].as_str(){
+                        Some("starting")=>false,
+                        Some("stopped"|"failed")=>op!="start",
+                        Some("running")=>op=="start",
+                        _=>true,
+                    }
                 }) on:click=move |_| {
                     let session=vm.snapshot.with_untracked(|v|v["session_id"].clone());
                     let revision=vm.status.with_untracked(|v|v["revision"].clone());

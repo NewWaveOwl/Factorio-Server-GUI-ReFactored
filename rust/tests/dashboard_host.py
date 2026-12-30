@@ -12,14 +12,14 @@ from fixtures import SECRET, generate, write_json
 
 
 class HostedGame:
-    def stage_host(self):
+    def stage_host(self, selection="Load Latest"):
         from worlds import archive
         source, lab = self.root / "source", self.root / "lab"
         generate(source)
         catalog = source / "servers/servers.json"
         document = json.loads(catalog.read_bytes())
         game = document["servers"][0]
-        game.update(bind_ip="127.0.0.1", last_save="Load Latest")
+        game.update(bind_ip="127.0.0.1", last_save=selection)
         paths = game["paths"]
         paths["factorio_binary"] += SUFFIX
         shutil.copy2(TARGET / ("lab-engine" + SUFFIX), source / paths["factorio_binary"])
@@ -45,6 +45,53 @@ class HostedGame:
         self.base = self.proc.stdout.readline().strip()
         self.assertTrue(self.base.startswith("http://127.0.0.1:"))
         return self.admin()
+
+    def test_host_migrates_go_latest_label(self):
+        # A newer save arrived after Go rendered its selection label.
+        self.stage_host("Load Latest (A.zip)")
+        snapshot = self.post(self.launch_host(), "snapshot")
+        self.assertEqual(snapshot["server"]["selected"], "Load Latest")
+
+    def host_control(self, admin, operation, state, outcome="Completed"):
+        snap = self.post(admin, "snapshot")
+        request = dict(operation=operation, session_id=snap["session_id"], revision=snap["status"]["revision"])
+        self.post(admin, "control", 202, **request)
+        self.post(admin, "control", 409, **request)
+        for _ in range(150):
+            status = self.post(admin, "snapshot")["status"]
+            if not status["pending"]:
+                self.assertEqual(status["state"], state, status)
+                self.assertTrue(status["result"].startswith(outcome), status)
+                return
+            time.sleep(0.1)
+        self.fail(operation)
+
+    def test_host_recovers_interrupted_startup(self):
+        self.stage_host()
+        game = self.state / "game"
+        mode = game / "mode"
+        marker = game / ".runtime-owner"
+        mode.write_text("offline")
+        admin = self.launch_host()
+        self.host_control(admin, "start", "starting", "Failed")
+        lease, start = marker.read_text().splitlines()
+        pid, phase = start.split()
+        self.assertEqual(phase, "starting")
+        self.host_control(admin, "start", "starting", "Failed")
+        self.assertEqual(marker.read_text().splitlines(), [lease, start])
+        mode.unlink()
+        self.host_control(admin, "start", "running")
+        self.assertEqual(marker.read_text().splitlines(), [lease, start, f"{pid} running"])
+        self.host_control(admin, "backup", "running")
+        self.host_control(admin, "stop", "stopped")
+        self.assertFalse(marker.exists())
+
+        # A confirmed stop must also be possible directly from the interrupted state.
+        mode.write_text("offline")
+        self.host_control(admin, "start", "starting", "Failed")
+        mode.unlink()
+        self.host_control(admin, "stop", "stopped")
+        self.assertFalse(marker.exists())
 
     def test_host_fails_closed(self):
         self.stage_host()
@@ -72,27 +119,13 @@ class HostedGame:
         self.post(account, "control", 403, server=other, operation="start",
                   session_id=session, revision=view["status"]["revision"])
 
-        def control(op, state):
-            snap = self.post(admin, "snapshot")
-            request = dict(operation=op, session_id=snap["session_id"], revision=snap["status"]["revision"])
-            self.post(admin, "control", 202, **request)
-            self.post(admin, "control", 409, **request)
-            for _ in range(150):
-                status = self.post(admin, "snapshot")["status"]
-                if not status["pending"]:
-                    self.assertEqual(status["state"], state, status)
-                    self.assertIn("Completed", status["result"])
-                    return
-                time.sleep(0.1)
-            self.fail(op)
-
-        control("start", "running")
-        control("backup", "running")
+        self.host_control(admin, "start", "running")
+        self.host_control(admin, "backup", "running")
         backup, = (self.state / "backups").glob("*.zip")
         world = self.state / "game/saves/World.zip"
         self.assertEqual(world.read_bytes(), backup.read_bytes())
-        control("restart", "running")
-        control("stop", "stopped")
+        self.host_control(admin, "restart", "running")
+        self.host_control(admin, "stop", "stopped")
         before = world.read_bytes()
         self.stop()
         admin = self.launch_host()
@@ -128,7 +161,13 @@ class HostedGame:
                         button("Help").click()
                         page.get_by_text("Game recovery", exact=True).wait_for()
                         button("Dashboard").click()
-                        for label, op in [("Start", "start"), ("Back up", "backup"), ("Save & stop", "stop")]:
+                        mode = self.state / "game/mode"
+                        mode.write_text("offline")
+                        button("Start").click()
+                        button("Retry connection").wait_for()
+                        mode.unlink()
+                        for label, op in [("Retry connection", "start"), ("Back up", "backup"),
+                                          ("Save & stop", "stop")]:
                             with page.expect_response("**/control") as response:
                                 button(label).click()
                             self.assertEqual(response.value.status, 202)

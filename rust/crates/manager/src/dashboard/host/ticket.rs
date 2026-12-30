@@ -9,6 +9,7 @@ use server_runtime::{
 pub(crate) struct Ticket {
     host: Arc<Host>,
     operation: String,
+    retry_start: bool,
 }
 
 impl Drop for Ticket {
@@ -41,6 +42,10 @@ impl Ticket {
 
     fn execute(&self) -> Result<()> {
         let host = &self.host;
+        if self.retry_start {
+            host.fleet.retry_readiness(&host.id)?;
+            return Ok(());
+        }
         let action = match self.operation.as_str() {
             "start" => Action::Start,
             "stop" => Action::Stop,
@@ -109,8 +114,10 @@ impl Host {
         let state = self.fleet.status(&self.id)?.state;
         if !matches!(
             (state, operation),
-            (State::Running, "save" | "stop" | "restart" | "backup")
-                | (State::Stopped | State::Failed, "start")
+            (
+                State::Running | State::Starting,
+                "save" | "stop" | "restart" | "backup"
+            ) | (State::Stopped | State::Failed | State::Starting, "start")
         ) {
             return Err(Error(409, "Operation unavailable"));
         }
@@ -118,6 +125,7 @@ impl Host {
         Ok(Ticket {
             host: self.clone(),
             operation: operation.into(),
+            retry_start: state == State::Starting && operation == "start",
         })
     }
 

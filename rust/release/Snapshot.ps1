@@ -7,10 +7,16 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = (Get-Item -LiteralPath $GoRoot).FullName.TrimEnd('\')
-$parent = Get-Item -LiteralPath (Split-Path -Parent $Destination)
-$dest = [IO.Path]::GetFullPath($Destination)
-if ($dest.StartsWith("$root\", [StringComparison]::OrdinalIgnoreCase) -or
-    (Test-Path -LiteralPath $dest) -or ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+# PowerShell's current location can differ from the process working directory.
+# Resolve once, including a not-yet-created leaf, and validate that same path.
+$provider = $drive = $null
+$dest = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
+    $Destination, [ref]$provider, [ref]$drive)
+if ($provider.Name -ne 'FileSystem') { throw 'Choose a filesystem destination' }
+$dest = [IO.Path]::GetFullPath($dest).TrimEnd('\')
+$parent = Get-Item -LiteralPath ([IO.Path]::GetDirectoryName($dest)) -Force
+if (!$parent.PSIsContainer -or $dest.StartsWith("$root\", [StringComparison]::OrdinalIgnoreCase) -or
+    (Test-Path -LiteralPath $dest)) {
     throw 'Choose a new private directory outside Go'
 }
 function Confirm-PlainPath([string]$path) {
@@ -68,6 +74,7 @@ foreach ($path in $server.paths.PSObject.Properties) {
 }
 $server.PSObject.Properties.Remove('rcon_pass')
 New-Item -ItemType Directory -Path $dest -ErrorAction Stop | Out-Null
+Confirm-PlainPath $dest
 Copy-Item -LiteralPath $db -Destination "$dest\sqlite.db"
 foreach ($branch in @("factorio-server\versions\$version",'mod-library',"fsm-data\backups\$id",
     "factorio-server\instances\$id\config","factorio-server\instances\$id\mods",

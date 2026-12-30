@@ -31,7 +31,7 @@ pub(crate) struct Server {
     pub(crate) version: String,
     pub(crate) port: u16,
     pub(crate) rcon_port: u16,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "saves::selection")]
     pub(crate) last_save: String,
     pub(crate) paths: BTreeMap<String, String>,
 }
