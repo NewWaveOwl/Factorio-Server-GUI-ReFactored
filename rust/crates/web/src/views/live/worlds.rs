@@ -70,7 +70,7 @@ fn server_settings(vm: LiveVm) -> impl IntoView {
                 <label>"Max players"<input type="number" name="players" min="0" max="65535" required value="12"/></label>
                 <label>"Memory (MiB)"<input type="number" name="memory" min="0" required value="0"/></label>
             </div>
-            <p>"Zero means unlimited. Use a different password for joining the game."</p>
+            <p>"Zero means unlimited. Memory limits require 512–1048576 MiB on 64-bit Windows. Use a different password for joining the game."</p>
             <label>"Game password"<input name="game_password" type="password" minlength="8" maxlength="128" autocomplete="new-password" required/></label>
             <label>"Owner username"<input name="username" required maxlength="128" autocomplete="off"/></label>
             {super::forms::credentials(false)}
@@ -116,6 +116,11 @@ fn submit(vm: LiveVm, fields: FormData, planet: &str, vanilla: bool, create: boo
                     .as_string()
                     .and_then(|s| s.parse::<u32>().ok())
                     .into();
+            }
+            if !matches!(data["memory"].as_u64(), Some(0 | 512..=1_048_576)) {
+                vm.notice
+                    .set("Use 0 for unlimited memory or 512–1048576 MiB.".into());
+                return;
             }
         }
     }
@@ -224,8 +229,9 @@ pub(super) fn switch(vm: LiveVm) -> impl IntoView {
     let target = vm.panel.with_untracked(|p| text(p, "name"));
     let current = vm.status.with_untracked(|s| text(s, "selected"));
     let stopped = move || {
-        vm.status
-            .with(|s| s["state"] == "stopped" && s["pending"].is_null())
+        vm.status.with(|s| {
+            matches!(s["state"].as_str(), Some("stopped" | "failed")) && s["pending"].is_null()
+        })
     };
     view! {
         <div class="panels"><section class="panel">

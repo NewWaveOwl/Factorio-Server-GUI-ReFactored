@@ -1,5 +1,7 @@
 """Exercise managed worlds through a private dashboard with a scripted engine."""
 import base64
+import os
+import time
 from playwright.sync_api import expect, sync_playwright
 
 from fixtures import SECRET
@@ -64,6 +66,71 @@ class ManagedWorlds:
         self.world(admin, "switch", 400, name=generated.name)
         self.assertEqual(self.post(admin, "snapshot")["server"]["selected"], "World.zip")
 
+    def test_world_failed_launch_allows_safe_rollback(self):
+        self.stage_host()
+        admin = self.launch_host()
+        self.world(admin, "discover")
+        request = self.draft()
+        preview = self.world(admin, "preview", **request)
+        name = self.world(admin, "create", preview=preview["preview"], **request)["created"]
+        self.world(admin, "switch", name=name)
+        game = self.state / "game"
+        marker = game / ".runtime-owner"
+        signal = game / "exit-fixture"
+        signal.touch()
+        snap = self.post(admin, "snapshot")
+        self.post(admin, "control", 202, operation="start", session_id=snap["session_id"],
+                  revision=snap["status"]["revision"])
+        for _ in range(100):
+            if self.post(admin, "snapshot")["status"]["state"] == "failed":
+                break
+            time.sleep(0.1)
+        else:
+            self.fail("fixture did not exit")
+        self.assertFalse(marker.exists())
+        signal.unlink()
+        marker.touch()
+        self.world(admin, "switch", 409, name="World.zip")
+        marker.unlink()
+        self.world(admin, "switch", name="World.zip")
+        self.assertEqual(self.post(admin, "snapshot")["status"]["state"], "stopped")
+        self.assertEqual(len(list((self.state / "backups").glob("*.zip"))), 2)
+        self.host_control(admin, "start", "running")
+        self.host_control(admin, "stop", "stopped")
+
+    def test_preview_rejects_changed_game_data(self):
+        self.stage_host()
+        admin = self.launch_host()
+        data = self.state / "install/data/base"
+        data.mkdir(exist_ok=True)
+        prototype = data / "data.lua"
+        for server in (False, True):
+            prototype.write_bytes(b"-- old")
+            stamp = prototype.stat()
+            self.world(admin, "discover", new_server=server)
+            request = dict(**self.draft(), new_server=server)
+            preview = self.world(admin, "preview", **request)
+            prototype.write_bytes(b"-- new")
+            os.utime(prototype, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+            self.world(admin, "create", 409, preview=preview["preview"], **request)
+            self.assertFalse((self.state / "game/saves/Map-Frontier.zip").exists())
+            self.assertFalse((self.state / "servers").exists())
+
+    def test_storage_failure_preserves_game_controls(self):
+        self.stage_host()
+        admin = self.launch_host()
+        self.host_control(admin, "start", "running")
+        backups = self.state / "backups"
+        backups.rename(self.state / "offline")
+        snap = self.post(admin, "snapshot")
+        self.assertEqual(snap["storage_errors"], ["backups"])
+        self.assertEqual(snap["server"]["backups"], [])
+        self.assertEqual(snap["worlds"]["choices"], ["World.zip"])
+        self.assertEqual(snap["status"]["state"], "running")
+        self.host_control(admin, "stop", "stopped")
+        (self.state / "offline").rename(backups)
+        self.assertEqual(self.post(admin, "snapshot")["storage_errors"], [])
+
     def test_world_designer_browser(self):
         self.stage_host()
         self.launch_host()
@@ -118,9 +185,21 @@ class ManagedWorlds:
         page.get_by_role("button", name=f"Map-Rail {width}.zip", exact=False).click()
         button("Switch world").click()
         button("Back up & switch").click()
+        page.locator(".inspector h3").filter(has_text=f"Map-Rail {width}.zip").wait_for()
         page.get_by_text("Active world", exact=True).wait_for()
         fit()
         if width == 1360:
+            signal = self.state / "game/exit-fixture"
+            signal.touch()
+            button("Start").click()
+            page.locator(".toolbar .status").filter(has_text="failed").wait_for()
+            signal.unlink()
+            page.get_by_role("button", name="World.zip", exact=False).click()
+            button("Switch world").click()
+            button("Back up & switch").click()
+            page.locator(".toolbar .status").filter(has_text="stopped").wait_for()
+            page.locator(".inspector h3").filter(has_text="World.zip").wait_for()
+            page.get_by_text("Active world", exact=True).wait_for()
             label("Server").select_option("create-server")
             label("Server name").fill("Northern Rail")
             planet.wait_for()
@@ -129,6 +208,11 @@ class ManagedWorlds:
             label("New password").fill(SECRET)
             label("Confirm password").fill(SECRET)
             button("Preview map").click()
+            label("Memory (MiB)").fill("256")
+            button("Create server").click()
+            page.get_by_text("Use 0 for unlimited memory", exact=False).wait_for()
+            self.assertTrue(button("Create server").is_enabled())
+            label("Memory (MiB)").fill("0")
             button("Create server").click()
             page.get_by_text("Server created.", exact=False).wait_for()
             label("Username").fill("railowner")
@@ -138,15 +222,67 @@ class ManagedWorlds:
             button("Start").wait_for()
         self.assertFalse(errors, errors)
 
-    def test_create_managed_server(self):
-        self.stage_host()
-        admin = self.launch_host()
+    def child_request(self, admin, name="Another"):
         self.world(admin, "discover", new_server=True)
-        req = dict(**self.draft("Another"), new_server=True)
+        req = dict(**self.draft(name), new_server=True)
         preview = self.world(admin, "preview", **req)
         info = self.post(admin, "snapshot")["worlds"]
         req.update(preview=preview["preview"], username="second", password=SECRET,
                    confirm=SECRET, game_password="private-game", players=8, memory=0, port=info["next_port"])
+        return req
+
+    def test_damaged_child_isolated_until_repaired(self):
+        self.stage_host()
+        admin = self.launch_host()
+        request = self.child_request(admin)
+        child = self.world(admin, "create", **request)["instance"]
+        sibling = self.world(admin, "create", **self.child_request(admin, "Sibling"))["instance"]
+        self.stop()
+        save = self.state / "servers" / child / "game/saves/World.zip"
+        save.rename(save.with_suffix(".missing"))
+        admin = self.launch_host()
+        self.host_control(admin, "start", "running")
+        self.host_control(admin, "stop", "stopped")
+        self.assertNotEqual(self.post(admin, "snapshot")["worlds"]["next_port"], request["port"])
+        healthy = self.client()
+        self.post(healthy, "login", server=sibling, username="second", password=SECRET)
+        self.assertEqual(self.post(healthy, "snapshot", server=sibling)["worlds"]["choices"], ["World.zip"])
+        other = self.client()
+        self.post(other, "login", server=child, username="second", password=SECRET)
+        snap = self.post(other, "snapshot", server=child)
+        self.assertTrue(snap["status"]["recovery_required"])
+        self.assertEqual(snap["status"]["state"], "unavailable")
+        self.assertNotIn("worlds", snap)
+        self.post(other, "control", 403, server=child, operation="start", session_id=snap["session_id"])
+        self.post(other, "world", 403, server=child, operation="discover", session_id=snap["session_id"])
+        with sync_playwright() as runtime:
+            browser = runtime.chromium.launch()
+            try:
+                page = browser.new_page()
+                page.set_default_timeout(12000)
+                page.goto(self.base + "/play")
+                page.get_by_label("Server", exact=True).select_option(child)
+                page.get_by_label("Username", exact=True).fill("second")
+                page.get_by_label("Password", exact=True).fill(SECRET)
+                page.get_by_role("button", name="Sign in", exact=True).click()
+                page.get_by_text("Server unavailable.", exact=False).wait_for()
+                self.assertEqual(page.get_by_role("button", name="Start", exact=True).count(), 0)
+            finally:
+                browser.close()
+        self.stop()
+        save.with_suffix(".missing").rename(save)
+        self.launch_host()
+        other = self.client()
+        self.post(other, "login", server=child, username="second", password=SECRET)
+        self.assertEqual(self.post(other, "snapshot", server=child)["status"]["state"], "stopped")
+
+    def test_create_managed_server(self):
+        self.stage_host()
+        admin = self.launch_host()
+        req = self.child_request(admin)
+        info = self.post(admin, "snapshot")["worlds"]
+        self.world(admin, "create", 400, **dict(req, memory=256))
+        self.world(admin, "create", 400, **dict(req, memory=1048577))
         self.world(admin, "create", 400, **dict(req, port=int(info["address"].rsplit(":", 1)[1])))
         self.assertFalse((self.state / "servers").exists())
         new = self.world(admin, "create", **req)["instance"]

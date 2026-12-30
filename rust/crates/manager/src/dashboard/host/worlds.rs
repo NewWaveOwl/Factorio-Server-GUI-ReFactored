@@ -13,6 +13,12 @@ pub(super) struct Generator {
     preview: Option<(String, Value, Instant)>,
 }
 
+// The stage receipt already pins the executable, mods and startup settings.
+// Bind the installed game data to this discovery without changing old receipts.
+pub(super) fn game_data(root: &Path) -> Result<String> {
+    Ok(Tree::read(&files::directory(root, "install/data")?)?.key())
+}
+
 fn managed(name: &str) -> bool {
     name == "World.zip"
         || name
@@ -43,15 +49,24 @@ pub(super) fn selection(root: &Path) -> Result<String> {
 }
 
 impl Host {
-    pub fn project(&self, snapshot: &mut Value, admin: bool) -> Result<()> {
+    pub fn project(&self, snapshot: &mut Value, admin: bool) {
         let selected = self.activity.lock().unwrap().selected.clone();
-        let saves = catalog::archives(&files::directory(&self.root, "game/saves")?)?;
-        let backups = catalog::archives(&files::directory(&self.root, "backups")?)?;
         let server = &mut snapshot["server"];
         server["import_selection"] = server["selected"].take();
         server["selected"] = selected.into();
-        server["saves"] = json!(saves);
-        server["backups"] = json!(backups);
+        let mut errors = Vec::new();
+        for (key, path) in [("saves", "game/saves"), ("backups", "backups")] {
+            let listing = files::directory(&self.root, path)
+                .ok()
+                .and_then(|dir| catalog::archives(&dir).ok());
+            server[key] = match listing {
+                Some(entries) => json!(entries),
+                None => {
+                    errors.push(key);
+                    json!([])
+                }
+            };
+        }
         if admin {
             let names: Vec<_> = server["saves"]
                 .as_array()
@@ -61,7 +76,7 @@ impl Host {
                 .collect();
             snapshot["worlds"] = json!({"choices":names,"primary":self.primary,"address":self.address,"next_port":self.next_port()});
         }
-        Ok(())
+        snapshot["storage_errors"] = json!(errors);
     }
 
     fn switch_world(&self, name: &str) -> Result<Value> {
@@ -114,6 +129,8 @@ impl Host {
         if (server && !self.primary) || (vanilla && !server) {
             return Err(Error::DENIED);
         }
+        let fingerprint = game_data(&self.root)?;
+        let generation = json!([receipt["inputs"], fingerprint]);
         let tmp = tempfile::Builder::new()
             .prefix(".map-job-")
             .tempdir_in(&self.root)?;
@@ -143,7 +160,7 @@ impl Host {
                 .map_err(|_| Error::invalid("Discovery failed"))?;
             let catalog = Catalog::read(&run)?;
             let result = json!({"catalog":catalog});
-            generator.catalog = Some((catalog, vanilla, receipt["inputs"].clone()));
+            generator.catalog = Some((catalog, vanilla, generation));
             return Ok(Job::Done(result));
         }
         let draft: Draft = serde_json::from_value(data["draft"].clone())?;
@@ -155,15 +172,16 @@ impl Host {
             .catalog
             .as_ref()
             .ok_or(Error(409, "Discover settings first"))?;
-        if *base != vanilla || *identity != receipt["inputs"] {
-            return Err(Error(409, "Game inputs changed"));
+        if *base != vanilla || *identity != generation {
+            *generator = Generator::default();
+            return Err(Error(409, "Game inputs changed. Discover settings again"));
         }
         catalog.validate(&draft)?;
         let file = format!("Map-{name}.zip");
         if !server && files::resolve(&self.root, &format!("game/saves/{file}"))?.is_some() {
             return Err(Error(409, "World already exists"));
         }
-        let binding = json!([data["session_id"], name, server, vanilla, draft]);
+        let binding = json!([data["session_id"], name, server, vanilla, draft, generation]);
         let settings = serde_json::to_vec(&draft.settings)?;
         if op == "preview" {
             generator.preview = None;
@@ -171,6 +189,10 @@ impl Host {
                 .generate_map(Some(&settings), Some(&draft.planet))
                 .map_err(|_| Error::invalid("Preview failed"))?;
             let png = map::image(&run)?;
+            if game_data(&self.root)? != fingerprint {
+                *generator = Generator::default();
+                return Err(Error(409, "Game data changed during preview"));
+            }
             let token = crypto::token();
             generator.preview = Some((token.clone(), binding, Instant::now()));
             return Ok(Job::Done(
@@ -194,8 +216,11 @@ impl Host {
         if inputs(&self.root)? != receipt["inputs"] {
             return Err(Error::invalid(INVALID));
         }
+        if game_data(&self.root)? != fingerprint {
+            return Err(Error(409, "Game data changed during generation"));
+        }
         if let Some(settings) = provision {
-            return self.create_child(settings, &receipt, &mods, &engine.world());
+            return self.create_child(settings, &receipt, &mods, &engine.world(), &fingerprint);
         }
         let dir = files::directory(&self.root, "game/saves")?;
         let mut stage = tempfile::NamedTempFile::new_in(&dir)?;

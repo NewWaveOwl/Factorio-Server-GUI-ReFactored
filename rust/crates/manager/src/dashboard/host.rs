@@ -145,7 +145,7 @@ pub struct Host {
     pub activated: bool,
     pub primary: bool,
     address: String,
-    children: Mutex<BTreeMap<String, Arc<Host>>>,
+    children: Mutex<BTreeMap<String, servers::Slot>>,
     generator: Mutex<worlds::Generator>,
     fleet: Fleet,
     root: PathBuf,
@@ -208,37 +208,29 @@ impl Host {
             autostart,
             true,
         )?;
-        let mut ports = std::collections::HashSet::new();
+        let mut ports = BTreeMap::new();
+        for port in store
+            .instances
+            .values()
+            .filter_map(|i| i.summary.child_port)
+        {
+            *ports.entry(port).or_insert(0usize) += 1;
+        }
         for (child_id, info) in &store.instances {
             let Some(port) = info.summary.child_port else {
                 continue;
             };
-            if !crypto::valid_digest(child_id) || !ports.insert(port) {
-                return Err(Error::invalid(INVALID));
-            }
-            let folder = files::directory(&root, &format!("servers/{child_id}"))?;
-            let child: Value = files::json(&folder, "host.json", INVALID)?;
-            let address = host.child_address(port)?;
-            if child["schema"] != 1
-                || child["instance"] != *child_id
-                || child["endpoint"] != address.to_string()
-                || child["inputs"] != inputs(&folder)?
-            {
-                return Err(Error::invalid(INVALID));
-            }
-            let server = Self::load(
-                folder,
-                &child,
-                endpoint.map(|_| address),
-                interval,
-                reports,
-                false,
-                false,
-            )?;
+            // Never choose a winner for conflicting registrations. Keep every
+            // unavailable child's identity and port reserved until repaired.
+            let child = if ports[&port] == 1 {
+                host.open_child(child_id, port).ok()
+            } else {
+                None
+            };
             host.children
                 .lock()
                 .unwrap()
-                .insert(child_id.clone(), server);
+                .insert(child_id.clone(), servers::Slot { port, host: child });
         }
         Ok(host)
     }
@@ -247,8 +239,19 @@ impl Host {
         if self.id == id {
             Some(self.clone())
         } else {
-            self.children.lock().unwrap().get(id).cloned()
+            self.children.lock().unwrap().get(id)?.host.clone()
         }
+    }
+
+    pub fn status_for(self: &Arc<Self>, id: &str) -> Option<Value> {
+        if let Some(host) = self.find(id) {
+            return Some(host.status());
+        }
+        self.children.lock().unwrap().contains_key(id).then(|| {
+            json!({
+                "source":"host","state":"unavailable","recovery_required":true
+            })
+        })
     }
 
     fn load(

@@ -79,8 +79,8 @@ impl Shared {
         // The runtime can replace the entire preview status, including when stale.
         // Stamp the final HTTP or WebSocket status with the report's sample time.
         self.reports.attach(id, sampled, &mut status);
-        if let Some(host) = self.host.as_ref().and_then(|h| h.find(id)) {
-            status = host.status();
+        if let Some(current) = self.host.as_ref().and_then(|h| h.status_for(id)) {
+            status = current;
         }
         status["sampled_ms"] = json!(
             sampled
@@ -245,7 +245,7 @@ async fn perform(
             host.project(
                 &mut snapshot,
                 peer.local() && matches!(actor.role.as_str(), "admin" | "owner"),
-            )?;
+            );
         }
         if peer.local() && !server.icons.ids.is_empty() {
             snapshot["icons"] = json!(server.icons.ids);

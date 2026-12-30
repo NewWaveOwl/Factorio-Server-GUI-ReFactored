@@ -106,7 +106,12 @@ pub(super) fn toolbar(
     signed: bool,
     elevated: bool,
 ) -> impl IntoView {
-    let hosted = Memo::new(move |_| elevated && vm.status.with(|s| s["source"] == "host"));
+    let hosted = Memo::new(move |_| {
+        elevated
+            && vm
+                .status
+                .with(|s| s["source"] == "host" && s["recovery_required"] != true)
+    });
     view! {
         <div class="toolbar">
             <div class="server-picker"><Icon name="Server"/>
@@ -148,6 +153,13 @@ pub(super) fn toolbar(
             Refresh::Fetching=>"Refreshing…".to_owned(),
             Refresh::Idle=>vm.notice.get(),
         }}</div>
+        {move ||vm.status.with(|s|(s["recovery_required"]==true).then(||view!{
+            <div class="notice" role="alert">"Server unavailable. An administrator must check its files and process ownership before restarting the manager."</div>
+        }))}
+        {move ||vm.snapshot.with(|s|s["storage_errors"].as_array().into_iter().flatten()
+            .filter_map(Value::as_str).map(|area|view!{
+                <div class="notice" role="alert">{format!("Cannot list {area}. Check storage and refresh. Game controls remain available.")}</div>
+            }).collect_view())}
         {move ||(hosted.get() && (vm.screen.get()!=Screen::Dashboard || route.get().page!=Page::Overview)).then(||view!{
             <div class="notice" role="status">{move ||vm.status.with(result)}</div>
         })}

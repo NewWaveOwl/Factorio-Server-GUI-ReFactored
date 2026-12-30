@@ -537,13 +537,19 @@ impl LiveVm {
                 }
                 Ok(value) if action == "world" => self.world_result(value),
                 Err(status) if action == "world" => {
-                    if data["operation"] != "switch" {
+                    let settings_error = status == 400
+                        && data["operation"] == "create"
+                        && data["new_server"] == true;
+                    if data["operation"] != "switch" && !settings_error {
                         self.panel.set(Value::Null);
                     }
+                    if status == 409 && data["operation"] != "switch" {
+                        self.map_catalog.set(Value::Null);
+                    }
                     self.notice.set(match status{
-                        409=>"Game state changed, name or port already in use, or preview expired. Check the selection and preview again.",
+                        409=>"Game or selection changed, name or port already in use, or preview expired. Check the selection and rediscover map settings.",
                         403=>"Only local administrators can manage worlds. Check your session.",
-                        400=>"Check the world settings, name, passwords and game installation.",
+                        400=>"Check the world settings, memory limit, name, passwords and game installation.",
                         413=>"Too many custom control settings for one request.",
                         _=>"Game job could not be confirmed. Check the server and save lists before retrying.",
                     }.into());

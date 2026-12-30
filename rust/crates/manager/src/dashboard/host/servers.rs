@@ -16,6 +16,11 @@ pub(crate) struct Child {
     directory: tempfile::TempDir,
 }
 
+pub(super) struct Slot {
+    pub port: u16,
+    pub host: Option<Arc<Host>>,
+}
+
 pub(super) struct Provision {
     name: String,
     port: u16,
@@ -27,13 +32,35 @@ pub(super) struct Provision {
 }
 
 impl Host {
+    pub(super) fn open_child(&self, id: &str, port: u16) -> Result<Arc<Host>> {
+        if !crypto::valid_digest(id) {
+            return Err(Error::invalid(INVALID));
+        }
+        let root = files::directory(&self.root, &format!("servers/{id}"))?;
+        let child: Value = files::json(&root, "host.json", INVALID)?;
+        let address = self.child_address(port)?;
+        if child["schema"] != 1
+            || child["instance"] != id
+            || child["endpoint"] != address.to_string()
+            || child["inputs"] != inputs(&root)?
+        {
+            return Err(Error::invalid(INVALID));
+        }
+        Self::load(
+            root,
+            &child,
+            self.activated.then_some(address),
+            self.interval.as_secs() as u32,
+            self.reports.is_some(),
+            false,
+            false,
+        )
+    }
+
     pub(super) fn next_port(&self) -> Option<u16> {
         let port = self.address.parse::<SocketAddrV4>().ok()?.port();
         let children = self.children.lock().unwrap();
-        let used: Vec<_> = children
-            .values()
-            .filter_map(|h| h.address.parse::<SocketAddrV4>().ok().map(|a| a.port()))
-            .collect();
+        let used: Vec<_> = children.values().map(|slot| slot.port).collect();
         (port.max(1023).saturating_add(1)..=u16::MAX)
             .chain(1024..port)
             .find(|p| *p != port && !used.contains(p))
@@ -65,7 +92,7 @@ impl Host {
         let address = self.child_address(port)?;
         {
             let children = self.children.lock().unwrap();
-            if children.len() >= 32 || children.values().any(|h| h.address == address.to_string()) {
+            if children.len() >= 32 || children.values().any(|slot| slot.port == port) {
                 return Err(Error(409, "Server limit or port already in use"));
             }
         }
@@ -73,6 +100,8 @@ impl Host {
             .as_u64()
             .and_then(|n| u32::try_from(n).ok())
             .ok_or(Error::invalid("Invalid memory limit"))?;
+        server_runtime::process::check_cap(cap)
+            .map_err(|_| Error::invalid("Invalid or unsupported memory limit"))?;
         let players = data["players"]
             .as_u64()
             .filter(|n| *n <= 65535)
@@ -109,6 +138,7 @@ impl Host {
         receipt: &Value,
         mods: &Path,
         world: &Path,
+        fingerprint: &str,
     ) -> Result<Job> {
         let Provision {
             name,
@@ -134,6 +164,9 @@ impl Host {
         let root = tree::source(directory.path())?;
         let copy = root.join("install");
         Tree::read(&install)?.copy(&install, &copy)?;
+        if worlds::game_data(&root)? != fingerprint {
+            return Err(Error(409, "Game data changed during server creation"));
+        }
         let game = root.join("game");
         let instance = Instance::create(&copy, mods, &game, cap)?;
         let path = game.join("server-settings.json");
@@ -185,6 +218,7 @@ impl Host {
             directory,
         } = *child;
         let id = host.id.clone();
+        let port = instance.summary.child_port.ok_or(Error::invalid(INVALID))?;
         // Only a committed row makes a directory discoverable. Keep the directory on
         // ambiguous commit errors to avoid removing a published server.
         let mut tx = sqlx::Connection::begin(&mut store.db).await?;
@@ -198,10 +232,13 @@ impl Host {
         tx.commit().await?;
         store.order.push(id.clone());
         store.instances.insert(id.clone(), instance);
-        self.children
-            .lock()
-            .unwrap()
-            .insert(id.clone(), host.clone());
+        self.children.lock().unwrap().insert(
+            id.clone(),
+            Slot {
+                port,
+                host: Some(host.clone()),
+            },
+        );
         host.begin();
         Ok(json!({"instance":id,"created_server":true}))
     }

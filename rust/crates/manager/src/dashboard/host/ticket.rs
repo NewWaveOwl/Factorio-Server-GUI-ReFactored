@@ -144,9 +144,14 @@ impl Host {
             return Err(Error(409, "Refresh the game state first"));
         }
         let state = self.fleet.status(&self.id)?.state;
-        if !matches!(state, State::Running | State::Stopped)
-            || (op == "switch" && state != State::Stopped)
-        {
+        // Fleet reports Failed only after reaping the child. Any remaining
+        // ownership marker makes the state Unknown, including at select time.
+        let allowed = if op == "switch" {
+            matches!(state, State::Stopped | State::Failed)
+        } else {
+            matches!(state, State::Running | State::Stopped)
+        };
+        if !allowed {
             return Err(Error(409, "Stop the game before switching worlds"));
         }
         activity.pending = Some(op.into());
@@ -164,7 +169,13 @@ impl Host {
     }
 
     pub fn begin(self: &Arc<Self>) {
-        for child in self.children.lock().unwrap().values() {
+        for child in self
+            .children
+            .lock()
+            .unwrap()
+            .values()
+            .filter_map(|slot| slot.host.as_ref())
+        {
             child.begin();
         }
         if self.autostart {

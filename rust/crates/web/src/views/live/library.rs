@@ -104,7 +104,9 @@ pub(super) fn page(vm: LiveVm, page: Page) -> impl IntoView {
                 let total=items.len();
                 query.with(|q|items.retain(|e|e.name.to_lowercase().contains(q)));
                 let name=selection.get();
-                let selected=items.iter().find(|e|e.name==name).or_else(||items.first());
+                let selected=items.iter().find(|e|e.name==name)
+                    .or_else(||items.iter().find(|e|kind.get()=="saves" && data["worlds"].is_object() && server["selected"]==e.name))
+                    .or_else(||items.first());
                 let current=selected.map(|e|e.name.clone());
                 let info=selected.map(|e|view!{
                     <section class="panel inspector">
