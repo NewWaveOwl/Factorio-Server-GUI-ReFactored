@@ -477,6 +477,11 @@ impl LiveVm {
                     }
                 }
                 Ok(_) if action == "control" => self.refresh_now(),
+                Err(409) if action == "control" && data["operation"] == "retry" => {
+                    self.notice
+                        .set("Connection retry declined. Check the current game status.".into());
+                    self.refresh_now();
+                }
                 Ok(_) if action == "locale" => {
                     self.notice
                         .set("Language saved. Choose it in the language menu.".into());

@@ -66,6 +66,11 @@ class HostedGame:
             time.sleep(0.1)
         self.fail(operation)
 
+    def reject_control(self, admin, operation):
+        snap = self.post(admin, "snapshot")
+        self.post(admin, "control", 409, operation=operation, session_id=snap["session_id"],
+                  revision=snap["status"]["revision"])
+
     def test_host_recovers_interrupted_startup(self):
         self.stage_host()
         game = self.state / "game"
@@ -73,15 +78,18 @@ class HostedGame:
         marker = game / ".runtime-owner"
         mode.write_text("offline")
         admin = self.launch_host()
+        self.reject_control(admin, "retry")
         self.host_control(admin, "start", "starting", "Failed")
         lease, start = marker.read_text().splitlines()
         pid, phase = start.split()
         self.assertEqual(phase, "starting")
-        self.host_control(admin, "start", "starting", "Failed")
+        self.reject_control(admin, "start")
+        self.host_control(admin, "retry", "starting", "Failed")
         self.assertEqual(marker.read_text().splitlines(), [lease, start])
         mode.unlink()
-        self.host_control(admin, "start", "running")
+        self.host_control(admin, "retry", "running")
         self.assertEqual(marker.read_text().splitlines(), [lease, start, f"{pid} running"])
+        self.reject_control(admin, "retry")
         self.host_control(admin, "backup", "running")
         self.host_control(admin, "stop", "stopped")
         self.assertFalse(marker.exists())
@@ -137,9 +145,47 @@ class HostedGame:
         self.assertEqual(admin.get(self.base + "/api/v1/servers", timeout=5).json()["mode"], "production")
         self.assertEqual(self.post(admin, "snapshot")["status"]["state"], "stopped")
 
+    def delayed_retry(self, page, admin):
+        game = self.state / "game"
+        marker = game / ".runtime-owner"
+        exit_signal = game / "exit-fixture"
+        mode = game / "mode"
+        mode.write_text("offline")
+        page.get_by_role("button", name="Start", exact=True).click()
+        retry = page.get_by_role("button", name="Retry connection")
+        retry.wait_for()
+        self.assertTrue(marker.exists())
+        mode.unlink()
+
+        # Hold the actual browser request before admission. Let the host reap
+        # the original child, then remove the signal so a new launch is visible.
+        def after_exit(route):
+            exit_signal.touch()
+            for _ in range(50):
+                state = self.post(admin, "snapshot")["status"]["state"]
+                if state == "failed":
+                    break
+                time.sleep(0.05)
+            self.assertEqual(state, "failed")
+            self.assertFalse(marker.exists())
+            exit_signal.unlink()
+            route.continue_()
+
+        page.route("**/control", after_exit, times=1)
+        with page.expect_response("**/control") as reply:
+            retry.click()
+        self.assertEqual(reply.value.status, 409)
+        request = reply.value.request.post_data_json
+        self.assertEqual(request["operation"], "retry")
+        status = self.post(admin, "snapshot")["status"]
+        self.assertEqual(status["revision"], request["revision"])
+        self.assertEqual(status["state"], "failed")
+        self.assertIsNone(status["pending"])
+        self.assertFalse(marker.exists())
+
     def test_host_browser(self):
         self.stage_host()
-        self.launch_host()
+        admin = self.launch_host()
         with sync_playwright() as runtime:
             for engine, width in [(runtime.chromium, 390), (runtime.webkit, 1160)]:
                 with self.subTest(engine=engine.name):
@@ -166,12 +212,13 @@ class HostedGame:
                         button("Start").click()
                         button("Retry connection").wait_for()
                         mode.unlink()
-                        for label, op in [("Retry connection", "start"), ("Back up", "backup"),
+                        for label, op in [("Retry connection", "retry"), ("Back up", "backup"),
                                           ("Save & stop", "stop")]:
                             with page.expect_response("**/control") as response:
                                 button(label).click()
                             self.assertEqual(response.value.status, 202)
                             page.get_by_text("Completed · " + op, exact=True).wait_for()
                         self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                        self.delayed_retry(page, admin)
                     finally:
                         browser.close()

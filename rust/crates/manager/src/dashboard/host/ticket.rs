@@ -9,7 +9,6 @@ use server_runtime::{
 pub(crate) struct Ticket {
     host: Arc<Host>,
     operation: String,
-    retry_start: bool,
 }
 
 impl Drop for Ticket {
@@ -42,11 +41,10 @@ impl Ticket {
 
     fn execute(&self) -> Result<()> {
         let host = &self.host;
-        if self.retry_start {
-            host.fleet.retry_readiness(&host.id)?;
-            return Ok(());
-        }
         let action = match self.operation.as_str() {
+            // A retry can only probe the child. It must never reach the launch
+            // path, even if that child exited during the audit transaction.
+            "retry" => return host.fleet.retry_readiness(&host.id).map_err(Error::from),
             "start" => Action::Start,
             "stop" => Action::Stop,
             "restart" => Action::Restart,
@@ -92,7 +90,7 @@ impl Host {
         // Fleet uses try_lock. Once a ticket is reserved a WebSocket poll must
         // never take the process lock ahead of the admitted command.
         let state = match activity.pending.as_deref() {
-            Some("start") => State::Starting,
+            Some("start" | "retry") => State::Starting,
             Some("stop") => State::Stopping,
             Some("save" | "backup") => State::Saving,
             Some(_) => State::Unknown,
@@ -117,7 +115,8 @@ impl Host {
             (
                 State::Running | State::Starting,
                 "save" | "stop" | "restart" | "backup"
-            ) | (State::Stopped | State::Failed | State::Starting, "start")
+            ) | (State::Stopped | State::Failed, "start")
+                | (State::Starting, "retry")
         ) {
             return Err(Error(409, "Operation unavailable"));
         }
@@ -125,7 +124,6 @@ impl Host {
         Ok(Ticket {
             host: self.clone(),
             operation: operation.into(),
-            retry_start: state == State::Starting && operation == "start",
         })
     }
 

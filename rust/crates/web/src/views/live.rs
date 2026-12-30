@@ -115,28 +115,50 @@ fn details(page: Page, data: &Value, status: &Value) -> impl IntoView + use<> {
     }.into_any()
 }
 
+fn game_button(vm: LiveVm, op: &'static str, label: &'static str) -> impl IntoView {
+    let disabled = move || {
+        vm.busy.get()
+            || vm.status.with(|s| {
+                !s["pending"].is_null()
+                    || !matches!(
+                        (op, s["state"].as_str()),
+                        ("start", Some("stopped" | "failed"))
+                            | ("retry", Some("starting"))
+                            | (
+                                "save" | "backup" | "restart" | "stop",
+                                Some("running" | "starting")
+                            )
+                    )
+            })
+    };
+    let submit = move |_| {
+        let session = vm.snapshot.with_untracked(|v| v["session_id"].clone());
+        let revision = vm.status.with_untracked(|v| v["revision"].clone());
+        vm.submit(
+            "control",
+            json!({"operation":op,"session_id":session,"revision":revision}),
+        );
+    };
+    view! { <button class="action" disabled=disabled on:click=submit>{label}</button> }
+}
+
 fn controls(vm: LiveVm) -> impl IntoView {
+    let retry = Memo::new(move |_| {
+        vm.status
+            .with(|s| s["state"] == "starting" && s["pending"].is_null())
+    });
     view! {
         <div class="tools">
             <strong>"Game controls"</strong>
-            {["start","save","backup","restart","stop"].into_iter().map(|op|{
-                let title=move || match op {
-                    "start" if vm.status.with(|s|s["state"]=="starting" && s["pending"].is_null())=>"Retry connection",
-                    "start"=>"Start","save"=>"Save","backup"=>"Back up","restart"=>"Save & restart",_=>"Save & stop"
-                };
-                view!{<button class="action" disabled=move || vm.busy.get() || vm.status.with(|s|{
-                    !s["pending"].is_null() || match s["state"].as_str(){
-                        Some("starting")=>false,
-                        Some("stopped"|"failed")=>op!="start",
-                        Some("running")=>op=="start",
-                        _=>true,
-                    }
-                }) on:click=move |_| {
-                    let session=vm.snapshot.with_untracked(|v|v["session_id"].clone());
-                    let revision=vm.status.with_untracked(|v|v["revision"].clone());
-                    vm.submit("control",json!({"operation":op,"session_id":session,"revision":revision}));
-                }>{title}</button>}
-            }).collect_view()}
+            {move || if retry.get() {
+                game_button(vm, "retry", "Retry connection")
+            } else {
+                game_button(vm, "start", "Start")
+            }}
+            {game_button(vm, "save", "Save")}
+            {game_button(vm, "backup", "Back up")}
+            {game_button(vm, "restart", "Save & restart")}
+            {game_button(vm, "stop", "Save & stop")}
             <span role="status">{move || vm.status.with(|s|match s["pending"].as_str(){
                 Some(op)=>format!("In progress · {op}"),
                 None=>text(s,"result"),
