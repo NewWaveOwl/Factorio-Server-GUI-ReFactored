@@ -1,6 +1,7 @@
 use std::{env, fs, path::Path};
 
 fn main() {
+    println!("cargo:rerun-if-env-changed=REFACTORED_REVISION");
     workshop();
     if env::var_os("CARGO_FEATURE_DASHBOARD").is_none() {
         return;

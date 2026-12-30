@@ -5,7 +5,9 @@ mod crypto;
 mod feed;
 mod http;
 mod icons;
+mod locales;
 mod network;
+mod release;
 mod reports;
 mod runtime;
 mod store;
@@ -17,6 +19,9 @@ use std::{ffi::OsString, io::Read, path::Path};
 pub const HELP: &str = "Dashboard commands (build with --features dashboard):
   dashboard init STATE
   dashboard import LAB STATE [--cache DIRECTORY [--icons]]
+  dashboard check STATE
+  dashboard upgrade STATE NEW_STATE
+  dashboard restore STATE NEW_STATE
   dashboard recover STATE   (JSON on stdin, dashboard stopped)
   dashboard serve STATE PORT [--feed DIRECTORY] [--telemetry INSTANCE GENERATION SCRIPT_OUTPUT | --runtime INSTANCE M3_ROOT]... [--https IP:PORT CERT KEY]";
 
@@ -79,6 +84,10 @@ async fn command(args: &[OsString]) -> Result<Value> {
                 !tail.is_empty(),
             )
             .await
+        }
+        [cmd, path] if cmd == "check" => release::check(Path::new(path)).await,
+        [cmd, from, to] if cmd == "upgrade" || cmd == "restore" => {
+            release::copy(Path::new(from), Path::new(to)).await
         }
         [cmd, path] if cmd == "recover" => {
             let mut store = store::Store::open(Path::new(path)).await?;

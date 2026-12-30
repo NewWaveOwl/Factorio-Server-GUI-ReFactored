@@ -1,0 +1,27 @@
+# Rust candidate route review
+
+Each Go registration from the [inventory](rust-route-inventory.csv) appears once below. The table identifies the Rust workflow for each registration. The release rehearsal calls every original path with its original verb against a disposable dashboard. Only built-in locale reads should succeed. The linked tests cover the replacement workflows. The Go router test verifies the original names, methods and patterns. New writes require an explicit target. No request here is sent to a Go manager.
+
+| Surface and evidence | Replacement or reason for retirement | Go registrations |
+|---|---|---|
+| [Dashboard](../rust/tests/dashboard.py) | Versioned directory and session snapshot. Settings expose only a safe summary. | `ListServers`, `GetServer`, `ScopedServerStatus`, `ScopedFactorioVersion`, `ScopedGetServerSettings`, `RunningServer`, `FactorioVersion`, `GetServerSettings` |
+| [Dashboard](../rust/tests/dashboard.py) | Session, named accounts and scoped membership commands. | `LogoutUser`, `StatusUser`, `ListUsers`, `AddUser`, `RemoveUser`, `ChangePassword` |
+| [Dashboard](../rust/tests/dashboard.py) | Admin diagnostics or local --version. | `GetVersionInfo` |
+| [Dashboard](../rust/tests/dashboard.py) | Public built-ins. Custom dictionaries require a scoped session. | `LocalesList`, `LocalesTemplate`, `LocalesGet` |
+| [Dashboard](../rust/tests/dashboard.py) | Authenticated JSON locale command with password confirmation. No global multipart writer. | `LocalesUpload` |
+| [Runtime](../rust/crates/runtime/tests/supervision.rs) | Host rehearsal control commands on generated instances. | `ScopedStartServer`, `ScopedStopServer`, `ScopedSaveServer`, `StartServer`, `StopServer` |
+| [Runtime](../rust/crates/runtime/tests/supervision.rs) | Per-instance log cursor or local control configuration. | `ScopedLogTail`, `LogTail`, `GetAutostart`, `SetAutostart` |
+| [Closed](../rust/tests/release.py) | Forced shutdown could abandon an unverified save. | `ScopedKillServer`, `KillServer` |
+| [Closed](../rust/tests/release.py) | Raw manager logs and manager configuration are private. Use redacted diagnostics. | `FSMLogTail`, `ScopedLoadConfig`, `ScopedUpdateConfig`, `LoadConfig`, `UpdateConfig` |
+| [Closed](../rust/tests/release.py) | No live catalog editor. Generate isolated instances via runtime or worlds add. | `CreateServer`, `PreviewNextServer`, `UpdateServer` |
+| [Worlds](../rust/tests/worlds.py) | Plan, review recovery proof and apply confirmed operation in lab. | `DeleteServer`, `WipeServerInstance`, `ScopedRemoveSave`, `RemoveSave`, `RestoreSaveBackup`, `DeleteSaveBackup` |
+| [Worlds](../rust/tests/worlds.py) | List status, download or upload on the host. | `ScopedListSaves`, `ScopedDlSave`, `ScopedUploadSave`, `ListSaves`, `DlSave`, `UploadSave` |
+| [Worlds](../rust/tests/worlds.py) | Backups, metadata, export and scheduling. | `GetSaveBackupSchedule`, `UpdateSaveBackupSchedule`, `RunSaveBackup`, `ListSaveBackups`, `ListAllSaveBackups`, `DownloadSaveBackup`, `TogglePinBackup`, `RenameBackup` |
+| [Worlds](../rust/tests/worlds.py) | Discover, preview and create or patch offline settings. | `ScopedCreateSave`, `ScopedUpdateServerSettings`, `CreateSave`, `UpdateServerSettings` |
+| [Workshop](../rust/tests/workshop.py) | Upload, import or delete library artifacts. | `ModLibraryList`, `ModLibraryUpload`, `ModLibraryPortalImport`, `ModLibraryDelete` |
+| [Workshop](../rust/tests/workshop.py) | Stage, preview, apply, reset or inspect the manifest. | `ScopedGetManifest`, `ScopedUpdateManifest`, `ScopedPreviewManifest`, `ScopedApplyManifest`, `ManifestReset`, `ScopedListInstalledMods`, `ScopedToggleMod`, `ScopedDeleteMod`, `ScopedDeleteAllMods`, `ScopedUpdateMod`, `ScopedUploadMod`, `ScopedDownloadMods`, `ListInstalledMods`, `ToggleMod`, `DeleteMod`, `DeleteAllMods`, `UpdateMod`, `UploadMod`, `DownloadMods` |
+| [Workshop](../rust/tests/workshop.py) | Read save pins, stage sync, resolve dependencies or cancel. | `ScopedGetModsFromSave`, `ScopedSyncModsFromSave`, `ScopedSyncDependencies`, `LoadModsFromSave`, `GetModsFromSave`, `SyncModsFromSave`, `CancelSync` |
+| [Workshop](../rust/tests/workshop.py) | Inspect or update settings in a draft. | `ScopedModSettings`, `ScopedUpdateModSettings` |
+| [Workshop](../rust/tests/workshop.py) | Load a preset or pack, edit a draft and explicitly save. Share by revocable link only. | `ListPresets`, `GetPreset`, `SavePreset`, `LoadPreset`, `DeletePreset`, `AddModToPreset`, `RemoveModFromPreset`, `ModPacksList`, `ModPackCreate`, `ModPackDelete`, `ModPackDownload`, `LoadModPack`, `ModPackListMods`, `ModPackToggleMod`, `ModPackDeleteMod`, `ModPackDeleteAllMod`, `ModPackUpdateMod`, `ModPackUploadMod`, `ModPackModPortalInstallMod`, `ModPackModPortalInstallMultiple` |
+| [Workshop](../rust/tests/workshop.py) | Release channels, download cache, installation and progress. | `AvailableVersions`, `AvailableVersionsScoped`, `InstalledVersions`, `DownloadedVersions`, `DeleteDownload`, `DeleteInstalledVersion`, `InstallVersion`, `InstallFactorio`, `RemoveFactorio`, `GetInstallStatus` |
+| [Workshop](../rust/tests/workshop.py) | Portal search, login or exact release staging. Real credentials require a separate opt-in test. | `ScopedModPortalInstallMod`, `ScopedModPortalInstallMultiple`, `ModPortalListAllMods`, `ModPortalGetModInfo`, `ModPortalInstallMod`, `ModPortalLogin`, `ModPortalLoginStatus`, `ModPortalLogout`, `ModPortalInstallMultiple` |

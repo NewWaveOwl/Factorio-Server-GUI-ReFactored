@@ -1,11 +1,11 @@
 //! Trusted, local stdin only. Never expose this dispatcher as a network API.
-use serde::Deserialize;
-use server_runtime::{
+use crate::{
     Selection,
     fleet::{Action, Fleet, Outcome, Policy},
     instance::Instance,
     logs::LogCursor,
 };
+use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::{
     fs,

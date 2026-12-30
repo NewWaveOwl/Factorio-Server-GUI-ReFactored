@@ -17,6 +17,7 @@ const USAGE: &str = "Usage: refactored inspect --source <snapshot> --dry-run
        refactored workshop --source <snapshot> --lab <new-directory> --trust-game
        refactored workshop --lab <existing-directory> --trust-game
        refactored worlds --lab <private-directory> [--trust-game]  (JSON on stdin)
+       refactored runtime --trust-game [--control CONFIG] INSTALL NEW_ROOT MIB MODS [SECOND_MODS]
        refactored worlds --lab <private-directory> --watch";
 
 fn output(result: inspect::Check<impl serde::Serialize>) -> ExitCode {
@@ -70,6 +71,30 @@ async fn main() -> ExitCode {
                 && (rest.is_empty() || matches!(rest, [v] if v == "--trust-game")) =>
         {
             output(worlds::run(Path::new(dir), !rest.is_empty()))
+        }
+        [cmd, args @ ..] if cmd == "runtime" => {
+            let Some(args) = args
+                .iter()
+                .map(|s| s.to_str().map(str::to_owned))
+                .collect::<Option<Vec<_>>>()
+            else {
+                return ExitCode::FAILURE;
+            };
+            match server_runtime::rehearsal::run(&args) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("Runtime rehearsal failed: {error}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        [version] if version == "--version" => {
+            println!(
+                "refactored {} {}",
+                env!("CARGO_PKG_VERSION"),
+                option_env!("REFACTORED_REVISION").unwrap_or("development")
+            );
+            ExitCode::SUCCESS
         }
         [help] if help == "--help" || help == "-h" => {
             println!("{USAGE}");

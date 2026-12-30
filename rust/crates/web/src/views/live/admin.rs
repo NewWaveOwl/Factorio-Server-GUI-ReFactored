@@ -98,7 +98,7 @@ pub(super) fn users(vm: LiveVm) -> impl IntoView {
                     {if a["banned"]==true{" · banned"}else if a["temporary"]==true{" · temporary"}else{""}}
                 </small></li>
             }).collect_view()}</ul>
-            <button class="action" on:click=move |_|vm.submit("admin",serde_json::json!({}))>"Refresh users and requests"</button>
+            <button class="action" disabled=move ||vm.busy.get() on:click=move |_|vm.submit("admin",serde_json::json!({}))>"Refresh users and requests"</button>
         </section>
         <section class="panel">
             <h2>"Manage account"</h2>

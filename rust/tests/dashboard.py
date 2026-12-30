@@ -28,6 +28,9 @@ def credentials(password):
 
 
 def otp(key):
+    # Leave enough time for password verification even on slow CI workers.
+    if time.time() % 30 > 26:
+        time.sleep(4)
     step = struct.pack(">Q", int(time.time()) // 30)
     digest = hmac.digest(base64.b32decode(key), step, "sha1")
     number = struct.unpack_from(">I", digest, digest[-1] & 15)[0] & 0x7fffffff
@@ -154,9 +157,6 @@ class Dashboard(unittest.TestCase):
         login = dict(username="owner", password=SECRET)
         challenge = self.post(admin, "login", **login)
         self.post(admin, "snapshot", 403)
-        # Generate a code with enough time left for bcrypt even on a slow CI runner.
-        if time.time() % 30 > 26:
-            time.sleep(4)
         code = otp(challenge["enroll"])
         self.post(admin, "login", **login, otp=code, challenge=challenge["challenge"])
         self.post(self.client(), "login", 403, **login, otp=code)
@@ -384,6 +384,158 @@ class Dashboard(unittest.TestCase):
         import telemetry_runtime
         telemetry_runtime.verify_browser(self)
 
+    def assert_offline_rejected(self):
+        before = fingerprint(self.state)
+        for command in ("check", "upgrade", "restore"):
+            with self.subTest(command=command), tempfile.TemporaryDirectory(dir=self.root) as parent:
+                target = Path(parent) / "candidate"
+                args = [] if command == "check" else [target]
+                self.invoke("dashboard", command, self.state, *args, expected=1)
+                self.assertFalse(target.exists())
+                self.assertEqual(fingerprint(self.state), before)
+
+    def test_invalid_accounts_block_offline_publication(self):
+        init = self.invoke("dashboard", "init", self.state)
+        self.a, = init["instances"]
+        self.start()
+        self.post(self.client(), "setup", username="owner", setup_key=init["setup_key"],
+                  **credentials(SECRET))
+        self.stop()
+        with closing(sqlite3.connect(self.state / "manager.sqlite")) as db:
+            profile = json.loads(db.execute("SELECT profile FROM instances").fetchone()[0])
+            owner = profile["accounts"]["owner"]
+            cases = {
+                "corrupt password": dict(hash="invalid"),
+                "truncated Argon2": dict(hash=owner["hash"][:-4]),
+                "unsupported role": dict(role="operator"),
+                "no administrator": dict(role="viewer"),
+                "banned owner": dict(banned=True),
+                "temporary owner": dict(temporary=True),
+            }
+            changes = {label: dict(accounts={"owner": dict(owner, **patch)})
+                       for label, patch in cases.items()}
+            changes.update({
+                "noncanonical username": dict(accounts={" Owner ": owner}),
+                "setup alongside owner": dict(setup="invalid"),
+                "empty account set": dict(accounts={}),
+                "bad viewer credential": dict(policy=dict(profile["policy"], viewer="invalid")),
+                "invalid second account": dict(accounts={"owner": owner,
+                    "other": dict(owner, role="viewer", hash="$2b$04$" + "!" * 53)}),
+            })
+            for label, update in changes.items():
+                with self.subTest(label=label):
+                    with db:
+                        db.execute("UPDATE instances SET profile=?", (json.dumps(dict(profile, **update)),))
+                    self.assert_offline_rejected()
+
+    def test_offline_commands_preserve_wal_and_read_commits(self):
+        self.imported()
+        self.stop()
+        original = self.state
+        # Freeze the database before the last writer checkpoints its committed change.
+        with closing(sqlite3.connect(original / "manager.sqlite")) as db:
+            self.assertEqual(db.execute("PRAGMA journal_mode=WAL").fetchone()[0], "wal")
+            db.execute("PRAGMA wal_autocheckpoint=0")
+            db.execute("INSERT INTO audit VALUES (1, ?, '', 'wal-marker', 200, '{}')", (self.a,))
+            db.commit()
+            self.state = self.root / "frozen"
+            shutil.copytree(original, self.state)
+        self.assertGreater((self.state / "manager.sqlite-wal").stat().st_size, 32)
+        before = fingerprint(self.state)
+        for command in ("check", "upgrade", "restore"):
+            with self.subTest(command=command):
+                target = self.root / command
+                args = [] if command == "check" else [target]
+                result = self.invoke("dashboard", command, self.state, *args)
+                self.assertEqual(result["integrity"], "ok")
+                self.assertEqual(fingerprint(self.state), before)
+                if args:
+                    with closing(sqlite3.connect(target / "manager.sqlite")) as db:
+                        count, = db.execute("SELECT count(*) FROM audit WHERE action='wal-marker'").fetchone()
+                        self.assertEqual(count, 1)
+        # Validation must also see an invalid record committed solely in the WAL.
+        with closing(sqlite3.connect(original / "manager.sqlite")) as db:
+            db.execute("UPDATE instances SET profile='{}'")
+            db.commit()
+            self.state = self.root / "bad-wal"
+            shutil.copytree(original, self.state)
+        self.assert_offline_rejected()
+
+    def test_delayed_diagnostics_cannot_replace_users(self):
+        self.imported()
+        with sync_playwright() as runtime:
+            for engine in (runtime.chromium, runtime.webkit):
+                with self.subTest(engine=engine.name):
+                    browser = engine.launch()
+                    try:
+                        dashboard_recovery.delayed_diagnostics(self, browser)
+                    finally:
+                        browser.close()
+
+    def test_upgrade_checks_enrolled_authenticator(self):
+        self.imported()
+        client = self.admin()
+        self.post(client, "policy", current_password=SECRET, two_factor=True)
+        auth = dict(username="owner", password=SECRET)
+        challenge = self.post(client, "login", **auth)
+        self.post(client, "login", otp=otp(challenge["enroll"]), challenge=challenge["challenge"], **auth)
+        self.stop()
+        copied = self.root / "copy"
+        self.invoke("dashboard", "upgrade", self.state, copied)
+        (copied / "manager.key").write_bytes(os.urandom(32))
+        self.invoke("dashboard", "check", copied, expected=1)
+        self.invoke("dashboard", "restore", copied, self.root / "broken", expected=1)
+        self.assertFalse((self.root / "broken").exists())
+
+    def test_language_access_diagnostics_and_upgrade(self):
+        self.imported()
+        owner, guest = self.admin(), self.client()
+        public = self.base + "/api/locales/"
+        template = guest.get(public + "template", timeout=10).json()
+        self.assertEqual({x["code"] for x in guest.get(public + "list", timeout=10).json()},
+                         {"en", "ru", "zh"})
+        self.assertEqual(guest.get(public + "en", timeout=10).json(), template)
+        self.post(guest, "diagnostics", 403)
+        self.post(guest, "view")
+        self.post(guest, "diagnostics", 403)
+        template.update(_lang_name="Français", refactored={"dashboard": "Accueil"})
+        upload = dict(current_password=SECRET, code="fr", dictionary=template)
+        self.post(guest, "locale", 403, **upload)
+        self.post(owner, "locale", 403, **dict(upload, current_password="wrong"))
+        for invalid in ["en", "../fr", "xx//", "f", "fr.", "zh"]:
+            self.post(owner, "locale", 400, **dict(upload, code=invalid))
+        for invalid in [{}, {"_lang_name": "Invalid", "key": []},
+                        {"_lang_name": "Invalid", "refactored": {"logout": 1}}]:
+            self.post(owner, "locale", 400, **dict(upload, dictionary=invalid))
+        self.assertEqual(self.post(owner, "locale", None, **dict(upload, dictionary="x" * 100000)), 413)
+        self.post(owner, "locale", **upload)
+        self.assertEqual(self.post(guest, "language", code="fr"), template)
+        self.assertEqual(guest.get(public + "fr", timeout=10).status_code, 404)
+        self.post(self.admin(self.b), "language", 404, server=self.b, code="fr")
+        report = self.post(owner, "diagnostics")
+        self.assertNotIn("owner", json.dumps(report))
+        self.assertIn("locale", [event["action"] for event in report["events"]])
+        new = self.root / "upgraded state"
+        self.invoke("dashboard", "upgrade", self.state, new, expected=1)
+        self.assertFalse(new.exists())
+        self.stop()
+        old = self.state
+        before = fingerprint(old)
+        for target in (old, old / "nested", self.feed):
+            self.invoke("dashboard", "upgrade", old, target, expected=1)
+        self.invoke("dashboard", "upgrade", old, new)
+        self.assertEqual(self.invoke("dashboard", "check", new)["instances"], 2)
+        self.assertEqual(fingerprint(old), before)
+        self.state = self.root / "restored"
+        self.invoke("dashboard", "restore", new, self.state)
+        self.start()
+        self.assertEqual(self.post(self.admin(), "language", code="fr"), template)
+        self.stop()
+        with closing(sqlite3.connect(new / "manager.sqlite")) as db:
+            db.execute("PRAGMA user_version=300")
+        self.invoke("dashboard", "upgrade", new, self.root / "bad", expected=1)
+        self.assertFalse((self.root / "bad").exists())
+
     def test_embedded_browser(self):
         self.imported()
         admin = self.admin()
@@ -413,6 +565,11 @@ class Dashboard(unittest.TestCase):
         button("Request admin access").wait_for()
         fit()
         self.assertEqual(button("Users & access").count(), 0)
+        self.assertEqual(button("Maintenance").count(), 0)
+        button("Help").click()
+        page.get_by_text("Using the dashboard", exact=True).wait_for()
+        fit()
+        button("Dashboard").click()
         page.get_by_role("link", name="Saves & Backups").click()
         page.get_by_role("heading", name="Saves & Backups", exact=True).wait_for()
         page.locator("li").filter(has_text="A.zip").wait_for()
@@ -438,6 +595,22 @@ class Dashboard(unittest.TestCase):
         page.locator('input[name="username"]').fill("owner")
         page.locator('input[name="password"]').fill(SECRET)
         button("Sign in").click()
+        button("Maintenance").click()
+        page.get_by_text("Recent actions", exact=True).wait_for()
+        review = page.locator("section").filter(has_text="Recovery review")
+        self.assertIn("A.zip", review.inner_text())
+        self.assertNotIn("B.zip", review.inner_text())
+        code = "fr" if width == 390 else "de"
+        dictionary = {"_lang_name": code, "refactored": {"dashboard": "Start here"}}
+        page.get_by_label("Language JSON").set_input_files(dict(
+            name=code + ".json", mimeType="application/json", buffer=json.dumps(dictionary).encode()))
+        page.get_by_label("Your password", exact=True).fill(SECRET)
+        button("Upload language").click()
+        page.get_by_text("Language saved.", exact=False).wait_for()
+        page.get_by_label("Language", exact=True).select_option(code)
+        button("Start here").wait_for()
+        fit()
+        page.get_by_label("Language", exact=True).select_option("en")
         button("Users & access").click()
         button("Save access policy").wait_for()
         fit()

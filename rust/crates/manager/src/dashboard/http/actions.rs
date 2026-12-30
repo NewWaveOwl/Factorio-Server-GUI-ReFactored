@@ -3,6 +3,27 @@ use crate::dashboard::{access::Context, now};
 use axum::extract::Path as Param;
 use std::time::SystemTime;
 
+pub(super) async fn builtin(Param(code): Param<String>) -> Result<Json<Value>> {
+    Ok(Json(crate::dashboard::locales::public(&code)?))
+}
+
+pub(super) async fn upload(
+    State(site): State<Site>,
+    ConnectInfo(remote): ConnectInfo<SocketAddr>,
+    Param(id): Param<String>,
+    headers: HeaderMap,
+    Json(data): Json<Value>,
+) -> Result<Response> {
+    act(
+        State(site),
+        ConnectInfo(remote),
+        Param((id, "locale".into())),
+        headers,
+        Json(data),
+    )
+    .await
+}
+
 pub(super) async fn servers(
     State(site): State<Site>,
     ConnectInfo(remote): ConnectInfo<SocketAddr>,
@@ -25,7 +46,7 @@ impl Shared {
             "request" => ("submit", 6),
             "verify" => ("verify", 15),
             "login" | "setup" | "view" => ("signin", 30),
-            "member" | "decide" | "password" | "policy" => ("reauth", 25),
+            "locale" | "member" | "decide" | "password" | "policy" => ("reauth", 25),
             _ => ("reads", 240),
         };
         let mut rates = self.rates.lock().await;
@@ -78,6 +99,9 @@ pub(super) async fn act(
             | "logout"
             | "snapshot"
             | "admin"
+            | "locale"
+            | "language"
+            | "diagnostics"
             | "password"
             | "member"
             | "request"
@@ -123,11 +147,23 @@ async fn perform(
         tls: shared.tls,
     };
     let actor = server.profile.actor(&ctx);
+    if action == "language" {
+        actor?;
+        return Ok(Json(server.profile.language(ctx.text("code"))?).into_response());
+    }
+    if action == "diagnostics" {
+        if !matches!(actor?.role.as_str(), "owner" | "admin") {
+            return Err(Error::DENIED);
+        }
+        let status = shared.status(&id).await;
+        let report = crate::dashboard::release::diagnostics(&mut store.db, &id, &status).await?;
+        return Ok(Json(report).into_response());
+    }
     if action == "snapshot" {
         let actor = actor?;
         let mut snapshot = json!({"schema":1,"instance":id,"server":server.summary,
             "session_id":actor.session_id,"role":actor.role,"user":actor.name,"status":shared.status(&id).await,
-            "network":server.profile.policy.adapter});
+            "languages":server.profile.languages(),"network":server.profile.policy.adapter});
         if peer.local() && !server.icons.ids.is_empty() {
             snapshot["icons"] = json!(server.icons.ids);
         }

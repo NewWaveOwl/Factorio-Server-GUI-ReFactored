@@ -32,6 +32,8 @@ pub enum Screen {
     #[default]
     Dashboard,
     Users,
+    Maintenance,
+    Help,
     Request,
     Password,
 }
@@ -56,6 +58,7 @@ pub struct LiveVm {
     pub refresh: RwSignal<Refresh>,
     pub busy: RwSignal<bool>,
     pub challenge: RwSignal<Value>,
+    pub language: RwSignal<String>,
     pub monitor: RwSignal<String>,
     epoch: RwSignal<u64>,
     clock_offset: RwSignal<Option<u64>>,
@@ -76,6 +79,7 @@ impl LiveVm {
             refresh: RwSignal::new(Refresh::Idle),
             busy: RwSignal::new(false),
             challenge: RwSignal::new(Value::Null),
+            language: RwSignal::new("en".into()),
             monitor: RwSignal::new(String::new()),
             epoch: RwSignal::new(0),
             clock_offset: RwSignal::new(None),
@@ -146,11 +150,15 @@ impl LiveVm {
         self.status.set(Value::Null);
         self.challenge.set(Value::Null);
         self.monitor.set(String::new());
+        self.language.set("en".into());
         self.busy.set(false);
         self.show(Screen::Dashboard);
     }
 
     pub fn show(self, screen: Screen) {
+        if self.busy.get_untracked() {
+            return;
+        }
         self.notice.set(String::new());
         self.panel.set(Value::Null);
         self.screen.set(screen);
@@ -366,12 +374,47 @@ impl LiveVm {
         self.directory();
     }
 
+    pub fn upload_language(self, file: web_sys::File, password: String) {
+        let name = file.name();
+        let Some(code) = name
+            .strip_suffix(".json")
+            .filter(|_| file.size() <= 65536.0)
+        else {
+            self.notice
+                .set("Choose a language JSON file up to 64 KiB.".into());
+            return;
+        };
+        let code = code.to_ascii_lowercase();
+        let epoch = self.epoch.get_untracked();
+        self.busy.set(true);
+        spawn_local(async move {
+            let data = wasm_bindgen_futures::JsFuture::from(file.text())
+                .await
+                .ok()
+                .and_then(|v| v.as_string())
+                .and_then(|s| serde_json::from_str::<Value>(&s).ok());
+            if !self.current(epoch) {
+                return;
+            }
+            self.busy.set(false);
+            if let Some(dictionary) = data {
+                self.submit(
+                    "locale",
+                    json!({"code":code,"dictionary":dictionary,"current_password":password}),
+                );
+            } else {
+                self.notice.set("Could not read a JSON dictionary.".into());
+            }
+        });
+    }
+
     pub fn submit(self, action: &'static str, mut data: Value) {
         if self.busy.get_untracked() {
             return;
         }
         let id = self.instance.get_untracked();
         let epoch = self.epoch.get_untracked();
+        let screen = self.screen.get_untracked();
         if action == "login" {
             data["challenge"] = self.challenge.get_untracked()["challenge"].clone()
         }
@@ -401,6 +444,11 @@ impl LiveVm {
                 return;
             }
             self.busy.set(false);
+            // The session epoch scopes requests to an identity. Within that
+            // identity, only the initiating screen owns its panel response.
+            if self.screen.get_untracked() != screen {
+                return;
+            }
             match response {
                 Ok(value)
                     if value["sign_in_again"] == true
@@ -427,6 +475,11 @@ impl LiveVm {
                     } else {
                         self.challenge.set(value);
                     }
+                }
+                Ok(_) if action == "locale" => {
+                    self.notice
+                        .set("Language saved. Choose it in the language menu.".into());
+                    self.refresh_now();
                 }
                 Ok(value) => self.panel.set(value),
                 Err(401 | 403) if action == "track" => {

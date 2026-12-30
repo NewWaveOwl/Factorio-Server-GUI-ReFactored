@@ -1,0 +1,56 @@
+name: Rust release candidate
+
+on:
+  pull_request:
+    branches: [rust-production]
+  push:
+    branches: [rust-production]
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: rustup target add wasm32-unknown-unknown
+      - name: Verify the pinned wasm-bindgen tool
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            name=wasm-bindgen-0.2.131-x86_64-pc-windows-msvc
+            sum=35616827d8492f35aaca103a83ef0fe8a8f6b09b0f3996b892a79b80e5aebae2
+          else
+            name=wasm-bindgen-0.2.131-x86_64-unknown-linux-musl
+            sum=98086fb6ceb07d67906c476c7d1ea86fa1a0c6b8ccf5d1023acdaf7088fec862
+          fi
+          curl -fsSL --retry 3 "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.131/$name.tar.gz" -o cli.tar.gz
+          echo "$sum  cli.tar.gz" | sha256sum -c -
+          tar -xzf cli.tar.gz
+          python -c "import os,pathlib; print(pathlib.Path('$name').resolve(),file=open(os.environ['GITHUB_PATH'],'a'))"
+      - run: python release/build.py
+      - name: Install and upgrade from the archive
+        env:
+          TEST_DOCKER: ${{ runner.os == 'Linux' && '1' || '0' }}
+        run: python tests/release.py
+      - name: Keep verified archives for PR review
+        uses: actions/upload-artifact@v4
+        with:
+          name: refactored-review-${{ matrix.os }}
+          path: rust/target/candidate/*
+          if-no-files-found: error
+          retention-days: 7
