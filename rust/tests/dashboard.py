@@ -17,6 +17,7 @@ from pathlib import Path
 import requests
 from playwright.sync_api import sync_playwright
 
+import dashboard_worlds
 import dashboard_host
 import dashboard_recovery
 import telemetry
@@ -38,7 +39,7 @@ def otp(key):
     return f"{number % 1000000:06}"
 
 
-class Dashboard(dashboard_host.HostedGame, unittest.TestCase):
+class Dashboard(dashboard_worlds.ManagedWorlds, dashboard_host.HostedGame, unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

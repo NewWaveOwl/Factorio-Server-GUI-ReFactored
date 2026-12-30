@@ -2,7 +2,7 @@
 mod action;
 mod backup;
 mod jobs;
-mod map;
+pub(crate) mod map;
 mod store;
 use crate::{
     inspect::{Check, files},

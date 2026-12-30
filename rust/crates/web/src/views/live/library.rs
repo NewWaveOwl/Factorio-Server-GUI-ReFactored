@@ -79,7 +79,14 @@ pub(super) fn page(vm: LiveVm, page: Page) -> impl IntoView {
         "Search archives"
     };
     view! {
-        <div class="heading"><h1>{if mods{"Mod manager"}else{page.label()}}</h1></div>
+        <div class="heading"><h1>{if mods{"Mod manager"}else{page.label()}}</h1>
+            {move ||vm.snapshot.with(|data|(!mods && data["worlds"].is_object()).then(||view!{
+                <div class="world-actions">
+                    {(data["worlds"]["primary"]==true).then(||view!{<button class="action" disabled=move ||vm.busy.get() on:click=move |_|vm.design(true)>"+ Create server"</button>})}
+                    <button class="action" disabled=move ||vm.busy.get() on:click=move |_|vm.design(false)>"+ New map"</button>
+                </div>
+            }))}
+        </div>
         <div class="library">
             <div class="catalog-tools">
                 {(!mods).then(||view!{
@@ -106,6 +113,17 @@ pub(super) fn page(vm: LiveVm, page: Page) -> impl IntoView {
                         <p>{e.detail.clone()}</p>
                         <p>{e.description.clone()}</p>
                         <strong>{e.value.clone()}</strong>
+                        {(kind.get()=="saves" && data["worlds"]["choices"].as_array().is_some_and(|a|a.iter().any(|v|v==&e.name))).then(||{
+                            let name=e.name.clone();
+                            if server["selected"]==name{
+                                view!{<p class="current-world">"Active world"</p>}.into_any()
+                            }else{
+                                view!{<button class="action choose" disabled=move ||vm.busy.get() on:click=move |_|{
+                                    vm.show(Screen::SwitchWorld);
+                                    vm.panel.set(json!({"name":name}));
+                                }>"Switch world"</button>}.into_any()
+                            }
+                        })}
                     </section>
                 });
                 let empty=if total>0{"No matches"}else if mods && !server["mods"].is_object(){"Mod information unavailable"}else if mods{"No enabled mods"}else{"No archives in this category"};

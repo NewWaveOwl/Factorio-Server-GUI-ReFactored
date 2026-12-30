@@ -5,6 +5,7 @@ mod maintenance;
 mod overview;
 mod shell;
 mod telemetry;
+mod worlds;
 
 use super::{Brand, Page, Route, navigation};
 use crate::components::{Icon, Metric};
@@ -65,6 +66,8 @@ fn signed_in(vm: LiveVm, route: ReadSignal<Route>, role: &str) -> impl IntoView 
             Screen::Users if elevated=>view!{<div class="panels">{move ||if vm.panel.get().is_null(){
                 view!{<p>"Loading accounts…"</p>}.into_any()
             }else{admin::users(vm).into_any()}}</div>}.into_any(),
+            Screen::NewServer|Screen::MapDesigner=>worlds::designer(vm).into_any(),
+            Screen::SwitchWorld=>worlds::switch(vm).into_any(),
             Screen::Help=>maintenance::help(elevated,vm.status.with_untracked(|s|s["source"]=="host")).into_any(),
             Screen::Maintenance if elevated=>maintenance::screen(vm).into_any(),
             Screen::Dashboard | Screen::Users | Screen::Maintenance=>reports(vm,route).into_any(),

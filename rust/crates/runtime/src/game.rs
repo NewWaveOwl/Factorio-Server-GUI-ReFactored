@@ -45,14 +45,16 @@ impl Game {
         Self::start_selected(instance, &crate::Selection::Named("World.zip".into()))
     }
 
+    fn world_name(&self) -> String {
+        self.world
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned()
+    }
+
     pub(crate) fn selection(&self) -> crate::Selection {
-        crate::Selection::Named(
-            self.world
-                .file_name()
-                .unwrap()
-                .to_string_lossy()
-                .into_owned(),
-        )
+        crate::Selection::Named(self.world_name())
     }
 
     pub fn start_selected(instance: &Instance, selection: &crate::Selection) -> io::Result<Self> {
@@ -287,7 +289,7 @@ impl Game {
             }
             return Ok((name.clone(), current));
         }
-        Ok(("World.zip".into(), world))
+        Ok((self.world_name(), world))
     }
 
     pub fn stop(&mut self) -> io::Result<()> {

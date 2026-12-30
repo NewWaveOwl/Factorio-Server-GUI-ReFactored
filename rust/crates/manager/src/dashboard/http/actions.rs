@@ -79,9 +79,7 @@ impl Shared {
         // The runtime can replace the entire preview status, including when stale.
         // Stamp the final HTTP or WebSocket status with the report's sample time.
         self.reports.attach(id, sampled, &mut status);
-        if let Some(host) = &self.host
-            && host.id == id
-        {
+        if let Some(host) = self.host.as_ref().and_then(|h| h.find(id)) {
             status = host.status();
         }
         status["sampled_ms"] = json!(
@@ -109,6 +107,7 @@ pub(super) async fn act(
             | "logout"
             | "snapshot"
             | "admin"
+            | "world"
             | "control"
             | "locale"
             | "language"
@@ -162,7 +161,7 @@ async fn perform(
         actor?;
         return Ok(Json(server.profile.language(ctx.text("code"))?).into_response());
     }
-    if action == "control" {
+    if matches!(action.as_str(), "control" | "world") {
         let actor = actor?;
         if !peer.local()
             || !matches!(actor.role.as_str(), "owner" | "admin")
@@ -173,9 +172,47 @@ async fn perform(
         let host = shared
             .host
             .as_ref()
-            .filter(|game| game.id == id)
+            .and_then(|game| game.find(&id))
             .ok_or(Error::DENIED)?;
         let operation = ctx.text("operation").to_owned();
+        if action == "world" {
+            use crate::dashboard::host::Job;
+            if !matches!(
+                operation.as_str(),
+                "discover" | "preview" | "create" | "switch"
+            ) {
+                return Err(Error::DENIED);
+            }
+            let ticket = host.reserve_world(&operation, ctx.text("revision"))?;
+            let profile = server.profile.clone();
+            store
+                .save(
+                    &id,
+                    profile,
+                    &actor.name,
+                    "world",
+                    202,
+                    json!({"operation":operation}),
+                )
+                .await?;
+            drop(store);
+            let worker = host.clone();
+            // A disconnected request must not release the slot while Factorio is still working.
+            let (job, ticket) = tokio::task::spawn_blocking(move || {
+                worker.world_job(&data).map(|job| (job, ticket))
+            })
+            .await
+            .map_err(|_| Error::INTERNAL)??;
+            let value = match job {
+                Job::Done(value) => value,
+                Job::Register(child) => {
+                    let mut db = shared.store.lock().await;
+                    host.register_child(&mut db, child).await?
+                }
+            };
+            drop(ticket);
+            return Ok(Json(value).into_response());
+        }
         let ticket = host.reserve(&operation, ctx.text("revision"))?;
         let profile = server.profile.clone();
         store
@@ -204,6 +241,12 @@ async fn perform(
         let mut snapshot = json!({"schema":1,"instance":id,"server":server.summary,
             "session_id":actor.session_id,"role":actor.role,"user":actor.name,"status":shared.status(&id).await,
             "languages":server.profile.languages(),"network":server.profile.policy.adapter});
+        if let Some(host) = shared.host.as_ref().and_then(|h| h.find(&id)) {
+            host.project(
+                &mut snapshot,
+                peer.local() && matches!(actor.role.as_str(), "admin" | "owner"),
+            )?;
+        }
         if peer.local() && !server.icons.ids.is_empty() {
             snapshot["icons"] = json!(server.icons.ids);
         }

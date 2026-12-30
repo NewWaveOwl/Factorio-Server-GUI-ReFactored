@@ -111,11 +111,20 @@ pub(super) fn toolbar(
         <div class="toolbar">
             <div class="server-picker"><Icon name="Server"/>
                 <select aria-label="Server" disabled=move ||vm.busy.get()
-                    on:change=move |ev|vm.select(event_target_value(&ev))>
+                    on:change=move |ev|{
+                        let id=event_target_value(&ev);
+                        if id=="create-server"{
+                            event_target::<web_sys::HtmlSelectElement>(&ev).set_value(&vm.instance.get_untracked());
+                            vm.design(true)
+                        }else{vm.select(id)}
+                    }>
                     {move ||vm.list.get()["servers"].as_array().into_iter().flatten().map(|s|{
                         let id=text(s,"id");
                         view!{<option value=id.clone() selected=vm.instance.get()==id>{text(s,"label")}</option>}
                     }).collect_view()}
+                    {move ||vm.snapshot.with(|d|(d["worlds"]["primary"]==true).then(||view!{
+                        <option value="create-server">"+ Create server"</option>
+                    }))}
                 </select>
 
                 <Icon name="ChevronDown1"/>

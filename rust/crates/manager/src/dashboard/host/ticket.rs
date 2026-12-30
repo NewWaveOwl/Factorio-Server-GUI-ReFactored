@@ -53,7 +53,12 @@ impl Ticket {
         };
         if matches!(action, Action::Start | Action::Restart) {
             let receipt: Value = files::json(&host.root, "host.json", INVALID)?;
-            if receipt["inputs"] != inputs(&host.root)? {
+            let selected = worlds::selection(&host.root)?;
+            if receipt["inputs"] != inputs(&host.root)?
+                || host.activity.lock().unwrap().selected != selected
+                || (matches!(action, Action::Start)
+                    && host.fleet.status(&host.id)?.selection != Selection::Named(selected))
+            {
                 return Err(Error::invalid(INVALID));
             }
         }
@@ -61,14 +66,15 @@ impl Ticket {
             return Err(Error::DENIED);
         }
         if self.operation == "backup" {
-            backup(&host.root)?;
+            let name = host.activity.lock().unwrap().selected.clone();
+            backup(&host.root, &name)?;
         }
         Ok(())
     }
 }
 
-fn backup(root: &Path) -> Result<()> {
-    let source = files::file(root, "game/saves/World.zip", INVALID)?;
+pub(super) fn backup(root: &Path, name: &str) -> Result<()> {
+    let source = files::file(root, &format!("game/saves/{name}"), INVALID)?;
     let dir = files::directory(root, "backups")?;
     let mut stage = tempfile::NamedTempFile::new_in(&dir)?;
     std::io::copy(&mut fs::File::open(&source)?, stage.as_file_mut())?;
@@ -93,15 +99,15 @@ impl Host {
             Some("start" | "retry") => State::Starting,
             Some("stop") => State::Stopping,
             Some("save" | "backup") => State::Saving,
-            Some(_) => State::Unknown,
-            None => self
+            Some("restart") => State::Unknown,
+            _ => self
                 .fleet
                 .status(&self.id)
                 .map_or(State::Unknown, |s| s.state),
         };
         let mut status = json!({"source":"host","state":format!("{state:?}").to_lowercase(),
             "revision":activity.revision,"pending":activity.pending,"result":activity.last,
-            "last_backup":activity.backup});
+            "selected":activity.selected,"last_backup":activity.backup});
         drop(activity);
         if let Some(reports) = &self.reports {
             reports.attach(self, &mut status);
@@ -132,6 +138,24 @@ impl Host {
         })
     }
 
+    pub fn reserve_world(self: &Arc<Self>, op: &str, revision: &str) -> Result<Ticket> {
+        let mut activity = self.activity.lock().unwrap();
+        if activity.pending.is_some() || activity.revision != revision {
+            return Err(Error(409, "Refresh the game state first"));
+        }
+        let state = self.fleet.status(&self.id)?.state;
+        if !matches!(state, State::Running | State::Stopped)
+            || (op == "switch" && state != State::Stopped)
+        {
+            return Err(Error(409, "Stop the game before switching worlds"));
+        }
+        activity.pending = Some(op.into());
+        Ok(Ticket {
+            host: self.clone(),
+            operation: op.into(),
+        })
+    }
+
     fn automatic(self: &Arc<Self>, operation: &str) {
         let revision = self.activity.lock().unwrap().revision.clone();
         if let Ok(ticket) = self.reserve(operation, &revision) {
@@ -140,6 +164,9 @@ impl Host {
     }
 
     pub fn begin(self: &Arc<Self>) {
+        for child in self.children.lock().unwrap().values() {
+            child.begin();
+        }
         if self.autostart {
             self.automatic("start");
         }

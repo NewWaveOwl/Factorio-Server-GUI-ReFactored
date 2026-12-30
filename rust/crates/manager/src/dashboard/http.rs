@@ -132,7 +132,7 @@ async fn assets(uri: Uri) -> Response {
         .replace("<script type", &format!("<script nonce=\"{nonce}\" type"));
     let policy = format!(
         "default-src 'self'; script-src 'self' 'nonce-{nonce}' 'wasm-unsafe-eval'; \
-        style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'"
+        img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'"
     );
     (headers, [("content-security-policy", policy)], page).into_response()
 }
