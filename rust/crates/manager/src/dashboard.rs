@@ -21,7 +21,7 @@ pub const HELP: &str = "Dashboard commands (build with --features dashboard):
   dashboard init STATE
   dashboard import LAB STATE [--cache DIRECTORY [--icons]]
   dashboard stage LAB NEW_ROOT GO_ID MEMORY_MIB --trust-game
-  dashboard host ROOT PORT BACKUP_SECONDS --trust-game [--activate IP:PORT] [--save-reports] [--autostart]
+  dashboard host ROOT PORT BACKUP_SECONDS --trust-game [--activate IP:PORT] [--save-reports] [--autostart] [--https IP:PORT CERT KEY]
   dashboard check STATE
   dashboard upgrade STATE NEW_STATE
   dashboard restore STATE NEW_STATE
@@ -114,8 +114,12 @@ async fn command(args: &[OsString]) -> Result<Value> {
                 .ok_or(Error::invalid(HELP))?;
             release::check(path).await?;
             let store = store::Store::open(path).await?;
-            let host = host::Host::open(path, &store, interval, tail)?;
-            http::serve(store, path, port, &[], Some(host)).await
+            let (args, listener) = match tail {
+                [args @ .., flag, _, _, _] if flag == "--https" => tail.split_at(args.len()),
+                _ => (tail, &[][..]),
+            };
+            let host = host::Host::open(path, &store, interval, args)?;
+            http::serve(store, path, port, listener, Some(host)).await
         }
         [cmd, path] if cmd == "check" => release::check(Path::new(path)).await,
         [cmd, from, to] if cmd == "upgrade" || cmd == "restore" => {

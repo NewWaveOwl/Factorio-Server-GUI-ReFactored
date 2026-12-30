@@ -47,7 +47,11 @@ To include a prototype count, first run M1 discovery against `LAB/ready/snapshot
 
 ## VPN lab
 
-By default only loopback listens. To test a second device, append `--https IPv4:PORT CERT.pem KEY.pem` to serve. Use a dedicated active VPN address and a certificate trusted by the client with the destination IP in its subject alternative names. The local listener remains available. Browsers must use the exact printed local origin or configured HTTPS IP and port. Reverse proxy and forwarded identity headers are unsupported.
+By default only loopback listens. To test a second device, append `--https IPv4:PORT CERT.pem KEY.pem` as the final arguments to `dashboard serve` or `dashboard host` (after any `--autostart`). Use a dedicated active VPN address and a certificate trusted by the client with the destination IP in its subject alternative names. The local listener remains available. Browsers must use the exact printed local origin or configured HTTPS IP and port. Reverse proxy and forwarded identity headers are unsupported.
+
+For example, append `--https 192.0.2.1:18476 cert.pem key.pem` with your own VPN IP and private key files outside dashboard state. Limit inbound TCP to this program, adapter, local IP, port and intended VPN peers in the firewall. The host binds both listeners before game autostart. Keep the original local command for rollback. Visit `https://192.0.2.1:18476/play` using the configured IP. Distribute only public trust material through a verified channel. Renew before expiry.
+
+Host sharing permits signed-in owners and admins of that instance to control the game and manage worlds. Viewers remain read-only. Sharing policy changes still require loopback. New child servers start private. The preview service never controls games.
 
 1. As a local admin, inspect the interface in the header. This monitor only changes the local display. An up adapter alone cannot establish peer reachability or group membership.
 2. In **Users & access**, review affected clients. Choose administrators or viewers, select the adapter at the HTTPS destination and enter the narrowest approved peer CIDR. Confirm and re-enter the admin password. This ends sessions on that server.

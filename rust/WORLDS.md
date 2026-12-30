@@ -2,7 +2,7 @@
 
 ## Hosted dashboard
 
-In a staged Windows **dashboard host**, sign in locally as an owner or administrator. A loopback SSH tunnel works. Viewer sessions, shared network access and the read-only dashboard service cannot submit game jobs.
+In a staged Windows **dashboard host**, sign in as an owner or administrator using loopback or the [configured VPN HTTPS listener](DASHBOARD.md#vpn-lab). Viewer sessions and the read-only dashboard service cannot submit game jobs.
 
 ### Create a map
 
