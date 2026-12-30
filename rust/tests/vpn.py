@@ -1,6 +1,7 @@
 """Linux CI only. Requires the disposable, disconnected namespace in rust-web.yml."""
 from http.client import HTTPSConnection
 import json
+import socket
 import ssl
 import subprocess
 import unittest
@@ -9,13 +10,45 @@ from dashboard import Dashboard, SECRET
 
 
 class Network(Dashboard):
-    def test_admission(self):
+    def listener(self):
         cert, key = self.root / "cert.pem", self.root / "key.pem"
         subprocess.run(["openssl", "req", "-x509", "-nodes", "-newkey", "rsa:2048",
                         "-keyout", key, "-out", cert, "-days", "1", "-subj", "/CN=preview",
                         "-addext", "subjectAltName=IP:192.0.2.1"], check=True, capture_output=True)
         self.context = ssl.create_default_context(cafile=str(cert))
-        self.imported("--https", "192.0.2.1:8443", cert, key)
+        return "--https", "192.0.2.1:8443", cert, key
+
+    def test_host_https(self):
+        self.stage_host(reports=True)
+        self.host.extend(self.listener())
+        with socket.socket() as occupied:
+            occupied.bind(("192.0.2.1", 8443))
+            occupied.listen()
+            self.invoke(*self.host[:-4], "--autostart", *self.host[-4:], expected=1)
+            self.assertFalse((self.state / "game/.runtime-owner").exists())
+        local = self.launch_host()
+        self.assertFalse(self.remote("servers")["servers"])
+        self.post(local, "policy", current_password=SECRET, mode="everyone",
+                  adapter="vpn0", range="192.0.2.2/32", confirm_sharing=True)
+        self.assertFalse(self.remote("servers", source="192.0.2.3")["servers"])
+        viewer = self.remote("view").split(";")[0]
+        snap = self.remote("snapshot", cookie=viewer)
+        self.assertNotIn("worlds", snap)
+        for action, operation in [("world", "discover"), ("control", "start")]:
+            self.remote(action, cookie=viewer, expected=403, data=dict(
+                operation=operation, session_id=snap["session_id"], revision=snap["status"]["revision"]))
+        admin = self.remote("login", data={"username": "owner", "password": SECRET}).split(";")[0]
+        snap = self.remote("snapshot", cookie=admin)
+        self.assertEqual(snap["worlds"]["choices"], ["World.zip"])
+        request = dict(session_id=snap["session_id"], revision=snap["status"]["revision"])
+        self.remote("control", cookie=admin, expected=403,
+                    data=dict(request, session_id="other", operation="start"))
+        self.assertIn("catalog", self.remote("world", cookie=admin, data=dict(request, operation="discover")))
+        self.post(self.admin(), "policy", mode="private", current_password=SECRET)
+        self.remote("world", cookie=admin, expected=403, data=dict(request, operation="discover"))
+
+    def test_admission(self):
+        self.imported(*self.listener())
         admin = self.admin()
         rules = dict(current_password=SECRET, mode="everyone", adapter="vpn0",
                      range="192.0.2.2/32", confirm_sharing=True)

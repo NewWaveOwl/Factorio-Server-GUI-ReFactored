@@ -163,8 +163,9 @@ async fn perform(
     }
     if matches!(action.as_str(), "control" | "world") {
         let actor = actor?;
-        if !peer.local()
-            || !matches!(actor.role.as_str(), "owner" | "admin")
+        // Remote admission already checked this instance's HTTPS adapter and CIDR.
+        // Sharing grants visibility only. Every operation still needs a live admin session.
+        if !matches!(actor.role.as_str(), "owner" | "admin")
             || actor.session_id != ctx.text("session_id")
         {
             return Err(Error::DENIED);
@@ -244,7 +245,7 @@ async fn perform(
         if let Some(host) = shared.host.as_ref().and_then(|h| h.find(&id)) {
             host.project(
                 &mut snapshot,
-                peer.local() && matches!(actor.role.as_str(), "admin" | "owner"),
+                matches!(actor.role.as_str(), "admin" | "owner"),
             );
         }
         if peer.local() && !server.icons.ids.is_empty() {

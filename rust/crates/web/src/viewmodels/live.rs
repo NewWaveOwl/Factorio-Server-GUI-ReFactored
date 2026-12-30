@@ -548,7 +548,7 @@ impl LiveVm {
                     }
                     self.notice.set(match status{
                         409=>"Game or selection changed, name or port already in use, or preview expired. Check the selection and rediscover map settings.",
-                        403=>"Only local administrators can manage worlds. Check your session.",
+                        403=>"Only administrators can manage worlds. Check your session.",
                         400=>"Check the world settings, memory limit, name, passwords and game installation.",
                         413=>"Too many custom control settings for one request.",
                         _=>"Game job could not be confirmed. Check the server and save lists before retrying.",

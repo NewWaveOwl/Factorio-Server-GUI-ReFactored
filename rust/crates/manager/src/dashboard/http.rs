@@ -180,7 +180,9 @@ pub(super) async fn serve(
                 ));
             }
             let config = axum_server::tls_rustls::RustlsConfig::from_pem_file(cert, key).await?;
-            Some((addr, config))
+            // Fail before game autostart if the VPN address or port is unavailable.
+            let listener = tokio::net::TcpListener::bind(addr).await?.into_std()?;
+            Some((addr, axum_server::from_tcp_rustls(listener, config)?))
         }
         _ => return Err(Error::invalid(HELP)),
     };
@@ -209,14 +211,13 @@ pub(super) async fn serve(
         router.into_make_service_with_connect_info::<SocketAddr>(),
     );
     println!("http://{address}");
-    if let Some((addr, config)) = tls {
+    if let Some((addr, listener)) = tls {
         let remote = Site {
             address: addr,
             shared,
         }
         .router();
-        let vpn = axum_server::bind_rustls(addr, config)
-            .serve(remote.into_make_service_with_connect_info::<SocketAddr>());
+        let vpn = listener.serve(remote.into_make_service_with_connect_info::<SocketAddr>());
         tokio::select! {r=server=>r?,r=vpn=>r?}
     } else {
         server.await?
