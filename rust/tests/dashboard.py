@@ -380,6 +380,10 @@ class Dashboard(unittest.TestCase):
         import telemetry_runtime
         telemetry_runtime.verify(self)
 
+    def test_runtime_browser(self):
+        import telemetry_runtime
+        telemetry_runtime.verify_browser(self)
+
     def test_embedded_browser(self):
         self.imported()
         admin = self.admin()

@@ -1,6 +1,7 @@
 -- Never serialize engine objects, commands, chat or credentials. Only the
 -- server writes files. This transient cache is never used to affect gameplay.
 local filename = "fsm-telemetry.json"
+local max_json_bytes = 256 * 1024 - 1 -- Reserve the final newline in the frame.
 local cache
 
 local function research(force)
@@ -167,7 +168,7 @@ local function snapshot(event)
     players = players, research = cache.research, areas = cache.areas
   }
   local json = helpers.table_to_json(report)
-  if #json > 262144 then
+  if #json > max_json_bytes then
     -- Preserve core telemetry even if optional measurements exceed the frame.
     report.mods = nil
     for _, area in pairs(cache.areas) do area.stock, area.deposits = nil, nil end
@@ -178,7 +179,7 @@ end
 
 script.on_nth_tick(120, function(event)
   local ok, json = pcall(snapshot, event)
-  if not ok or not json or #json > 262144 then
+  if not ok or not json or #json > max_json_bytes then
     json = '{"schema":1,"unavailable":true}'
   end
   helpers.write_file(filename, json .. "\n", false, 0)

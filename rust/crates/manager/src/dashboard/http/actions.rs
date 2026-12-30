@@ -49,15 +49,16 @@ impl Shared {
             .entry(id.to_owned())
             .or_default()
             .status(self.feed.as_deref(), id, now());
-        // HTTP snapshots and socket heartbeats share the same time base.
         let sampled = SystemTime::now();
+        // The runtime can replace the entire preview status, including when stale.
+        // Stamp the final HTTP or WebSocket status with the report's sample time.
+        self.reports.attach(id, sampled, &mut status);
         status["sampled_ms"] = json!(
             sampled
                 .duration_since(SystemTime::UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_millis()
         );
-        self.reports.attach(id, sampled, &mut status);
         status
     }
 }

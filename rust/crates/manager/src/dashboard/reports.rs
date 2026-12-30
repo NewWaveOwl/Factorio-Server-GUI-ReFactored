@@ -125,6 +125,7 @@ impl Reports {
                 && let Some(players) = report["players"].as_array()
             {
                 status["players"] = players.len().into();
+                status["players_source"] = "telemetry".into();
             }
             status["telemetry"] = report;
         }
