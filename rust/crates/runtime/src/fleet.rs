@@ -7,6 +7,7 @@ use std::{
     thread,
     time::Duration,
 };
+mod dashboard;
 mod watchdog;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -163,6 +164,7 @@ impl Managed {
 }
 
 struct Member {
+    dashboard: Option<String>,
     inner: Arc<Mutex<Managed>>,
     wake: mpsc::Sender<Option<Duration>>,
 }
@@ -206,7 +208,14 @@ impl Fleet {
             health: Health::Unchecked,
         }));
         let wake = watchdog::spawn(inner.clone(), policy.watchdog)?;
-        self.members.insert(id.into(), Member { inner, wake });
+        self.members.insert(
+            id.into(),
+            Member {
+                inner,
+                wake,
+                dashboard: None,
+            },
+        );
         Ok(())
     }
 

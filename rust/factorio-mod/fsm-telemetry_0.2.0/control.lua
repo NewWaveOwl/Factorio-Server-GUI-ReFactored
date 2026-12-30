@@ -152,9 +152,13 @@ local function snapshot(event)
       x = pos.x, y = pos.y
     }
   end
-  local mods = {}
+  local mods, count = {}, 0
   for name, version in pairs(script.active_mods) do
-    if name ~= "core" then mods[name] = version end
+    if name ~= "core" then
+      count = count + 1
+      if count > 512 then mods = nil break end
+      mods[name] = version
+    end
   end
   local report = {
     mods = mods,
@@ -165,6 +169,7 @@ local function snapshot(event)
   local json = helpers.table_to_json(report)
   if #json > 262144 then
     -- Preserve core telemetry even if optional measurements exceed the frame.
+    report.mods = nil
     for _, area in pairs(cache.areas) do area.stock, area.deposits = nil, nil end
     json = helpers.table_to_json(report)
   end

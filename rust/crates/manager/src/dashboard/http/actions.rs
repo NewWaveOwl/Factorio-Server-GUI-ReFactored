@@ -57,9 +57,7 @@ impl Shared {
                 .unwrap_or_default()
                 .as_millis()
         );
-        if let Some(report) = self.reports.get(id, sampled) {
-            status["telemetry"] = report;
-        }
+        self.reports.attach(id, sampled, &mut status);
         status
     }
 }

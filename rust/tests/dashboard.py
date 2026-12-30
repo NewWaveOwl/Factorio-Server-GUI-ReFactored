@@ -376,6 +376,10 @@ class Dashboard(unittest.TestCase):
         import telemetry_icons
         telemetry_icons.verify(self)
 
+    def test_runtime_handoff(self):
+        import telemetry_runtime
+        telemetry_runtime.verify(self)
+
     def test_embedded_browser(self):
         self.imported()
         admin = self.admin()

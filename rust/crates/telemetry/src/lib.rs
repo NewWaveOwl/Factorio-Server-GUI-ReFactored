@@ -1,5 +1,5 @@
 //! Read-only, opt-in game snapshots. Server identity and launch generation
-//! come from the operator, never from an untrusted script-output file.
+//! come from the operator or the owning runtime, never from an untrusted script-output file.
 mod frame;
 mod history;
 

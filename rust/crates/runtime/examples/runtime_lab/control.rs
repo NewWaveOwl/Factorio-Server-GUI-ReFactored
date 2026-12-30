@@ -19,6 +19,7 @@ use std::{
 #[serde(default, deny_unknown_fields)]
 struct Config {
     autostart: bool,
+    dashboard_instance: Option<String>,
     watchdog_seconds: u32,
     save: Option<String>,
 }
@@ -41,7 +42,11 @@ fn register(fleet: &mut Fleet, id: &str, instance: Instance, config: Config) -> 
             autostart: config.autostart,
             watchdog: (interval != 0).then_some(Duration::from_secs(interval.into())),
         },
-    )
+    )?;
+    if let Some(key) = config.dashboard_instance {
+        fleet.enable_dashboard(id, key)?;
+    }
+    Ok(())
 }
 
 fn print_batch(id: &str, logs: &mut LogCursor) -> io::Result<bool> {
@@ -227,7 +232,15 @@ fn session(fleet: &mut Fleet, input: impl BufRead + Send + 'static) -> io::Resul
     loop {
         // Keep all fallible terminal work inside this loop. A read, write or
         // live-log error must still pass through the same shutdown as EOF.
-        let event = terminal.and_then(|()| rx.recv().map_err(io::Error::other)?);
+        fleet.publish_dashboard();
+        let event = match terminal {
+            Err(error) => Err(error),
+            Ok(()) => match rx.recv_timeout(Duration::from_secs(1)) {
+                Ok(event) => event,
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(error) => Err(io::Error::other(error)),
+            },
+        };
         match event {
             Ok(Some(line)) if line == "unfollow" => {
                 stream = None;
@@ -241,6 +254,7 @@ fn session(fleet: &mut Fleet, input: impl BufRead + Send + 'static) -> io::Resul
                 let stop_only = matches!(&end, Ok(Some(line)) if line == "all stop");
                 terminal = end.map(|_| ());
                 let unresolved = batch(fleet, Action::Stop, &mut terminal);
+                fleet.publish_dashboard();
                 if stop_only && terminal.is_ok() {
                     continue;
                 }

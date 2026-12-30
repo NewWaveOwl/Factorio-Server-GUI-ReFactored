@@ -27,7 +27,7 @@ helpers = {
     output = text
   end
 }
-dofile("factorio-mod/fsm-telemetry_0.1.0/control.lua")
+dofile("factorio-mod/fsm-telemetry_0.2.0/control.lua")
 game.surfaces[1].get_resource_counts = function() return {["uranium-ore"]=6000, ["alien-ore"]=42} end
 force.logistic_networks.nauvis = {
   {get_contents=function() return {{name="mod-plate",quality="rare",count=11}} end},

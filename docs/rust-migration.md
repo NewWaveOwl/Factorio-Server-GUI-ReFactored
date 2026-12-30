@@ -339,7 +339,9 @@ Keep installed binaries pinned by version and shared assets reference-counted or
 
 ## Live game data
 
-The [M6.0–M6.5 review guide](../rust/TELEMETRY.md) covers the optional exporter, per-launch input bindings, history, player map, research and production reports in the isolated dashboard. The headless trials do not establish multiplayer compatibility. Keep deployment gated on the client and performance checks below.
+The [M6.0–M6.8 review guide](../rust/TELEMETRY.md) covers the isolated dashboard, exporter, history, player map, research and production reports. M6.6 adds logistic stock and surface resource measurements. M6.7 resolves local icons from verified discovery catalogs. M6.8 pairs a dashboard instance with the M3 supervisor and follows its launches automatically.
+
+**M6.9** requires real clients for multiplayer joins, mod compatibility, travel, respawn, terrain alignment, achievements and in-game statistics comparisons. **M6.10** requires performance and retention testing on large active worlds with server file I/O. Keep production deployment gated on both.
 
 **M2.5 experiment** — Record the exact game build, enabled mods, world size and baseline update time. Test with and without the exporter on matching copies. Capture one sample per feature and compare it with the game at the same tick. Test joining with clients that match all other mods and differ only in exporter installation. Check whether the save reopens without the exporter. Keep an untouched original for every trial.
 

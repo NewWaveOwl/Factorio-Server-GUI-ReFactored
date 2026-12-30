@@ -7,6 +7,7 @@ mod http;
 mod icons;
 mod network;
 mod reports;
+mod runtime;
 mod store;
 
 use crate::inspect::Check;
@@ -17,7 +18,7 @@ pub const HELP: &str = "Dashboard commands (build with --features dashboard):
   dashboard init STATE
   dashboard import LAB STATE [--cache DIRECTORY [--icons]]
   dashboard recover STATE   (JSON on stdin, dashboard stopped)
-  dashboard serve STATE PORT [--feed DIRECTORY] [--telemetry INSTANCE GENERATION SCRIPT_OUTPUT]... [--https IP:PORT CERT KEY]";
+  dashboard serve STATE PORT [--feed DIRECTORY] [--telemetry INSTANCE GENERATION SCRIPT_OUTPUT | --runtime INSTANCE M3_ROOT]... [--https IP:PORT CERT KEY]";
 
 #[derive(Debug, Clone, Copy)]
 struct Error(u16, &'static str);

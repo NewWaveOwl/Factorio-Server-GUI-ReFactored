@@ -237,3 +237,17 @@ fn resource_gauges_are_optional_bounded_and_unambiguous() {
     );
     assert!(Frame::parse(&bytes(&v)).is_none());
 }
+
+#[tokio::test]
+async fn runtime_generations_follow_the_lease_and_existing_history() {
+    let mut history = memory().await;
+    history
+        .ingest("a", 8, frame(600, 10))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(history.generation("a", "first").await.unwrap(), 9);
+    assert_eq!(history.generation("a", "first").await.unwrap(), 9);
+    assert_eq!(history.generation("a", "second").await.unwrap(), 10);
+    assert_eq!(history.generation("b", "first").await.unwrap(), 1);
+}
