@@ -29,7 +29,7 @@ def benchmark(args):
     print(f'{world.stat().st_size} bytes, {sum(m["enabled"] for m in entries["mods"])} enabled mods')
     for phase in ["baseline", "export"]:
         if phase == "export":
-            source = Path(__file__).resolve().parents[1] / "factorio-mod/fsm-telemetry_0.1.0"
+            source = Path(__file__).resolve().parents[1] / "factorio-mod/fsm-telemetry_0.2.0"
             shutil.copytree(source, mods / source.name)
             entries["mods"].append({"name": "fsm-telemetry", "enabled": True})
             listing.write_text(json.dumps(entries), encoding="utf8")

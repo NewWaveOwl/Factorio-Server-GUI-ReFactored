@@ -1,5 +1,5 @@
 use super::{Page, text};
-use crate::viewmodels::telemetry::{Map, Series, rows};
+use crate::viewmodels::telemetry::{Icons, Map, Series, rows};
 use leptos::prelude::*;
 use serde_json::Value;
 
@@ -47,39 +47,48 @@ fn map(area: &Value, players: &Value) -> impl IntoView + use<> {
     }
 }
 
-fn research(r: &Value) -> impl IntoView + use<> {
+fn icon(icons: &Icons<'_>, kind: &str, name: &str) -> AnyView {
+    match icons.src(kind, name) {
+        Some(url) => {
+            view! {<img class="prototype" width="24" height="24" loading="lazy" alt="" src=url/>}
+                .into_any()
+        }
+        None => view! {<span class="prototype fallback" aria-hidden="true"></span>}.into_any(),
+    }
+}
+
+fn research(r: &Value, icons: &Icons<'_>) -> impl IntoView + use<> {
     let current = text(r, "current");
     let progress = r["progress"].as_f64().unwrap_or_default() * 100.;
     let queue = rows(&r["queue"]);
     let packs = rows(&r["packs"])
         .iter()
-        .map(|p| format!("{} × {}", text(p, "name"), p["amount"]))
-        .collect::<Vec<_>>()
-        .join("  ·  ");
+        .map(|p| view!{<span class="pack">{icon(icons,"item",&text(p,"name"))}{format!("{} × {}", text(p,"name"), p["amount"])}</span>})
+        .collect_view();
     view! {
         <section class="panel telemetry">
             <h2>"Research"<small>{text(r,"force")}</small></h2>
             {if current.is_empty(){view!{<p>"No active research"</p>}.into_any()}else{
                 view!{
-                    <div class="study"><strong>{current}</strong><span>{format!("Level {} · {progress:.1}%",r["level"])}</span></div>
+                    <div class="study"><strong>{icon(icons,"technology",&current)}{current}</strong><span>{format!("Level {} · {progress:.1}%",r["level"])}</span></div>
                     <progress aria-label="Research progress" max="100" value=progress></progress>
                     <p>{packs}</p>
                 }.into_any()
             }}
             <h3>{format!("Research queue · {}",queue.len())}</h3>
-            <ul>{queue.iter().enumerate().map(|(i,q)|view!{<li>{format!("{}   {}",i+1,q.as_str().unwrap_or_default())}</li>}).collect_view()}</ul>
+            <ul>{queue.iter().enumerate().map(|(i,q)|view!{<li><span>{icon(icons,"technology",q.as_str().unwrap_or_default())}{format!("{}   {}",i+1,q.as_str().unwrap_or_default())}</span></li>}).collect_view()}</ul>
         </section>
     }
 }
 
-fn production(area: &Value, ticks: &Value) -> impl IntoView + use<> {
+fn production(area: &Value, ticks: &Value, icons: &Icons<'_>) -> impl IntoView + use<> {
     let flows = rows(&area["flows"]);
     let heading = title(area);
     let list=flows.iter().map(|flow|{
         let Series{values:[made,used],paths:[produced,consumed]}=Series::new(flow,ticks);
         view!{
             <li class="flow">
-                <div><strong>{text(flow,"name")}</strong><p>{text(flow,"kind")}</p></div>
+                <div><strong>{icon(icons,&text(flow,"kind"),&text(flow,"name"))}{text(flow,"name")}</strong><p>{text(flow,"kind")}</p></div>
                 <svg viewBox="0 0 120 32" aria-label="Rate history">
                     <path d=produced stroke="var(--green)"/><path d=consumed stroke="var(--gold)"/>
                 </svg>
@@ -100,11 +109,57 @@ fn production(area: &Value, ticks: &Value) -> impl IntoView + use<> {
     }
 }
 
-pub(super) fn report(page: Page, data: &Value) -> AnyView {
+fn quantities(
+    label: &'static str,
+    data: &Value,
+    icons: &Icons<'_>,
+    kind: &str,
+) -> impl IntoView + use<> {
+    let entries = rows(data);
+    view! {
+        <h3>{label}</h3>
+        {entries.is_empty().then(|| view!{<p>{if data.is_array() {"None recorded"} else {"Unavailable"}}</p>})}
+        <ul>{entries.iter().map(|row| {
+            let name = text(row,"name");
+            let quality = row["quality"].as_str().map(|q|format!(" · {q}"));
+            view!{<li><span>{icon(icons,kind,&name)}{name}{quality}</span><small>{row["count"].to_string()}</small></li>}
+        }).collect_view()}</ul>
+    }
+}
+
+fn resources(areas: &Value, icons: &Icons<'_>) -> impl IntoView + use<> {
+    let mut seen = std::collections::HashSet::new();
+    let panels = rows(areas).iter().map(|area| {
+        let surface = text(area,"surface");
+        let deposits = seen.insert(surface.clone()).then(|| {
+            let measured = rows(areas).iter().find(|a| a["surface"]==surface && a["deposits"].is_array());
+            view!{
+                <section class="panel telemetry">
+                    <h2>{surface}<small>"All forces"</small></h2>
+                    {quantities("Remaining deposits",measured.map_or(&Value::Null,|a| &a["deposits"]),icons,"resource")}
+                    <p>"Resource amounts across generated terrain, including uncharted areas."</p>
+                </section>
+            }
+        });
+        view!{
+            <section class="panel telemetry">
+                <h2>{title(area)}<small>"Items by quality"</small></h2>
+                {quantities("Logistic network stock",&area["stock"],icons,"item")}
+                <p>"Excludes storage outside the logistic networks. Fluid stock is unavailable."</p>
+            </section>
+            {deposits}
+        }
+    }).collect_view();
+    view! {<p class="resource-note">"Current quantities at the statistics tick. For rates per game minute, see "<a href="#production">"Production"</a>"."</p>{panels}}
+}
+
+pub(super) fn report(page: Page, data: &Value, snapshot: &Value) -> AnyView {
+    let icons = &Icons::new(snapshot, data);
     let panels = match page {
+        Page::Resources => resources(&data["areas"], icons).into_any(),
         Page::Research => rows(&data["research"])
             .iter()
-            .map(research)
+            .map(|r| research(r, icons))
             .collect_view()
             .into_any(),
         Page::Map => rows(&data["areas"])
@@ -114,7 +169,7 @@ pub(super) fn report(page: Page, data: &Value) -> AnyView {
             .into_any(),
         _ => rows(&data["areas"])
             .iter()
-            .map(|area| production(area, &data["ticks"]))
+            .map(|area| production(area, &data["ticks"], icons))
             .collect_view()
             .into_any(),
     };

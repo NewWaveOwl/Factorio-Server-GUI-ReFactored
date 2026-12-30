@@ -34,7 +34,7 @@ Open the viewer and switch servers to compare A.zip and B.zip. The second server
 
 The importer reads proposed memberships, preserves supported password hashes and assigns fresh instance IDs in catalog order. Existing roles remain server-scoped. Ambiguous account names fail import. Setup is disabled on imports. Every imported server starts local-only. The lab cannot establish a trusted live adapter from copied Go settings, so an administrator must explicitly review and enable sharing. This preview does not activate production memberships or import Go sessions.
 
-To include a prototype count, first run M1 discovery against `LAB/ready/snapshot` for each trusted copy. Supply `--cache DIRECTORY` after the dashboard import destination. Only a ready index matching the snapshot location, server, version, executable, game files, active mods and startup settings supplies the count. Missing or obsolete data stays unavailable. The dashboard importer never launches discovery. Refresh reloads manager state. To change the catalog, import into a new state directory.
+To include a prototype count, first run M1 discovery against `LAB/ready/snapshot` for each trusted copy. Supply `--cache DIRECTORY` after the dashboard import destination. Only a ready index matching the snapshot location, server, version, executable, game files, active mods and startup settings supplies the count. Missing or obsolete data stays unavailable. Add `--icons` after the cache path to prepare [private, loopback-only thumbnails](TELEMETRY.md#private-icons). The dashboard importer never launches discovery. Refresh reloads manager state. To change the catalog, import into a new state directory.
 
 ## Accounts and recovery
 
@@ -72,6 +72,8 @@ cargo clippy --locked --features dashboard --all-targets -- -D warnings
 cargo test --locked --features dashboard
 python -m pip install playwright==1.60.0 requests
 python -m playwright install chromium webkit
+cargo build --features dashboard --locked --bins --examples
+cargo build --locked -p server-runtime --features lab --bin lab-engine --example runtime_lab
 python tests/dashboard.py
 ```
 

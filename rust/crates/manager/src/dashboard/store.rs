@@ -24,16 +24,22 @@ pub(super) fn options(dir: &Path) -> SqliteConnectOptions {
         .pragma("secure_delete", "ON")
 }
 
-pub async fn initialize(dir: &Path, lab: Option<&Path>, cache: Option<&Path>) -> Result<Value> {
+pub async fn initialize(
+    dir: &Path,
+    lab: Option<&Path>,
+    cache: Option<&Path>,
+    icons: bool,
+) -> Result<Value> {
     let mut setup = None;
     let instances = if let Some(lab) = lab {
-        super::catalog::read(lab, dir, cache).await?
+        super::catalog::read(lab, dir, cache, icons).await?
     } else {
         let key = crypto::token();
         let profile = Profile::fresh(crypto::digest(&key));
         setup = Some(key);
         vec![Instance {
             summary: Summary::local(),
+            icons: Default::default(),
             profile,
         }]
     };
@@ -68,6 +74,12 @@ pub async fn initialize(dir: &Path, lab: Option<&Path>, cache: Option<&Path>) ->
             .bind(serde_json::to_string(&instance.profile)?)
             .execute(&mut *tx)
             .await?;
+        if !instance.icons.ids.is_empty() {
+            fs::write(
+                dir.join(format!("{id}.icons.json")),
+                serde_json::to_vec(&instance.icons)?,
+            )?;
+        }
         ids.push(id);
     }
     tx.commit().await?;
@@ -105,10 +117,13 @@ impl Store {
         let order = rows.iter().map(|(id, _, _)| id.clone()).collect();
         let mut instances = BTreeMap::new();
         for (id, data, state) in rows {
+            let icons =
+                files::json(&dir, &format!("{id}.icons.json"), "No icon cache").unwrap_or_default();
             instances.insert(
                 id,
                 Instance {
                     summary: serde_json::from_str(&data)?,
+                    icons,
                     profile: serde_json::from_str(&state)?,
                 },
             );

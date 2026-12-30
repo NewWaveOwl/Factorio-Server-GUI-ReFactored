@@ -34,6 +34,7 @@ pub struct Summary {
 pub struct Instance {
     pub summary: Summary,
     pub profile: Profile,
+    pub icons: super::icons::Icons,
 }
 impl Summary {
     pub fn local() -> Self {
@@ -77,6 +78,7 @@ fn prototypes(
     root: &Path,
     server: &crate::inspect::Server,
     mods: &BTreeMap<String, String>,
+    icons: Option<&mut super::icons::Icons>,
 ) -> Result<u64> {
     let slot = crate::discovery::slot_id(root, &server.id);
     let index: serde_json::Value =
@@ -101,10 +103,34 @@ fn prototypes(
     if configuration["fingerprint"] != fingerprint {
         return Err(Error::DENIED);
     }
-    configuration["prototypes"].as_u64().ok_or(Error::DENIED)
+    let count = configuration["prototypes"].as_u64().ok_or(Error::DENIED)?;
+    if let Some(icons) = icons
+        && let Some(name) = index["directory"]
+            .as_str()
+            .filter(|s| s.starts_with("catalog-") && !s.contains('/'))
+        && let Ok(dump) = files::file(
+            cache,
+            &format!("{slot}/{name}/data-raw-dump.json"),
+            "missing",
+        )
+        && let Some(cache) = super::icons::build(
+            &dump,
+            &game,
+            &files::directory(root, &server.paths["mods_dir"])?,
+            mods,
+        )
+    {
+        *icons = cache;
+    }
+    Ok(count)
 }
 
-pub async fn read(lab: &Path, state: &Path, cache: Option<&Path>) -> Result<Vec<Instance>> {
+pub async fn read(
+    lab: &Path,
+    state: &Path,
+    cache: Option<&Path>,
+    include_icons: bool,
+) -> Result<Vec<Instance>> {
     let cache = cache.map(tree::source).transpose()?;
     let lab = tree::source(lab)?;
     tree::outside(&lab, state)?;
@@ -156,13 +182,13 @@ pub async fn read(lab: &Path, state: &Path, cache: Option<&Path>) -> Result<Vec<
             .filter(|s| !s.is_empty())
             .map(String::from)
             .unwrap_or_else(|| format!("Server {}", server.id));
+        let mut icons = super::icons::Icons::default();
         instances.push(Instance {
             summary: Summary {
                 name,
-                prototypes: cache
-                    .as_deref()
-                    .zip(active.as_ref())
-                    .and_then(|(c, m)| prototypes(c, &root, &server, m).ok()),
+                prototypes: cache.as_deref().zip(active.as_ref()).and_then(|(c, m)| {
+                    prototypes(c, &root, &server, m, include_icons.then_some(&mut icons)).ok()
+                }),
                 version: server.version,
                 selected: server.last_save,
                 mods: active,
@@ -170,6 +196,7 @@ pub async fn read(lab: &Path, state: &Path, cache: Option<&Path>) -> Result<Vec<
                 backups,
             },
             profile,
+            icons,
         });
     }
     if instances.is_empty() {

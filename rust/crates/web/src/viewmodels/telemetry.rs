@@ -102,10 +102,49 @@ impl Series {
     }
 }
 
+pub struct Icons<'a> {
+    snapshot: &'a Value,
+    matched: bool,
+}
+
+impl<'a> Icons<'a> {
+    pub fn new(snapshot: &'a Value, data: &Value) -> Self {
+        Self {
+            snapshot,
+            matched: data["mods"].is_object() && data["mods"] == snapshot["server"]["mods"],
+        }
+    }
+
+    pub fn src(&self, kind: &str, name: &str) -> Option<String> {
+        if !self.matched {
+            return None;
+        }
+        let id = self.snapshot["instance"].as_str()?;
+        let icon = self.snapshot["icons"][format!("{kind}/{name}")].as_u64()?;
+        Some(format!("/api/v1/{id}/icons/{icon}"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn icon_ids_are_scoped_to_the_active_mod_versions() {
+        let snapshot =
+            json!({"instance":"a","server":{"mods":{"example":"1.0"}},"icons":{"item/x":12}});
+        let frame = json!({"mods":{"example":"1.0"}});
+        assert_eq!(
+            Icons::new(&snapshot, &frame).src("item", "x").as_deref(),
+            Some("/api/v1/a/icons/12")
+        );
+        assert!(Icons::new(&snapshot, &frame).src("fluid", "x").is_none());
+        assert!(
+            Icons::new(&snapshot, &json!({"mods":{"example":"2.0"}}))
+                .src("item", "x")
+                .is_none()
+        );
+    }
     #[test]
     fn marker_uses_physical_scope_and_cell_centres() {
         let area =

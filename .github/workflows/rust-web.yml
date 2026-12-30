@@ -52,6 +52,7 @@ jobs:
           cargo clippy --features dashboard --locked --all-targets -- -D warnings
           cargo test --features dashboard --locked
           cargo build --features dashboard --locked --bins --examples
+          cargo build --locked -p server-runtime --features lab --bin lab-engine --example runtime_lab
           python tests/dashboard.py
       - name: Exercise HTTPS sharing inside a disposable Linux network namespace
         working-directory: rust

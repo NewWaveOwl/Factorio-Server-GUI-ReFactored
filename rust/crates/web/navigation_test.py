@@ -5,6 +5,7 @@ PAGES = {
     "Overview": "Server overview",
     "Player map": "Player map",
     "Production": "Production statistics",
+    "Resources": "Resources",
     "Research": "Research",
     "Mods": "Mod manager",
     "Saves & Backups": "Saves & Backups",

@@ -6,6 +6,16 @@ use leptos::{
 };
 use serde_json::{Value, json};
 
+// Runtime player totals share the report's lifetime. A separate process
+// feed may supply its own count even when the game exporter is unavailable.
+fn clear_telemetry(status: &mut Value) {
+    status["telemetry"] = Value::Null;
+    if status["players_source"] == "telemetry" {
+        status["players"] = Value::Null;
+        status["players_source"] = Value::Null;
+    }
+}
+
 fn client_ms() -> u64 {
     window().performance().expect("Performance API").now() as u64
 }
@@ -221,7 +231,7 @@ impl LiveVm {
                 return;
             }
             if !self.track_reading(key, sampled, report["remaining_ms"].as_u64()) {
-                status["telemetry"] = Value::Null;
+                clear_telemetry(&mut status);
             }
         }
         self.status.set(status);
@@ -252,7 +262,7 @@ impl LiveVm {
         spawn_local(async move {
             TimeoutFuture::new(ms).await;
             if self.current(epoch) && self.last_reading.get_untracked() == Some(key) {
-                self.status.update(|s| s["telemetry"] = Value::Null);
+                self.status.update(clear_telemetry);
             }
         });
         true
@@ -283,7 +293,7 @@ impl LiveVm {
             }
             self.status.update(|status| {
                 status["state"] = json!("stale");
-                status["telemetry"] = Value::Null;
+                clear_telemetry(status);
             });
             self.reload(&id, epoch).await;
             // A manual retry may already own the snapshot request.
@@ -500,4 +510,20 @@ fn delivery_spends_the_original_lifetime() {
     assert_eq!(lifetime(10_000, 4400, 14_401), 0);
     assert_eq!(lifetime(10_000, 4400, 9999), 4400);
     assert_eq!(lifetime(10_000, 6001, 10_000), 0);
+}
+
+#[test]
+fn expiry_clears_only_metrics_from_the_game_report() {
+    let mut runtime = json!({"players":1,"players_source":"telemetry","memory_mib":512,
+        "state":"running","telemetry":{"players":[{}]}});
+    clear_telemetry(&mut runtime);
+    assert!(runtime["telemetry"].is_null());
+    assert!(runtime["players"].is_null());
+    assert_eq!(runtime["memory_mib"], 512);
+    assert_eq!(runtime["state"], "running");
+
+    let mut feed = json!({"source":"go-preview","players":7,"telemetry":{"players":[{}]}});
+    clear_telemetry(&mut feed);
+    assert!(feed["telemetry"].is_null());
+    assert_eq!(feed["players"], 7);
 }

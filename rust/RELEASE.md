@@ -48,6 +48,8 @@ Recreate the container using the last command. On an upgrade stop the old contai
 
 ## Upgrade and restore
 
+Keep each `INSTANCE.icons.json` file with its private dashboard backup. Upgrade and restore copy the caches for registered instances into the new state. Both commands and `dashboard check` accept missing caches. A linked, oversized or unreadable cache, or one that cannot be parsed, blocks publication. If a cache is damaged, keep the original backup intact and retry on a separate copy with the affected optional file removed. The viewer shows neutral placeholders for missing icons. See [private icon setup](TELEMETRY.md#private-icons) to rebuild them from the matching game and mods.
+
 Stop the dashboard first. Use a private existing parent directory. Keep a separate private backup of the stopped state directory including manager.key, manager.sqlite and any SQLite sidecars. Never distribute the key or include it with support requests.
 
 ```text

@@ -239,6 +239,7 @@ fn copy_mods(source: &Path, dest: &Path) -> io::Result<()> {
 // A surviving marker means process ownership must be reconciled manually.
 // Drop never removes it. Release requires a failed launch with no child or a confirmed exit.
 pub(crate) struct Lease {
+    pub(crate) id: String,
     path: PathBuf,
     file: File,
 }
@@ -249,9 +250,9 @@ impl Lease {
         let path = instance.root.join(".runtime-owner");
         let id = nonce()?;
         let file = File::create_new(&path)?;
-        let mut lease = Self { path, file };
+        let mut lease = Self { path, file, id };
         if let Err(error) =
-            writeln!(lease.file, "{id} {action}").and_then(|()| lease.file.sync_all())
+            writeln!(lease.file, "{} {action}", lease.id).and_then(|()| lease.file.sync_all())
         {
             lease.release()?;
             return Err(error);

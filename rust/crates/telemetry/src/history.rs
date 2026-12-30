@@ -63,13 +63,50 @@ impl History {
     pub async fn open(mut db: SqliteConnection) -> sqlx::Result<Self> {
         sqlx::raw_sql("CREATE TABLE IF NOT EXISTS telemetry_head(
           instance TEXT PRIMARY KEY, generation INTEGER, world TEXT, sequence INTEGER, tick INTEGER, stats INTEGER);
+          CREATE TABLE IF NOT EXISTS telemetry_runs(
+          instance TEXT PRIMARY KEY, launch TEXT NOT NULL, generation INTEGER NOT NULL);
           CREATE TABLE IF NOT EXISTS telemetry_points(
           instance TEXT, tick INTEGER, counters TEXT, PRIMARY KEY(instance,tick));")
             .execute(&mut db).await?;
         Ok(Self(db))
     }
 
-    /// Each new launch needs a larger operator-issued generation. Reject
+    /// Stable across dashboard restarts, strictly newer after a change of M3 lease.
+    pub async fn generation(&mut self, id: &str, launch: &str) -> sqlx::Result<i64> {
+        let mut tx = self.0.begin().await?;
+        let last: Option<(String, i64)> =
+            sqlx::query_as("SELECT launch,generation FROM telemetry_runs WHERE instance=?")
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await?;
+        let head: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(MAX(generation),0) FROM telemetry_head WHERE instance=?",
+        )
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if let Some((owner, generation)) = &last
+            && owner == launch
+            && *generation >= head
+        {
+            tx.commit().await?;
+            return Ok(*generation);
+        }
+        let generation = head
+            .max(last.map_or(0, |v| v.1))
+            .checked_add(1)
+            .ok_or_else(|| sqlx::Error::Protocol("generation exhausted".into()))?;
+        sqlx::query("INSERT OR REPLACE INTO telemetry_runs VALUES(?,?,?)")
+            .bind(id)
+            .bind(launch)
+            .bind(generation)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(generation)
+    }
+
+    /// Each new launch needs a larger generation. Reject
     /// delayed files even across manager restarts. Never join across a rewind.
     pub async fn ingest(
         &mut self,

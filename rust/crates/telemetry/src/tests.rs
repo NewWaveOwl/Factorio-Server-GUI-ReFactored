@@ -217,3 +217,37 @@ async fn legacy_counters_resume_without_guessing_past_continuity() {
         json!([null, [60.0, 30.0]])
     );
 }
+
+#[test]
+fn resource_gauges_are_optional_bounded_and_unambiguous() {
+    let mut v = sample(600, 10);
+    let row = json!({"name":"mod-pack","count":9,"quality":"rare"});
+    v["areas"][0]["stock"] = json!([row]);
+    v["areas"][0]["deposits"] = json!({});
+    assert!(Frame::parse(&bytes(&v)).is_some());
+    v["areas"][0]["stock"] = json!([row, row]);
+    assert!(Frame::parse(&bytes(&v)).is_none());
+    v["areas"][0]["stock"] = json!([]);
+    v["areas"][0]["deposits"] = json!([{"name":"ore","count":-1}]);
+    assert!(Frame::parse(&bytes(&v)).is_none());
+    v["areas"][0]["deposits"] = json!(
+        (0..513)
+            .map(|i| json!({"name":format!("ore{i}"),"count":1}))
+            .collect::<Vec<_>>()
+    );
+    assert!(Frame::parse(&bytes(&v)).is_none());
+}
+
+#[tokio::test]
+async fn runtime_generations_follow_the_lease_and_existing_history() {
+    let mut history = memory().await;
+    history
+        .ingest("a", 8, frame(600, 10))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(history.generation("a", "first").await.unwrap(), 9);
+    assert_eq!(history.generation("a", "first").await.unwrap(), 9);
+    assert_eq!(history.generation("a", "second").await.unwrap(), 10);
+    assert_eq!(history.generation("b", "first").await.unwrap(), 1);
+}

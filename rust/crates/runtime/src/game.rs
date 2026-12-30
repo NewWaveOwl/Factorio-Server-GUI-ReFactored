@@ -113,6 +113,10 @@ impl Game {
         })
     }
 
+    pub(crate) fn launch_id(&self) -> Option<&str> {
+        self.lease.as_ref().map(|l| l.id.as_str())
+    }
+
     fn record(&mut self, phase: &str) -> io::Result<()> {
         self.lease
             .as_mut()

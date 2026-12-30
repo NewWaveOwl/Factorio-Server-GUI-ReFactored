@@ -2,7 +2,7 @@
 local sample, frame, output
 local tech = {name = "mining-productivity-4", level = 4, research_unit_ingredients = {}}
 local force = {
-  name = "player", current_research = tech, research_progress = 0,
+  name = "player", logistic_networks = {}, current_research = tech, research_progress = 0,
   research_queue = {tech, tech, tech}, connected_players = {},
   get_spawn_position = function() return {x = 0, y = 0} end,
   is_chunk_charted = function() return false end
@@ -16,7 +16,7 @@ end
 force.get_fluid_production_statistics = counters
 game = {forces = {force}, surfaces = {{name = "nauvis"}}, connected_players = {},
         default_map_gen_settings = {seed = 42}}
-script = {on_nth_tick = function(n, callback)
+script = {active_mods={base="2.1.28"}, on_nth_tick = function(n, callback)
   assert(n == 120)
   sample = callback
 end}
@@ -27,8 +27,21 @@ helpers = {
     output = text
   end
 }
-dofile("factorio-mod/fsm-telemetry_0.1.0/control.lua")
+dofile("factorio-mod/fsm-telemetry_0.2.0/control.lua")
+game.surfaces[1].get_resource_counts = function() return {["uranium-ore"]=6000, ["alien-ore"]=42} end
+force.logistic_networks.nauvis = {
+  {get_contents=function() return {{name="mod-plate",quality="rare",count=11}} end},
+  {get_contents=function() return {{name="mod-plate",quality="rare",count=2},
+     {name="mod-plate",quality="normal",count=1}} end}
+}
 sample{tick = 120}
+local area = frame.areas[1]
+assert(#area.stock == 2 and area.stock[1].count == 13 and area.stock[2].count == 1)
+assert(#area.deposits == 2)
+force.logistic_networks.nauvis[1].get_contents = function() error("missing stock") end
+game.surfaces[1].get_resource_counts = function() return {} end
+sample{tick = 600}
+assert(frame.areas[1].stock == nil and #frame.areas[1].deposits == 0)
 local queue = frame.research[1].queue
 assert(#queue == 2 and queue[1] == tech.name and queue[2] == tech.name,
        "only the active level should be omitted")
@@ -55,3 +68,23 @@ sample{tick = 1920}
 assert(output:find('"unavailable":true', 1, true))
 sample{tick = 2400}
 assert(frame.stats_tick == 2400)
+
+-- The reader caps the entire newline-terminated file at 256 KiB.
+local function boundary(full, core, expected)
+  local calls = 0
+  helpers.table_to_json = function(value)
+    calls = calls + 1
+    if calls == 1 then
+      assert(value.mods and value.areas[1].deposits)
+      return string.rep("x", full)
+    end
+    assert(not value.mods and not value.areas[1].deposits)
+    return string.rep("y", core)
+  end
+  sample{tick = 3000}
+  assert(output == expected .. "\n" and #output <= 262144, "incorrect frame size for " .. full)
+end
+boundary(262143, 0, string.rep("x", 262143))
+boundary(262144, 12, string.rep("y", 12))
+boundary(262145, 262143, string.rep("y", 262143))
+boundary(262145, 262144, '{"schema":1,"unavailable":true}')

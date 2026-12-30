@@ -1,9 +1,9 @@
 {
   "name": "fsm-telemetry",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "factorio_version": "2.1",
   "title": "Server ReFactored Telemetry",
   "author": "NewWaveOwl",
-  "description": "Optional read-only player, chart, research and flow snapshots for the isolated Rust viewer.",
+  "description": "Optional read-only player, chart, research, stock, resource and flow snapshots for the isolated Rust viewer.",
   "dependencies": ["base >= 2.1.0"]
 }
