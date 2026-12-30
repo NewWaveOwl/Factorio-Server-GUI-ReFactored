@@ -1,7 +1,6 @@
 """Opt-in benchmark. Inputs must be trusted copies. No live game or manager required."""
 import argparse
 import json
-import math
 import os
 import shutil
 import subprocess
@@ -26,8 +25,13 @@ def timings(log, warmup, ticks):
     ordered = sorted(samples[warmup:])
     if not ordered or ordered[0] <= 0:
         raise ValueError("Missing or invalid whole-update time")
+    p95_ns = ordered[(95 * ticks - 1) // 100]
     return {"updates": ticks, "median_ms": median(ordered) / 1e6,
-            "p95_ms": ordered[math.ceil(.95 * ticks) - 1] / 1e6}
+            "p95_ns": p95_ns, "p95_ms": p95_ns / 1e6}
+
+
+def exceeds_target(baseline_ns, export_ns):
+    return export_ns * 100 > baseline_ns * 105
 
 
 def benchmark(args):
@@ -74,11 +78,13 @@ def benchmark(args):
             raise RuntimeError("Unexpected exporter activation")
         results[phase] = timings(log, args.warmup, args.ticks)
         print(phase, results[phase], flush=True)
-    delta = 100 * (results["export"]["p95_ms"] / results["baseline"]["p95_ms"] - 1)
+    baseline = results["baseline"]["p95_ns"]
+    export = results["export"]["p95_ns"]
+    delta = 100 * (export - baseline) / baseline
     results.update(warmup=args.warmup, p95_change_percent=delta)
     (root / "summary.json").write_text(json.dumps(results, indent=2), encoding="utf8")
     print(f"p95 change {delta:+.2f}%")
-    if args.enforce and delta > 5:
+    if args.enforce and exceeds_target(baseline, export):
         raise SystemExit("Exporter exceeded the 5% p95 target")
 
 

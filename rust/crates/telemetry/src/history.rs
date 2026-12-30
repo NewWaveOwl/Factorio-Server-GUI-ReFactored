@@ -154,12 +154,12 @@ impl History {
                 .bind(serde_json::to_string(&counts).map_err(|e| sqlx::Error::Encode(Box::new(e)))?)
                 .execute(&mut *tx)
                 .await?;
-            // Keep the last cumulative reading per 10 game seconds for two
-            // minutes, then per minute up to ten minutes. Deltas still sum.
+            // End each recent bucket on its scheduled tick. A travel refresh
+            // at 6,720 belongs with 7,200, leaving 6,600 for the minute rollup.
             sqlx::query(
                 "DELETE FROM telemetry_points WHERE instance=? AND
                 (tick<? OR tick NOT IN (SELECT MAX(tick) FROM telemetry_points WHERE instance=?
-                 GROUP BY CASE WHEN tick<? THEN -(tick/3600)-1 ELSE tick/600 END))",
+                 GROUP BY CASE WHEN tick<? THEN -(tick/3600)-1 ELSE (tick-1)/600 END))",
             )
             .bind(id)
             .bind(stats - 36000)

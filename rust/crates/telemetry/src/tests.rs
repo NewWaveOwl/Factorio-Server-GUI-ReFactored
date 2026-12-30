@@ -95,12 +95,33 @@ async fn history_is_private_per_instance_and_generation() {
 }
 
 #[tokio::test]
+async fn travel_refresh_does_not_displace_the_scheduled_production_sample() {
+    let mut db = memory().await;
+    for tick in (600..=14_400).step_by(120) {
+        if tick % 600 != 0 && tick != 6_720 {
+            continue;
+        }
+        let reading = frame(tick, tick / 60);
+        let report = db.ingest("a", 1, reading).await.unwrap().unwrap();
+        let ticks = report["ticks"].as_array().unwrap();
+        assert_eq!(ticks.last(), Some(&json!(tick)));
+        if tick == 14_400 {
+            assert_eq!(&ticks[..2], &[json!(3000), json!(6600)]);
+        }
+        for rate in report["areas"][0]["flows"][0]["rates"].as_array().unwrap() {
+            assert_eq!(rate, &json!([60.0, 30.0]), "at tick {tick}, {ticks:?}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn continuous_half_hour_preserves_rates_and_bounds_every_window() {
     let mut db = memory().await;
-    for tick in (120..=108_000).step_by(120) {
-        let stats = tick - tick % 600;
-        if stats == 0 {
-            continue;
+    let mut stats = 0;
+    for tick in (600..=108_000).step_by(120) {
+        // Exercise repeated early refreshes as well as the scheduled samples.
+        if tick % 600 == 0 || matches!(tick % 7200, 3120 | 3360) {
+            stats = tick;
         }
         let mut reading = frame(tick, stats / 60);
         reading.stats_tick = stats;

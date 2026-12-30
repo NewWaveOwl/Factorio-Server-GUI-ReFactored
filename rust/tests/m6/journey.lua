@@ -23,6 +23,9 @@ local function travel(p)
   s.force_generate_chunk_requests()
   local pos = assert(s.find_non_colliding_position("character", {-16, 32}, 60, 1))
   assert(p.teleport(pos, s))
+  log("M6 travel " .. helpers.table_to_json{
+    tick=game.tick, surface=s.name, force=p.force.name, name=p.name
+  })
   p.force.chart(s, {{-160,-160},{160,160}})
   storage.stage = "away"
 end
