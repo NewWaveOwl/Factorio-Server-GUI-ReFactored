@@ -1,4 +1,4 @@
-# M6.0–M6.8 · Read-only telemetry lab
+# M6.0–M6.10 · Read-only telemetry lab
 
 The optional exporter and viewer are for disposable copies. No launch, mod install or sharing policy changes occur when the manager starts. The dashboard can run without any telemetry source.
 
@@ -63,7 +63,7 @@ Only authenticated loopback sessions can request these tiles. VPN sessions recei
 | Step | Implementation and review criteria |
 | --- | --- |
 | M6.0 | Compare matching game copies, record limitations and confirm that missing data stays unavailable. |
-| M6.1 | Lua emits a complete newline-terminated schema 1 document every 120 game ticks. Research, chart and flow samples refresh every 600 ticks. A failed statistics scan remains unavailable until the next scheduled scan. Sleeping or paused worlds produce no new game ticks. |
+| M6.1 | Lua emits a complete newline-terminated schema 1 document every 120 game ticks. Research, chart and flow samples refresh every 600 ticks and when a player first needs a force/surface pair missing from a successful sample. A failed statistics scan remains unavailable until the next scheduled scan. Sleeping or paused worlds produce no new game ticks. |
 | M6.2 | The Rust worker polls local sources once per second. It rejects incomplete, oversized, malformed and expired frames. Only an authorized instance snapshot or WebSocket heartbeat carries the validated report. The manager sends `status.sampled_ms` and the report's `remaining_ms` at that instant. The viewer measures elapsed time from the start of the authenticated snapshot request using its monotonic clock. This charges delivery time against the six seconds from the source file's modification time, even if the browser and manager clocks differ. Request latency can cause slightly early expiry. Older snapshots cannot replace newer readings, and repeated heartbeats never restart the timer. Process health stays independent. |
 | M6.3 | Markers use each connected player's physical surface, force and coordinates. A 17 × 17 grid samples generated, charted tiles at eight-tile intervals around the first local player or spawn. Unknown cells stay blank. Players outside the grid retain coordinates. This coarse grid does not show entities or reveal uncharted terrain. |
 | M6.4 | Show current technology, level, progress, science pack IDs, amounts and queue by force. Only the active queue slot is omitted. Repeated levels of the same technology remain in order. Idle forces show no active research. |
@@ -71,6 +71,8 @@ Only authenticated loopback sessions can request these tiles. VPN sessions recei
 | M6.6 | Show logistic network item counts by force, surface and quality and generated resource amounts once per surface. These measurements do not include non-network storage or fluid tanks. A missing measurement is unavailable. Empty measurements show no recorded entries. |
 | M6.7 | Resolve local icons for research, science packs, items, fluids and resources using the verified per-instance catalog. |
 | M6.8 | Pair the read-only dashboard with the M3 fleet. Follow fresh launches and confirmed exits automatically. Runtime status retains the sample timestamp even when stale. Player totals derived from telemetry expire with the reading. Independent process metrics retain their own lifetimes. |
+| M6.9 | [Multiplayer trial](tests/m6/README.md) with a real graphical client and same-tick checks during travel and respawn. |
+| M6.10 | [Active-world trial](tests/m6/README.md) with timed updates, server file writes and retention checks. |
 
 Resource amounts include uncharted deposits on generated terrain. Only share with viewers entitled to those totals. Infinite deposits report engine amounts, which cannot predict lifetime yield. The exporter limits a stock measurement to 128 networks and 4,096 input rows. It admits up to 512 combined resource rows and discards optional measurements first if they push the frame over budget.
 
@@ -95,7 +97,7 @@ python tests/telemetry_lab.py INSTALL SAVE_ZIP MODS NEW_DESTINATION --ticks 3600
 
 Separate loopback server trials produced valid base and modded snapshots. The modded frame included `nauvis` and `aai-signals`. A disposable test-only producer activated Logistics and added known flows to the base copy. At statistics tick 1,800, 29 injections of 10 plates produced, 4 consumed and 20 water produced gave the expected 290, 116 and 580. Real frames passed through the dashboard. The modded save written with the exporter reopened without it for 1,200 benchmark updates. No game assets or save files are distributed.
 
-Headless trials had no connected players or charted terrain. Player travel, respawn and terrain alignment need a real client. The browser and geometry tests use synthetic positions and terrain. Also verify matching and mismatched client mod sets, achievements, in-game rate parity and a large active world before any production use. Treat exporter saves as modded and use matching test clients until verified.
+The first headless trials had no connected players. See the [multiplayer and performance evidence](tests/m6/README.md) for the follow-up trials. Use matching mods on clients and the server. Enabling the exporter makes the session modded. [Factorio tracks modded achievements separately](https://wiki.factorio.com/Achievements) and they do not register with Steam.
 
 Additional Windows Factorio 2.1.28 benchmark copies produced six snapshots each over 720 updates. The base-content fixture reported five resource types on Nauvis and the 30-mod fixture reported seven. A test-only provider chest containing 47 iron plates produced 47 normal-quality plates. The reduced benchmark installation lacks the full graphics tree. Icon tests use generated PNGs in synthetic base and mod files. The automatic handoff test uses M3 with a scripted engine.
 

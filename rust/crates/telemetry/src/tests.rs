@@ -95,6 +95,51 @@ async fn history_is_private_per_instance_and_generation() {
 }
 
 #[tokio::test]
+async fn travel_refresh_does_not_displace_the_scheduled_production_sample() {
+    let mut db = memory().await;
+    for tick in (600..=14_400).step_by(120) {
+        if tick % 600 != 0 && tick != 6_720 {
+            continue;
+        }
+        let reading = frame(tick, tick / 60);
+        let report = db.ingest("a", 1, reading).await.unwrap().unwrap();
+        let ticks = report["ticks"].as_array().unwrap();
+        assert_eq!(ticks.last(), Some(&json!(tick)));
+        if tick == 14_400 {
+            assert_eq!(&ticks[..2], &[json!(3000), json!(6600)]);
+        }
+        for rate in report["areas"][0]["flows"][0]["rates"].as_array().unwrap() {
+            assert_eq!(rate, &json!([60.0, 30.0]), "at tick {tick}, {ticks:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn continuous_half_hour_preserves_rates_and_bounds_every_window() {
+    let mut db = memory().await;
+    let mut stats = 0;
+    for tick in (600..=108_000).step_by(120) {
+        // Exercise repeated early refreshes as well as the scheduled samples.
+        if tick % 600 == 0 || matches!(tick % 7200, 3120 | 3360) {
+            stats = tick;
+        }
+        let mut reading = frame(tick, stats / 60);
+        reading.stats_tick = stats;
+        let report = db.ingest("a", 1, reading).await.unwrap().unwrap();
+        let ticks = report["ticks"].as_array().unwrap();
+        assert_eq!(ticks.last(), Some(&json!(stats)));
+        assert!(ticks.len() <= 22);
+        assert!(ticks[0].as_i64().unwrap() >= stats - 36_000);
+        let rates = report["areas"][0]["flows"][0]["rates"].as_array().unwrap();
+        assert_eq!(rates.len(), ticks.len() - 1);
+        assert!(rates.iter().all(|rate| rate == &json!([60.0, 30.0])));
+        if stats >= 36_600 {
+            assert!(ticks[0].as_i64().unwrap() <= stats - 32_400);
+        }
+    }
+}
+
+#[tokio::test]
 async fn history_rolls_up_and_resets_on_world_change_or_tick_rollback() {
     let mut db = memory().await;
     let mut report = Value::Null;
