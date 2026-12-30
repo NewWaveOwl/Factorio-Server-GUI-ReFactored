@@ -111,6 +111,25 @@ class HostedGame:
         (self.state / "game/mods/mod-list.json").write_text("{}")
         self.invoke(*self.host, expected=1)
 
+    def test_host_scheduled_backup_after_last_player_leaves(self):
+        self.stage_host()
+        self.host[4] = "3"
+        self.host.append("--autostart")
+        game = self.state / "game"
+        (game / "last-player-left").touch()
+        admin = self.launch_host()
+        for _ in range(100):
+            status = self.post(admin, "snapshot")["status"]
+            if not status["pending"] and "backup" in status["result"]:
+                break
+            time.sleep(0.1)
+        self.assertFalse((game / "last-player-left").exists())
+        self.assertTrue(status["result"].startswith("Completed"), status)
+        self.assertTrue(status["last_backup"], status)
+        backup = next((self.state / "backups").glob("*.zip"))
+        self.assertEqual((game / "saves/World.zip").read_bytes(), backup.read_bytes())
+        self.host_control(admin, "stop", "stopped")
+
     def test_host_control_and_backup(self):
         self.stage_host()
         admin = self.launch_host()

@@ -26,6 +26,7 @@ pub struct Game {
     filter: crate::logs::Filter,
     tracker: Tracker,
     world: PathBuf,
+    saves: Handle,
     owner: Handle,
     port: u16,
     password: String,
@@ -56,6 +57,7 @@ impl Game {
 
     pub fn start_selected(instance: &Instance, selection: &crate::Selection) -> io::Result<Self> {
         let world = instance.resolve(selection)?;
+        let saves = Handle::from_path(world.parent().unwrap())?;
         let owner = regular(&world)?;
         save_archive::validate_publication(&world).map_err(io::Error::other)?;
         let password = nonce()?;
@@ -115,6 +117,7 @@ impl Game {
             filter,
             tracker: Tracker::default(),
             world,
+            saves,
             owner,
             port,
             password,
@@ -274,11 +277,29 @@ impl Game {
         self.request(true)
     }
 
+    // Keep archive validation off the stdout reader and outside status polling.
+    // Stage::new rechecks the pinned file after validation.
+    fn accept_auto_save(&mut self) -> io::Result<()> {
+        if let Some(file) = &self.tracker.replacement {
+            let dir = self.world.parent().unwrap();
+            if !dir.symlink_metadata()?.is_dir()
+                || Handle::from_path(dir)? != self.saves
+                || &regular(&self.world)? != file
+            {
+                return Err(io::Error::other("auto-save ownership changed"));
+            }
+            save_archive::validate_publication(&self.world).map_err(io::Error::other)?;
+            self.owner = self.tracker.replacement.take().unwrap();
+        }
+        Ok(())
+    }
+
     fn request(&mut self, stop: bool) -> io::Result<()> {
         if self.poll()? != State::Running {
             return Err(io::ErrorKind::NotConnected.into());
         }
         self.drain(None)?;
+        self.accept_auto_save()?;
         let stage = Stage::new(&self.world, &self.owner)?;
         let now = Instant::now();
         let request = self.life.request_stop(now).map_err(invalid)?;

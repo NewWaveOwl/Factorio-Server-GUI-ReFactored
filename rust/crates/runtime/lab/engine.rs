@@ -171,6 +171,15 @@ fn main() -> io::Result<()> {
         if Path::new("exit-fixture").exists() {
             return Ok(());
         }
+        if fs::remove_file("last-player-left").is_ok() {
+            let world = argument("--start-server");
+            println!("4.0 Info ServerMultiplayerManager.cpp:1230: Auto saving map as {world}");
+            println!("4.1 Info AppManager.cpp:437: Saving game as {world}");
+            fs::copy("next.zip", "disconnect.tmp")?;
+            fs::rename("disconnect.tmp", world)?;
+            println!("4.2 Info AppManagerStates.cpp:2146: Saving finished");
+            io::stdout().flush()?;
+        }
         if fs::remove_file("reload-request").is_ok() {
             println!("4.4 Loading map Replacement.zip: 123 bytes.");
             println!("New world contents");
