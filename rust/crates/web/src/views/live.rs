@@ -115,7 +115,7 @@ fn details(page: Page, data: &Value, status: &Value) -> impl IntoView + use<> {
     }.into_any()
 }
 
-fn controls(vm:LiveVm)->impl IntoView {
+fn controls(vm: LiveVm) -> impl IntoView {
     view! {
         <div class="tools">
             <strong>"Game controls"</strong>
@@ -138,7 +138,7 @@ fn controls(vm:LiveVm)->impl IntoView {
 }
 
 fn tools(vm: LiveVm, data: &Value, elevated: bool) -> impl IntoView + use<> {
-    let hosted = elevated && vm.status.with_untracked(|s|s["source"]=="host");
+    let hosted = elevated && vm.status.with_untracked(|s| s["source"] == "host");
     let guest = text(data, "user").is_empty();
     let selected = vm.language.get();
     let labels = &data["languages"][&selected]["labels"];
