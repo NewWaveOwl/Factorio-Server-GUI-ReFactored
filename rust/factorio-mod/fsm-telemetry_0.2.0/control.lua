@@ -110,15 +110,18 @@ local function measure(budget, read, arg)
 end
 
 local function statistics(tick)
-  local data = {stats_tick = tick, research = {}, areas = {}}
+  local data = {stats_tick = tick, research = {}, areas = {}, scopes = {}}
   local budget = {left = 1024, rows = 512}
   local measured = {}
   for _, force in pairs(game.forces) do
     if force.name == "player" or #force.players > 0 then
       data.research[#data.research + 1] = research(force)
+      local surfaces = {}
+      data.scopes[force.name] = surfaces
       local networks = force.logistic_networks
       for _, surface in pairs(game.surfaces) do
         if #data.areas >= 32 then return nil end
+        surfaces[surface.name] = true
         local area = {force = force.name, surface = surface.name, flows = {}, chart = chart(force, surface)}
         if not flows(area, "item", force.get_item_production_statistics(surface), budget)
           or not flows(area, "fluid", force.get_fluid_production_statistics(surface), budget) then
@@ -137,14 +140,26 @@ local function statistics(tick)
   return data
 end
 
+-- A newly reached force or surface must already have an area in this frame.
+-- Only invalidate a successful sample. A failed scan still waits for its interval.
+local function missing_area()
+  if not cache then return false end
+  for _, p in pairs(game.connected_players) do
+    local surfaces = cache.scopes[p.force.name]
+    if not surfaces or not surfaces[p.physical_surface.name] then return true end
+  end
+  return false
+end
+
 local function snapshot(event)
-  if cache == nil or event.tick % 600 == 0 then
+  local oversized = #game.connected_players > 256
+  if cache == nil or event.tick % 600 == 0 or (not oversized and missing_area()) then
     -- nil means unsampled. Mark failure before scanning so a thrown error
     -- also suppresses retries and stale results until the next statistics tick.
     cache = false
     cache = statistics(event.tick) or false
   end
-  if not cache or #game.connected_players > 256 then return nil end
+  if not cache or oversized then return nil end
   local players = {}
   for _, p in pairs(game.connected_players) do
     local pos = p.physical_position

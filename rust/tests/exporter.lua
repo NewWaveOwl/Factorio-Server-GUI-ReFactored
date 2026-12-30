@@ -69,6 +69,20 @@ assert(output:find('"unavailable":true', 1, true))
 sample{tick = 2400}
 assert(frame.stats_tick == 2400)
 
+-- Travel can precede the scheduled statistics tick by up to eight seconds.
+local orbit = {name = "orbit", get_resource_counts = function() return {} end}
+local pilot = {name = "Pilot", physical_position = {x = -16, y = 32},
+               physical_surface = orbit, force = force}
+game.surfaces[2] = orbit
+game.connected_players = {pilot}
+force.connected_players = {pilot}
+sample{tick = 2520}
+assert(frame.stats_tick == 2520 and #frame.areas == 2 and frame.players[1].surface == "orbit")
+assert(frame.areas[2].chart.x == -80 and frame.areas[2].chart.y == -32)
+sample{tick = 2640}
+assert(frame.stats_tick == 2520, "a known scope should reuse statistics")
+game.connected_players, force.connected_players, game.surfaces[2] = {}, {}, nil
+
 -- The reader caps the entire newline-terminated file at 256 KiB.
 local function boundary(full, core, expected)
   local calls = 0
