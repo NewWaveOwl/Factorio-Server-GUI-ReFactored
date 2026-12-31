@@ -2,7 +2,25 @@ use super::{Error, Result, access::Context, crypto};
 use ipnet::IpNet;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
+
+#[derive(Clone, Copy)]
+pub struct Listeners {
+    pub https: Option<SocketAddr>,
+    pub viewer: Option<SocketAddr>,
+}
+
+impl Listeners {
+    pub fn admin_link(self, id: &str) -> Option<String> {
+        self.https
+            .map(|addr| format!("https://{addr}/play#server/{id}"))
+    }
+
+    pub fn viewer_link(self, id: &str) -> Option<String> {
+        self.viewer
+            .map(|addr| format!("http://{addr}/play#server/{id}"))
+    }
+}
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Peer {
@@ -69,7 +87,7 @@ impl Policy {
         peer.local() || (self.admits(peer) && adapter_up(&self.adapter, peer.destination))
     }
     fn admits(&self, peer: &Peer) -> bool {
-        matches!(self.mode.as_str(), "everyone" | "admins")
+        matches!(self.mode.as_str(), "everyone" | "admins" | "vpn-viewer")
             && !peer.source.is_loopback()
             && !peer.destination.is_loopback()
             && self
@@ -101,10 +119,14 @@ impl Policy {
                     next.range.clear();
                     next.adapter.clear();
                 }
-                Some("everyone" | "admins") => {
-                    let listener = ctx
-                        .tls
-                        .ok_or(Error::invalid("Configure a VPN HTTPS listener first"))?;
+                Some("everyone" | "admins" | "vpn-viewer") => {
+                    let listener = if mode == "vpn-viewer" {
+                        ctx.listeners.viewer
+                    } else {
+                        ctx.listeners.https
+                    }
+                    .ok_or(Error::invalid("Configure the selected VPN listener first"))?
+                    .ip();
                     let range = ctx
                         .text("range")
                         .parse::<IpNet>()
@@ -117,7 +139,7 @@ impl Policy {
                         || ctx.data["confirm_sharing"] != true
                     {
                         return Err(Error::invalid(
-                            "Confirm the range and choose the active HTTPS interface",
+                            "Confirm the range and choose the active VPN interface",
                         ));
                     }
                     next.mode = ctx.text("mode").into();
@@ -126,6 +148,9 @@ impl Policy {
                 }
                 _ => return Err(Error::DENIED),
             }
+        }
+        if next.mode == "vpn-viewer" && next.viewer.is_some() {
+            return Err(Error::invalid("Password-protected viewing requires HTTPS"));
         }
         Ok(next)
     }

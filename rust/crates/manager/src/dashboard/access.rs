@@ -75,7 +75,7 @@ pub struct Context<'a> {
     pub now: u64,
     pub data: &'a Value,
     pub cookie: Option<String>,
-    pub tls: Option<std::net::IpAddr>,
+    pub listeners: super::network::Listeners,
 }
 
 impl Context<'_> {
@@ -205,7 +205,8 @@ impl Profile {
             "login" => return self.login(ctx),
             "view" => {
                 if self.setup.is_some()
-                    || (!ctx.peer.local() && self.policy.mode != "everyone")
+                    || (!ctx.peer.local()
+                        && !matches!(self.policy.mode.as_str(), "everyone" | "vpn-viewer"))
                     || self
                         .policy
                         .viewer

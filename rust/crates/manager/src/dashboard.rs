@@ -21,12 +21,12 @@ pub const HELP: &str = "Dashboard commands (build with --features dashboard):
   dashboard init STATE
   dashboard import LAB STATE [--cache DIRECTORY [--icons]]
   dashboard stage LAB NEW_ROOT GO_ID MEMORY_MIB --trust-game
-  dashboard host ROOT PORT BACKUP_SECONDS --trust-game [--activate IP:PORT] [--save-reports] [--autostart] [--https IP:PORT CERT KEY]
+  dashboard host ROOT PORT BACKUP_SECONDS --trust-game [--activate IP:PORT] [--save-reports] [--autostart] [--https IP:PORT CERT KEY] [--viewer-http IP:PORT]
   dashboard check STATE
   dashboard upgrade STATE NEW_STATE
   dashboard restore STATE NEW_STATE
   dashboard recover STATE   (JSON on stdin, dashboard stopped)
-  dashboard serve STATE PORT [--feed DIRECTORY] [--telemetry INSTANCE GENERATION SCRIPT_OUTPUT | --runtime INSTANCE M3_ROOT]... [--https IP:PORT CERT KEY]";
+  dashboard serve STATE PORT [--feed DIRECTORY] [--telemetry INSTANCE GENERATION SCRIPT_OUTPUT | --runtime INSTANCE M3_ROOT]... [--https IP:PORT CERT KEY] [--viewer-http IP:PORT]";
 
 #[derive(Debug, Clone, Copy)]
 struct Error(u16, &'static str);
@@ -114,10 +114,11 @@ async fn command(args: &[OsString]) -> Result<Value> {
                 .ok_or(Error::invalid(HELP))?;
             release::check(path).await?;
             let store = store::Store::open(path).await?;
-            let (args, listener) = match tail {
-                [args @ .., flag, _, _, _] if flag == "--https" => tail.split_at(args.len()),
-                _ => (tail, &[][..]),
-            };
+            let start = tail
+                .iter()
+                .position(|flag| flag == "--https" || flag == "--viewer-http")
+                .unwrap_or(tail.len());
+            let (args, listener) = tail.split_at(start);
             let host = host::Host::open(path, &store, interval, args)?;
             http::serve(store, path, port, listener, Some(host)).await
         }

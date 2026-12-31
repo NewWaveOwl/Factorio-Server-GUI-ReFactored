@@ -54,6 +54,7 @@ pub enum Refresh {
 
 #[derive(Clone, Copy)]
 pub struct LiveVm {
+    pub viewer_only: bool,
     pub list: RwSignal<Value>,
     pub instance: RwSignal<String>,
     pub snapshot: RwSignal<Value>,
@@ -78,6 +79,9 @@ pub struct LiveVm {
 impl LiveVm {
     pub fn new() -> Self {
         let vm = Self {
+            viewer_only: document()
+                .document_element()
+                .is_some_and(|root| root.has_attribute("data-vpn-viewer")),
             list: RwSignal::new(Value::Null),
             instance: RwSignal::new(String::new()),
             snapshot: RwSignal::new(Value::Null),
@@ -117,6 +121,11 @@ impl LiveVm {
                 if !self.current(epoch) {
                     return;
                 }
+                if self.viewer_only && matches!(response, Err(401 | 403)) {
+                    self.notice
+                        .set("Viewer access is disabled or unavailable on this network.".into());
+                    break;
+                }
                 if let Ok(data) = response
                     && data["schema"] == 1
                     && data["servers"].is_array()
@@ -128,7 +137,13 @@ impl LiveVm {
                     {
                         self.notice.set(String::new())
                     }
-                    let selected = self.instance.get_untracked();
+                    let mut selected = self.instance.get_untracked();
+                    if selected.is_empty()
+                        && let Ok(hash) = window().location().hash()
+                        && let Some(id) = hash.strip_prefix("#server/")
+                    {
+                        selected = id.to_owned();
+                    }
                     let servers = data["servers"].as_array().cloned().unwrap_or_default();
                     let next = servers
                         .iter()
@@ -139,6 +154,9 @@ impl LiveVm {
                         .to_owned();
                     self.list.set(data);
                     self.instance.set(next);
+                    if self.viewer_only && !self.instance.with_untracked(String::is_empty) {
+                        self.refresh_now();
+                    }
                     break;
                 }
                 self.notice
@@ -183,6 +201,10 @@ impl LiveVm {
         let previous = self.instance.get_untracked();
         self.clear();
         self.instance.set(id);
+        if self.viewer_only {
+            self.refresh_now();
+            return;
+        }
         spawn_local(async move {
             let _ = backend::call(&previous, "logout", &json!({})).await;
         });
@@ -194,6 +216,7 @@ impl LiveVm {
             || value["session_id"].as_str().is_none_or(str::is_empty)
             || !value["user"].is_string()
             || !matches!(value["role"].as_str(), Some("admin" | "owner" | "viewer"))
+            || (self.viewer_only && value["role"] != "viewer")
             || !value["server"].is_object()
             || !value["status"].is_object()
         {
@@ -388,6 +411,13 @@ impl LiveVm {
 
     fn denied(self) {
         self.clear();
+        if self.viewer_only {
+            self.list.set(Value::Null);
+            self.notice
+                .set("Viewer access ended. Checking network permissions…".into());
+            self.directory();
+            return;
+        }
         self.notice.set("Access ended. Sign in again.".into());
         self.directory();
     }
@@ -472,7 +502,7 @@ impl LiveVm {
     }
 
     pub fn submit(self, action: &'static str, mut data: Value) {
-        if self.busy.get_untracked() {
+        if self.viewer_only || self.busy.get_untracked() {
             return;
         }
         let id = self.instance.get_untracked();
@@ -604,6 +634,7 @@ impl LiveVm {
                 Err(status) => self.notice.set(
                     match status {
                         403 => "Access denied. Check your credentials, verification code and role.",
+                        400 if action=="policy" => "Check the VPN interface, allowed range and confirmation. HTTP viewing requires removing the viewer password.",
                         400 => "Check your inputs, password confirmation and server policy.",
                         429 => "Too many attempts. Try again in a minute.",
                         _ => "Request failed. Refresh before retrying.",

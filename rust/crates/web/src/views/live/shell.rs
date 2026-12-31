@@ -60,6 +60,22 @@ fn label(vm: LiveVm, data: &Value, key: &str, fallback: &str) -> String {
         .to_owned()
 }
 
+pub(super) fn viewer_header(vm: LiveVm) -> impl IntoView {
+    let link = move || {
+        let id = vm.instance.get();
+        vm.list.with(|list| {
+            let row = list["servers"].as_array()?.iter().find(|s| s["id"]==id)?;
+            let href = row["admin_link"].as_str()?.to_owned();
+            href.starts_with("https://").then(||view!{
+                <a class="action" href=href rel="noreferrer" title="Opens the secure dashboard. Verify the server certificate before signing in.">
+                    <Icon name="ShieldHalved"/>"Admin sign in (HTTPS)"
+                </a>
+            })
+        })
+    };
+    view! { <div class="account"><span>"VPN viewer · Read only"</span>{link}</div> }
+}
+
 pub(super) fn account(vm: LiveVm, data: &Value, elevated: bool) -> impl IntoView + use<> {
     let guest = text(data, "user").is_empty();
     let interfaces = data["interfaces"].as_array().cloned().unwrap_or_default();

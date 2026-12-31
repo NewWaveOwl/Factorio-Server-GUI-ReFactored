@@ -36,6 +36,10 @@
 /* Raised faces, inset press, and a separate, non-interactive disabled face. */
 .live .action { display:inline-flex; align-items:center; justify-content:center; gap:8px; max-width:100%; }
 .live .account .action { padding-inline:16px; height:36px; font-size:16px; }
+.live .account a.action { text-decoration:none; background:var(--gold); }
+.live .share-link { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-block:12px; }
+.live .share-link input { flex:1 1 240px; }
+.live .share-link small:empty { display:none; }
 .live .commands .action { width:42px; height:42px; padding:0; }
 .live .commands img { max-width:18px; filter:brightness(.16); }
 .live .map-panel h2 img { filter:brightness(0) invert(.87); }

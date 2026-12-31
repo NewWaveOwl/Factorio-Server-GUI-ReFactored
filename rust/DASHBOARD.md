@@ -47,16 +47,26 @@ To include a prototype count, first run M1 discovery against `LAB/ready/snapshot
 
 ## VPN lab
 
-By default only loopback listens. To test a second device, append `--https IPv4:PORT CERT.pem KEY.pem` as the final arguments to `dashboard serve` or `dashboard host` (after any `--autostart`). Use a dedicated active VPN address and a certificate trusted by the client with the destination IP in its subject alternative names. The local listener remains available. Browsers must use the exact printed local origin or configured HTTPS IP and port. Reverse proxy and forwarded identity headers are unsupported.
+By default only loopback listens. Both `dashboard serve` and `dashboard host` accept the following optional listeners after all other flags, including `--autostart`. Use the server PC's actual Radmin VPN IPv4 address in place of the documentation address below.
 
-For example, append `--https 192.0.2.1:18476 cert.pem key.pem` with your own VPN IP and private key files outside dashboard state. Limit inbound TCP to this program, adapter, local IP, port and intended VPN peers in the firewall. The host binds both listeners before game autostart. Keep the original local command for rollback. Visit `https://192.0.2.1:18476/play` using the configured IP. Distribute only public trust material through a verified channel. Renew before expiry.
+| Desired access | Arguments to append |
+| --- | --- |
+| Certificate-free viewers and HTTPS administrators | `--https 192.0.2.1:18476 cert.pem key.pem --viewer-http 192.0.2.1:18477` |
+| Certificate-free viewers with local administration only | `--viewer-http 192.0.2.1:18477` |
+| HTTPS only | `--https 192.0.2.1:18476 cert.pem key.pem` |
+
+Use the same VPN IP and distinct ports. Keep private keys outside dashboard state. Administrators need a trusted certificate with the VPN IP in its subject alternative names. Distribute only public trust material through a verified channel and renew before expiry. The host binds every listener before game autostart. Restrict inbound TCP to this program, VPN adapter, local address, ports and intended peers in the firewall. Reverse proxies and forwarded identity headers are unsupported.
 
 Host sharing permits signed-in owners and admins of that instance to control the game and manage worlds. Viewers remain read-only. Sharing policy changes still require loopback. New child servers start private. The preview service never controls games.
 
 1. As a local admin, inspect the interface in the header. This monitor only changes the local display. An up adapter alone cannot establish peer reachability or group membership.
-2. In **Users & access**, review affected clients. Choose administrators or viewers, select the adapter at the HTTPS destination and enter the narrowest approved peer CIDR. Confirm and re-enter the admin password. This ends sessions on that server.
+2. Using the printed loopback address, open **Users & access** on the intended server. Choose **VPN viewer · HTTP without certificates** for public viewing within the approved range. Existing policies never opt in automatically. Select the matching VPN adapter, enter the narrowest approved peer CIDR (e.g. `192.0.2.2/32` for one peer), confirm and re-enter the admin password. This ends sessions on this server. If a viewer password is required, use HTTPS sharing instead. Removing a viewer password requires explicit confirmation.
 3. From the intended peer, verify the shared server appears and the unshared server stays hidden. Repeat from outside the range. Switch back to local-only and confirm the open peer view closes. This test requires a real peer for provider qualification. The Linux CI test uses a disposable virtual network.
 4. This tool does not change provider connections, firewall rules, routes or the Factorio bind address.
+
+After signing back in locally, use **Copy viewer link** under **Users & access**. Friends join the VPN and open the link directly. HTTP does not authenticate the site or encrypt traffic. Anyone admitted to this range can read the dashboard, including player positions and save listings. Rely on the VPN only on a trusted network. HTTP has no sign-in, account requests, cookies or game controls.
+
+Use **Copy admin link** to send administrators the HTTPS address independently. The viewer also offers **Admin sign in (HTTPS)** when configured. Verify the destination and certificate before entering credentials. Use individual admin accounts and never proceed through certificate warnings. To revoke HTTP access, select **Local only** or an HTTPS-only policy. Removing `--viewer-http` on restart also removes the listener.
 
 ## Optional status input
 

@@ -31,10 +31,14 @@ pub(super) async fn servers(
     let peer = site.peer(remote);
     let store = site.shared.store.lock().await;
     let servers:Vec<_>=store.order.iter().enumerate().filter_map(|(index,id)|{
-            let server=store.instances.get(id).filter(|s|s.profile.policy.allows(&peer))?;
+            let server=store.instances.get(id)?;
+            if site.viewer_only() {
+                return viewer::allowed(server, &peer).then(||json!({"id":id,"label":format!("Server {}",index+1),"admin_link":site.shared.listeners.admin_link(id)}));
+            }
+            if !server.profile.policy.allows(&peer) {return None;}
             let profile=&server.profile;
             Some(json!({"id":id,"label":format!("Server {}",index+1),"setup":peer.local()&&profile.setup.is_some(),
-                "viewer_password":profile.policy.viewer.is_some(),"viewer":peer.local()||profile.policy.mode=="everyone",
+                "viewer_password":profile.policy.viewer.is_some(),"viewer":peer.local()||matches!(profile.policy.mode.as_str(),"everyone"|"vpn-viewer"),
                 "two_factor":profile.policy.two_factor}))
         }).collect();
     let mode = match &site.shared.host {
@@ -46,7 +50,32 @@ pub(super) async fn servers(
 }
 
 impl Shared {
-    async fn limit(&self, peer: &Peer, action: &str) -> Result<()> {
+    pub(super) async fn snapshot(
+        &self,
+        id: &str,
+        server: &super::super::catalog::Instance,
+        peer: &Peer,
+        actor: super::super::access::Actor,
+    ) -> Value {
+        let mut snapshot = json!({"schema":1,"instance":id,"server":server.summary,
+            "session_id":actor.session_id,"role":actor.role,"user":actor.name,"status":self.status(id).await,
+            "languages":server.profile.languages(),"network":server.profile.policy.adapter});
+        if let Some(host) = self.host.as_ref().and_then(|h| h.find(id)) {
+            host.project(
+                &mut snapshot,
+                matches!(actor.role.as_str(), "admin" | "owner"),
+            );
+        }
+        if peer.local() && !server.icons.ids.is_empty() {
+            snapshot["icons"] = json!(server.icons.ids);
+        }
+        if peer.local() && matches!(actor.role.as_str(), "admin" | "owner") {
+            snapshot["interfaces"] = crate::dashboard::network::interfaces();
+        }
+        snapshot
+    }
+
+    pub(super) async fn limit(&self, peer: &Peer, action: &str) -> Result<()> {
         let (group, max) = match action {
             "request" => ("submit", 6),
             "verify" => ("verify", 15),
@@ -154,7 +183,7 @@ async fn perform(
         now: now(),
         data: &data,
         cookie: None,
-        tls: shared.tls,
+        listeners: shared.listeners,
     };
     let actor = server.profile.actor(&ctx);
     if action == "language" {
@@ -239,21 +268,7 @@ async fn perform(
     }
     if action == "snapshot" {
         let actor = actor?;
-        let mut snapshot = json!({"schema":1,"instance":id,"server":server.summary,
-            "session_id":actor.session_id,"role":actor.role,"user":actor.name,"status":shared.status(&id).await,
-            "languages":server.profile.languages(),"network":server.profile.policy.adapter});
-        if let Some(host) = shared.host.as_ref().and_then(|h| h.find(&id)) {
-            host.project(
-                &mut snapshot,
-                matches!(actor.role.as_str(), "admin" | "owner"),
-            );
-        }
-        if peer.local() && !server.icons.ids.is_empty() {
-            snapshot["icons"] = json!(server.icons.ids);
-        }
-        if peer.local() && matches!(actor.role.as_str(), "admin" | "owner") {
-            snapshot["interfaces"] = crate::dashboard::network::interfaces();
-        }
+        let snapshot = shared.snapshot(&id, server, &peer, actor).await;
         return Ok(Json(snapshot).into_response());
     }
     let actor = actor.map(|actor| actor.name).unwrap_or_default();
@@ -320,7 +335,7 @@ pub(super) async fn icon(
         now: now(),
         data: &Value::Null,
         cookie: None,
-        tls: site.shared.tls,
+        listeners: site.shared.listeners,
     })?;
     let bytes = server
         .icons

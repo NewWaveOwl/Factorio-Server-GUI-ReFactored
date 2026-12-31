@@ -102,7 +102,11 @@ pub fn dashboard() -> impl IntoView {
     view! {
         <div class="live">
             <header><Brand/>
-            {move ||identity.get().map(|(_,_,_,role)|vm.snapshot.with(|data|shell::account(vm,data,matches!(role.as_str(),"admin"|"owner"))))}
+            {if vm.viewer_only {
+                shell::viewer_header(vm).into_any()
+            }else{
+                (move ||identity.get().map(|(_,_,_,role)|vm.snapshot.with(|data|shell::account(vm,data,matches!(role.as_str(),"admin"|"owner"))))).into_any()
+            }}
             </header>
             {move ||{
                 let current=identity.get();
@@ -111,6 +115,7 @@ pub fn dashboard() -> impl IntoView {
             }}
             <main>{move ||match identity.get(){
                 Some((_,_,_,role))=>signed_in(vm,route,&role).into_any(),
+                None if vm.viewer_only=>view!{<p class="empty">{move ||if vm.notice.with(String::is_empty){"Opening read-only dashboard…"}else{"Check your VPN connection and reload the page."}}</p>}.into_any(),
                 None=>view!{<div class="panels">{move ||if vm.refresh.get()==Refresh::Idle {
                     forms::login(vm).into_any()
                 } else {

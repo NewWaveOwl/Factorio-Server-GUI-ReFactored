@@ -9,26 +9,28 @@ use std::time::Duration;
 struct Subscription {
     shared: Arc<Shared>,
     peer: Peer,
-    session: String,
+    session: Option<String>,
     id: String,
 }
 impl Subscription {
     async fn check(&self) -> Result<String> {
         let store = self.shared.store.lock().await;
-        let server = store
-            .instances
-            .get(&self.id)
-            .filter(|s| s.profile.policy.allows(&self.peer))
-            .ok_or(Error::DENIED)?;
+        let server = store.instances.get(&self.id).ok_or(Error::DENIED)?;
+        let Some(session) = &self.session else {
+            return viewer::identity(server, &self.peer).map(|actor| actor.session_id);
+        };
+        if !server.profile.policy.allows(&self.peer) {
+            return Err(Error::DENIED);
+        }
         let actor = server.profile.actor(&Context {
             id: &self.id,
             key: &store.key,
-            session: &self.session,
+            session,
             peer: &self.peer,
             now: now(),
             data: &Value::Null,
             cookie: None,
-            tls: self.shared.tls,
+            listeners: self.shared.listeners,
         })?;
         Ok(actor.session_id)
     }
@@ -75,7 +77,7 @@ pub(super) async fn subscribe(
 ) -> Result<Response> {
     let sub = Subscription {
         peer: site.peer(remote),
-        session: session(&headers),
+        session: (!site.viewer_only()).then(|| session(&headers)),
         id,
         shared: site.shared,
     };

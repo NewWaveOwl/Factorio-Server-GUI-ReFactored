@@ -7,16 +7,21 @@ import subprocess
 import unittest
 
 from dashboard import Dashboard, SECRET
+from vpn_viewer import ViewerTests
 
 
-class Network(Dashboard):
+class Network(ViewerTests, Dashboard):
+    address = "192.0.2.1"
+    https_port = 8443
+    viewer_port = 8080
+
     def listener(self):
         cert, key = self.root / "cert.pem", self.root / "key.pem"
         subprocess.run(["openssl", "req", "-x509", "-nodes", "-newkey", "rsa:2048",
                         "-keyout", key, "-out", cert, "-days", "1", "-subj", "/CN=preview",
-                        "-addext", "subjectAltName=IP:192.0.2.1"], check=True, capture_output=True)
+                        "-addext", f"subjectAltName=IP:{self.address}"], check=True, capture_output=True)
         self.context = ssl.create_default_context(cafile=str(cert))
-        return "--https", "192.0.2.1:8443", cert, key
+        return "--https", f"{self.address}:{self.https_port}", cert, key
 
     def test_host_https(self):
         self.stage_host(reports=True)
@@ -92,4 +97,7 @@ class Network(Dashboard):
 
 
 if __name__ == "__main__":
-    unittest.main(defaultTest="Network.test_admission")
+    unittest.main(defaultTest=["Network.test_admission", "Network.test_host_https",
+                               "Network.test_viewer_policy", "Network.test_viewer_browser",
+                               "Network.test_viewer_only", "Network.test_viewer_peer_range",
+                               "Network.test_share_links"])

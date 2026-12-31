@@ -15,7 +15,7 @@ gloo-net = { version = "0.6", default-features = false, features = ["http", "jso
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 futures = "0.3"
-web-sys = { version = "0.3", features = ["FormData", "HtmlFormElement", "HtmlSelectElement", "Location", "Performance", "File", "FileList", "HtmlInputElement"] }
+web-sys = { version = "0.3", features = ["FormData", "HtmlFormElement", "HtmlSelectElement", "Location", "Performance", "File", "FileList", "HtmlInputElement", "Navigator", "Clipboard"] }
 
 wasm-bindgen-futures = "0.4"
 
