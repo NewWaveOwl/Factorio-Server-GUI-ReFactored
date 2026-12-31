@@ -65,11 +65,19 @@ pub(super) fn viewer_header(vm: LiveVm) -> impl IntoView {
         let id = vm.instance.get();
         vm.list.with(|list| {
             let row = list["servers"].as_array()?.iter().find(|s| s["id"]==id)?;
-            let href = row["admin_link"].as_str()?.to_owned();
-            href.starts_with("https://").then(||view!{
-                <a class="action" href=href rel="noreferrer" title="Opens the secure dashboard. Verify the server certificate before signing in.">
-                    <Icon name="ShieldHalved"/>"Admin sign in (HTTPS)"
-                </a>
+            let trusted = row["trusted_link"].is_string();
+            let secure = row["admin_link"].as_str().filter(|s|s.starts_with("https://")).map(String::from);
+            Some(view!{
+                {trusted.then(||view!{
+                    <a class="action" href=format!("/admin#server/{id}") rel="noreferrer">
+                        <Icon name="ShieldHalved"/>"Admin sign in (HTTP)"
+                    </a>
+                })}
+                {secure.map(|href|view!{
+                    <a class="action" href=href rel="noreferrer" title="Verify the server certificate before signing in.">
+                        <Icon name="ShieldHalved"/>"Admin sign in (HTTPS)"
+                    </a>
+                })}
             })
         })
     };
@@ -82,6 +90,7 @@ pub(super) fn account(vm: LiveVm, data: &Value, elevated: bool) -> impl IntoView
     let label = |key: &str, fallback: &str| label(vm, data, key, fallback);
     view! {
         <div class="account">
+            {crate::services::backend::trusted_vpn().then(||view!{<span class="vpn-warning">"Trusted VPN · HTTP"</span>})}
             {(!interfaces.is_empty()).then(||view!{
                 <div class="monitor"><Icon name="NetworkWired"/><select aria-label="Monitor interface locally" on:change=move |ev|vm.monitor.set(event_target_value(&ev))>
                     <option value="">"VPN monitor"</option>

@@ -21,12 +21,12 @@ pub const HELP: &str = "Dashboard commands (build with --features dashboard):
   dashboard init STATE
   dashboard import LAB STATE [--cache DIRECTORY [--icons]]
   dashboard stage LAB NEW_ROOT GO_ID MEMORY_MIB --trust-game
-  dashboard host ROOT PORT BACKUP_SECONDS --trust-game [--activate IP:PORT] [--save-reports] [--autostart] [--https IP:PORT CERT KEY] [--viewer-http IP:PORT]
+  dashboard host ROOT PORT BACKUP_SECONDS --trust-game [--activate IP:PORT] [--save-reports] [--autostart] [--https IP:PORT CERT KEY] [--viewer-http IP:PORT | --trusted-vpn-http IP:PORT]
   dashboard check STATE
   dashboard upgrade STATE NEW_STATE
   dashboard restore STATE NEW_STATE
   dashboard recover STATE   (JSON on stdin, dashboard stopped)
-  dashboard serve STATE PORT [--feed DIRECTORY] [--telemetry INSTANCE GENERATION SCRIPT_OUTPUT | --runtime INSTANCE M3_ROOT]... [--https IP:PORT CERT KEY] [--viewer-http IP:PORT]";
+  dashboard serve STATE PORT [--feed DIRECTORY] [--telemetry INSTANCE GENERATION SCRIPT_OUTPUT | --runtime INSTANCE M3_ROOT]... [--https IP:PORT CERT KEY] [--viewer-http IP:PORT | --trusted-vpn-http IP:PORT]";
 
 #[derive(Debug, Clone, Copy)]
 struct Error(u16, &'static str);
@@ -116,7 +116,9 @@ async fn command(args: &[OsString]) -> Result<Value> {
             let store = store::Store::open(path).await?;
             let start = tail
                 .iter()
-                .position(|flag| flag == "--https" || flag == "--viewer-http")
+                .position(|flag| {
+                    flag == "--https" || flag == "--viewer-http" || flag == "--trusted-vpn-http"
+                })
                 .unwrap_or(tail.len());
             let (args, listener) = tail.split_at(start);
             let host = host::Host::open(path, &store, interval, args)?;

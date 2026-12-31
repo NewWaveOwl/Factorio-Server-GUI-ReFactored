@@ -54,7 +54,7 @@ jobs:
           cargo build --features dashboard --locked --bins --examples
           cargo build --locked -p server-runtime --features lab --bin lab-engine --example runtime_lab
           python tests/dashboard.py
-      - name: Exercise HTTPS administration and the HTTP viewer in an isolated VPN fixture
+      - name: Exercise HTTPS, Trusted VPN and read-only HTTP in an isolated network
         working-directory: rust
         run: |
           sudo unshare --net -- bash -eu -c '

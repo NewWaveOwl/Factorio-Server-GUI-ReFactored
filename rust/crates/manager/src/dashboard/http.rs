@@ -28,6 +28,7 @@ use tokio::sync::{Mutex, watch};
 struct Site {
     shared: Arc<Shared>,
     address: SocketAddr,
+    http_admin: bool,
 }
 struct Shared {
     host: Option<Arc<super::host::Host>>,
@@ -55,20 +56,33 @@ impl Site {
         Peer {
             source: remote.ip(),
             destination: self.address.ip(),
+            http_admin: self.http_admin,
         }
     }
 
     fn viewer_only(&self) -> bool {
-        self.shared.listeners.viewer == Some(self.address)
+        !self.http_admin && self.shared.listeners.viewer == Some(self.address)
     }
 
     fn router(self) -> Router {
+        if self.viewer_only() && self.shared.listeners.trusted {
+            let admin = Site {
+                http_admin: true,
+                ..self.clone()
+            };
+            self.routes().nest("/admin", admin.routes())
+        } else {
+            self.routes()
+        }
+    }
+
+    fn routes(self) -> Router {
         let router = Router::new()
             .route("/api/locales/{code}", get(actions::builtin))
             .route("/api/v1/servers", get(actions::servers))
             .route("/api/v1/{instance}/events", get(socket::subscribe));
         // No cookie authentication, credential submission or administrative
-        // dispatcher is installed on the plaintext VPN listener.
+        // dispatcher is installed on the viewer routes.
         let router = if self.viewer_only() {
             router.route("/api/v1/{instance}/snapshot", post(viewer::snapshot))
         } else {
@@ -91,7 +105,7 @@ impl Site {
 async fn guard(State(site): State<Site>, req: Request, next: Next) -> Result<Response> {
     let headers = req.headers();
     let address = site.address.to_string();
-    let scheme = if site.address.ip().is_loopback() || site.viewer_only() {
+    let scheme = if site.address.ip().is_loopback() || site.viewer_only() || site.http_admin {
         "http"
     } else {
         "https"
@@ -118,7 +132,7 @@ async fn guard(State(site): State<Site>, req: Request, next: Next) -> Result<Res
     {
         return Err(Error::DENIED);
     }
-    if site.viewer_only() {
+    if site.viewer_only() || site.http_admin {
         let remote = req
             .extensions()
             .get::<ConnectInfo<SocketAddr>>()
@@ -135,7 +149,7 @@ async fn guard(State(site): State<Site>, req: Request, next: Next) -> Result<Res
         {
             return Err(Error::DENIED);
         }
-        if post && !req.uri().path().ends_with("/snapshot") {
+        if site.viewer_only() && post && !req.uri().path().ends_with("/snapshot") {
             return Err(Error::DENIED);
         }
     }
@@ -165,6 +179,8 @@ async fn assets(State(site): State<Site>, uri: Uri) -> Response {
     let nonce = super::crypto::token();
     let mark = if site.viewer_only() {
         "<html data-manager data-vpn-viewer lang"
+    } else if site.http_admin {
+        "<html data-manager data-trusted-vpn lang"
     } else {
         "<html data-manager lang"
     };
@@ -183,14 +199,16 @@ async fn assets(State(site): State<Site>, uri: Uri) -> Response {
     (headers, [("content-security-policy", policy)], page).into_response()
 }
 
-fn session(headers: &HeaderMap) -> String {
+fn session(headers: &HeaderMap, peer: &Peer) -> String {
+    let prefix = if peer.http_admin {
+        "refactored_vpn="
+    } else {
+        "refactored="
+    };
     let cookie = headers
         .get(header::COOKIE)
         .and_then(|h| h.to_str().ok())
-        .and_then(|s| {
-            s.split(';')
-                .find_map(|s| s.trim().strip_prefix("refactored="))
-        })
+        .and_then(|s| s.split(';').find_map(|s| s.trim().strip_prefix(prefix)))
         .unwrap_or_default();
-    super::crypto::digest(cookie)
+    peer.session_key(cookie)
 }

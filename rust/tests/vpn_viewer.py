@@ -47,6 +47,7 @@ class ViewerTests:
         local = self.admin()
         rules = self.rules(local)
         self.read("servers", 403)
+        self.post(local, "policy", 400, **dict(rules, mode="trusted-vpn", confirm_http_admin=True))
         self.post(local, "policy", 400, **dict(rules, confirm_sharing=False))
         self.post(local, "policy", 400, new_password=SECRET, confirm=SECRET, **rules)
         self.post(local, "policy", **dict(rules, mode="everyone"))

@@ -51,26 +51,32 @@ By default only loopback listens. Both `dashboard serve` and `dashboard host` ac
 
 | Desired access | Arguments to append |
 | --- | --- |
+| Trusted VPN with HTTP viewing and admin sign-in, no certificate | `--trusted-vpn-http 192.0.2.1:18477` |
+| Trusted VPN with optional HTTPS as well | `--https 192.0.2.1:18476 cert.pem key.pem --trusted-vpn-http 192.0.2.1:18477` |
 | Certificate-free viewers and HTTPS administrators | `--https 192.0.2.1:18476 cert.pem key.pem --viewer-http 192.0.2.1:18477` |
 | Certificate-free viewers with local administration only | `--viewer-http 192.0.2.1:18477` |
 | HTTPS only | `--https 192.0.2.1:18476 cert.pem key.pem` |
 
-Use the same VPN IP and distinct ports. Keep private keys outside dashboard state. Administrators need a trusted certificate with the VPN IP in its subject alternative names. Distribute only public trust material through a verified channel and renew before expiry. The host binds every listener before game autostart. Restrict inbound TCP to this program, VPN adapter, local address, ports and intended peers in the firewall. Reverse proxies and forwarded identity headers are unsupported.
+Choose one HTTP flag. If using HTTPS as well, use the same VPN IP and a different port. HTTPS clients need a trusted certificate with the VPN IP in its subject alternative names. Keep private keys outside dashboard state. Distribute only public trust material through a verified channel and renew before expiry. The host binds every listener before game autostart. Restrict inbound TCP to this program, VPN adapter, local address, ports and intended peers in the firewall. Reverse proxies and forwarded identity headers are unsupported.
 
 Host sharing permits signed-in owners and admins of that instance to control the game and manage worlds. Viewers remain read-only. Sharing policy changes still require loopback. New child servers start private. The preview service never controls games.
 
 1. As a local admin, inspect the interface in the header. This monitor only changes the local display. An up adapter alone cannot establish peer reachability or group membership.
-2. Using the printed loopback address, open **Users & access** on the intended server. Choose **VPN viewer · HTTP without certificates** for public viewing within the approved range. Existing policies never opt in automatically. Select the matching VPN adapter, enter the narrowest approved peer CIDR (e.g. `192.0.2.2/32` for one peer), confirm and re-enter the admin password. This ends sessions on this server. If a viewer password is required, use HTTPS sharing instead. Removing a viewer password requires explicit confirmation.
+2. Using the printed loopback address, open **Users & access** on the intended server. Choose **VPN viewer · HTTP without certificates** for read-only HTTP or **Trusted VPN · HTTP viewer and admin sign-in** for HTTP administration. Trusted VPN requires the corresponding startup flag and a separate risk confirmation. Existing policies never opt in automatically. Select the matching VPN adapter, enter the narrowest approved peer CIDR (e.g. `192.0.2.2/32` for one peer), confirm and re-enter the admin password. This ends sessions on this server. If a viewer password is required, use HTTPS sharing instead. Removing a viewer password requires explicit confirmation.
 3. From the intended peer, verify the shared server appears and the unshared server stays hidden. Repeat from outside the range. Switch back to local-only and confirm the open peer view closes. This test requires a real peer for provider qualification. The Linux CI test uses a disposable virtual network.
 4. This tool does not change provider connections, firewall rules, routes or the Factorio bind address.
 
-After signing back in locally, use **Copy viewer link** under **Users & access**. Friends join the VPN and open the link directly. HTTP does not authenticate the site or encrypt traffic. Anyone admitted to this range can read the dashboard, including player positions and save listings. Rely on the VPN only on a trusted network. HTTP has no sign-in, account requests, cookies or game controls.
+After signing back in locally, use **Copy viewer link** under **Users & access**. Friends join the VPN and open the link directly. The viewer at `/play` stays read-only and ignores cookies, including when the same browser has an active admin session. Anyone admitted to this range can read the dashboard, including player positions and save listings.
 
-Use **Copy admin link** to send administrators the HTTPS address independently. The viewer also offers **Admin sign in (HTTPS)** when configured. Verify the destination and certificate before entering credentials. Use individual admin accounts and never proceed through certificate warnings. To revoke HTTP access, select **Local only** or an HTTPS-only policy. Removing `--viewer-http` on restart also removes the listener.
+**Trusted VPN risk.** HTTP has no browser-to-server encryption or server authentication. Admin credentials, authenticator enrollment and session cookies depend on the VPN and its endpoints for protection. Use this mode only with trusted peers, unique admin passwords and an independently verified server address. Choose HTTPS when that trust cannot be established.
+
+Use **Copy HTTP admin link** or **Admin sign in (HTTP)** to open `/admin` on the same VPN port. Only an existing owner or administrator can sign in. Temporary-password changes and two-factor requirements still apply. If HTTPS is configured, **Admin sign in (HTTPS)** remains available with a separate secure session. Never proceed through certificate warnings.
+
+To revoke HTTP administration, select **VPN viewer** locally and save. This clears active sessions and stops the admin stream. Select **Local only** to close remote access entirely. Restarting without `--trusted-vpn-http` removes the HTTP admin routes.
 
 ## Optional status input
 
-Append `--feed DIRECTORY` before any HTTPS flags. Use a separate directory with a trusted writer and read-only dashboard access. Publish complete JSON snapshots atomically as `INSTANCE.json`, at most 8192 bytes each. Substitute the generated instance ID and current Unix observation time.
+Append `--feed DIRECTORY` before any listener flags. Use a separate directory with a trusted writer and read-only dashboard access. Publish complete JSON snapshots atomically as `INSTANCE.json`, at most 8192 bytes each. Substitute the generated instance ID and current Unix observation time.
 
 ```json
 {"schema":1,"instance":"INSTANCE","source":"go-preview","generation":1,"sequence":1,"observed_at":1700000000,"state":"running","players":2,"ups":60,"cpu_percent":12,"memory_mib":1024}

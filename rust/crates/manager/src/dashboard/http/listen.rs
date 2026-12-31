@@ -38,9 +38,11 @@ pub(in crate::dashboard) async fn serve(
     };
     let (reports, options) =
         crate::dashboard::reports::Reports::start(&store, dir, options).await?;
-    let (viewer, options) = match options {
-        [rest @ .., flag, addr] if flag == "--viewer-http" => (Some(destination(addr)?), rest),
-        _ => (None, options),
+    let (viewer, trusted, options) = match options {
+        [rest @ .., flag, addr] if flag == "--viewer-http" || flag == "--trusted-vpn-http" => {
+            (Some(destination(addr)?), flag == "--trusted-vpn-http", rest)
+        }
+        _ => (None, false, options),
     };
     let tls = match options {
         [] => None,
@@ -78,12 +80,14 @@ pub(in crate::dashboard) async fn serve(
         listeners: Listeners {
             https: tls.as_ref().map(|(a, _)| *a),
             viewer,
+            trusted,
         },
     });
     let service = |address| {
         Site {
             address,
             shared: shared.clone(),
+            http_admin: false,
         }
         .router()
         .into_make_service_with_connect_info::<SocketAddr>()

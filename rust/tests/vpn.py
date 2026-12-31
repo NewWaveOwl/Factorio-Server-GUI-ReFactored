@@ -1,5 +1,5 @@
 """Linux CI only. Requires the disposable, disconnected namespace in rust-web.yml."""
-from http.client import HTTPSConnection
+from http.client import HTTPConnection, HTTPSConnection
 import json
 import socket
 import ssl
@@ -8,9 +8,10 @@ import unittest
 
 from dashboard import Dashboard, SECRET
 from vpn_viewer import ViewerTests
+from vpn_trusted import TrustedTests
 
 
-class Network(ViewerTests, Dashboard):
+class Network(TrustedTests, ViewerTests, Dashboard):
     address = "192.0.2.1"
     https_port = 8443
     viewer_port = 8080
@@ -77,21 +78,28 @@ class Network(ViewerTests, Dashboard):
         self.post(self.admin(), "policy", mode="private", current_password=SECRET)
         self.remote("snapshot", cookie=admin, expected=403)
 
-    def remote(self, action, source="192.0.2.2", cookie="", instance=None, data=None, expected=200):
-        connection = HTTPSConnection("192.0.2.1", 8443, timeout=10, context=self.context,
-                                     source_address=(source, 0))
+    def remote(self, action, source="192.0.2.2", cookie="", instance=None, data=None, expected=200,
+               trusted=False, origin=None):
+        args = dict(timeout=10, source_address=(source, 0))
+        if trusted:
+            connection = HTTPConnection(self.address, self.viewer_port, **args)
+            endpoint, prefix = self.origin, "/admin/api/v1"
+        else:
+            connection = HTTPSConnection(self.address, self.https_port, context=self.context, **args)
+            endpoint, prefix = f"https://{self.address}:{self.https_port}", "/api/v1"
         try:
-            headers = {"Origin": "https://192.0.2.1:8443", "Cookie": cookie,
+            headers = {"Origin": origin or endpoint, "Cookie": cookie,
                        "X-Refactored": "1", "Content-Type": "application/json",
                        "X-Forwarded-For": "192.0.2.2"}
             if action == "servers":
-                connection.request("GET", "/api/v1/servers", headers=headers)
+                connection.request("GET", f"{prefix}/servers", headers=headers)
             else:
-                connection.request("POST", f"/api/v1/{instance or self.a}/{action}",
+                connection.request("POST", f"{prefix}/{instance or self.a}/{action}",
                                    body=json.dumps(data or {}), headers=headers)
             response = connection.getresponse()
             self.assertEqual(response.status, expected)
-            return response.getheader("Set-Cookie") or json.loads(response.read())
+            if expected == 200:
+                return response.getheader("Set-Cookie") or json.loads(response.read())
         finally:
             connection.close()
 
@@ -100,4 +108,6 @@ if __name__ == "__main__":
     unittest.main(defaultTest=["Network.test_admission", "Network.test_host_https",
                                "Network.test_viewer_policy", "Network.test_viewer_browser",
                                "Network.test_viewer_only", "Network.test_viewer_peer_range",
-                               "Network.test_share_links"])
+                               "Network.test_share_links", "Network.test_trusted_browser",
+                               "Network.test_trusted_isolation", "Network.test_trusted_range",
+                               "Network.test_trusted_otp"])

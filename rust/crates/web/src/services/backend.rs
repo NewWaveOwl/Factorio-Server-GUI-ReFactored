@@ -9,11 +9,25 @@ use serde_json::{Value, json};
 
 pub type Response = Result<Value, u16>;
 
+pub fn trusted_vpn() -> bool {
+    leptos::prelude::document()
+        .document_element()
+        .is_some_and(|root| root.has_attribute("data-trusted-vpn"))
+}
+
+fn api() -> &'static str {
+    if trusted_vpn() {
+        "/admin/api/v1"
+    } else {
+        "/api/v1"
+    }
+}
+
 pub async fn call(instance: &str, action: &str, input: &Value) -> Response {
     let request = if action == "servers" {
-        Request::get("/api/v1/servers").build()
+        Request::get(&format!("{}/servers", api())).build()
     } else {
-        Request::post(&format!("/api/v1/{instance}/{action}"))
+        Request::post(&format!("{}/{instance}/{action}", api()))
             .header("X-Refactored", "1")
             .json(input)
     }
@@ -42,7 +56,7 @@ pub async fn stream(id: &str, mut receive: impl FnMut(&str, Value) -> bool) {
         "ws"
     };
     let Ok(host) = location.host() else { return };
-    let Ok(mut socket) = WebSocket::open(&format!("{scheme}://{host}/api/v1/{id}/events")) else {
+    let Ok(mut socket) = WebSocket::open(&format!("{scheme}://{host}{}/{id}/events", api())) else {
         return;
     };
     let mut sequence = 0;

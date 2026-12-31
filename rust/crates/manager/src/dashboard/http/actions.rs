@@ -30,17 +30,39 @@ pub(super) async fn servers(
 ) -> Json<Value> {
     let peer = site.peer(remote);
     let store = site.shared.store.lock().await;
-    let servers:Vec<_>=store.order.iter().enumerate().filter_map(|(index,id)|{
-            let server=store.instances.get(id)?;
+    let servers: Vec<_> = store
+        .order
+        .iter()
+        .enumerate()
+        .filter_map(|(index, id)| {
+            let server = store.instances.get(id)?;
+            let label = format!("Server {}", index + 1);
+            let profile = &server.profile;
             if site.viewer_only() {
-                return viewer::allowed(server, &peer).then(||json!({"id":id,"label":format!("Server {}",index+1),"admin_link":site.shared.listeners.admin_link(id)}));
+                if !viewer::allowed(server, &peer) {
+                    return None;
+                }
+                let listeners = site.shared.listeners;
+                let trusted = listeners
+                    .trusted_link(id)
+                    .filter(|_| profile.policy.mode == "trusted-vpn");
+                return Some(json!({"id":id,"label":label,
+                    "trusted_link":trusted,"admin_link":listeners.admin_link(id)}));
             }
-            if !server.profile.policy.allows(&peer) {return None;}
-            let profile=&server.profile;
-            Some(json!({"id":id,"label":format!("Server {}",index+1),"setup":peer.local()&&profile.setup.is_some(),
-                "viewer_password":profile.policy.viewer.is_some(),"viewer":peer.local()||matches!(profile.policy.mode.as_str(),"everyone"|"vpn-viewer"),
-                "two_factor":profile.policy.two_factor}))
-        }).collect();
+            if !profile.policy.allows(&peer) {
+                return None;
+            }
+            let viewer = !peer.http_admin
+                && (peer.local()
+                    || profile.policy.mode == "everyone"
+                    || profile.policy.shares_viewer());
+            Some(
+                json!({"id":id,"label":label,"setup":peer.local()&&profile.setup.is_some(),
+                "viewer_password":profile.policy.viewer.is_some(),"viewer":viewer,
+                "two_factor":profile.policy.two_factor}),
+            )
+        })
+        .collect();
     let mode = match &site.shared.host {
         Some(host) if host.activated => "production",
         Some(_) => "rehearsal",
@@ -174,7 +196,7 @@ async fn perform(
         .get(&id)
         .filter(|s| s.profile.policy.allows(&peer))
         .ok_or(Error::DENIED)?;
-    let session = session(&headers);
+    let session = session(&headers, &peer);
     let mut ctx = Context {
         id: &id,
         key: &store.key,
@@ -192,7 +214,7 @@ async fn perform(
     }
     if matches!(action.as_str(), "control" | "world") {
         let actor = actor?;
-        // Remote admission already checked this instance's HTTPS adapter and CIDR.
+        // Remote admission already checked this instance's transport, adapter and CIDR.
         // Sharing grants visibility only. Every operation still needs a live admin session.
         if !matches!(actor.role.as_str(), "owner" | "admin")
             || actor.session_id != ctx.text("session_id")
@@ -298,9 +320,18 @@ async fn perform(
     let mut response = Json(result?).into_response();
     if let Some(cookie) = cookie {
         let age = if cookie.is_empty() { 0 } else { 3600 };
-        let secure = if peer.local() { "" } else { "; Secure" };
+        let secure = if peer.local() || peer.http_admin {
+            ""
+        } else {
+            "; Secure"
+        };
+        let (name, base) = if peer.http_admin {
+            ("refactored_vpn", "/admin")
+        } else {
+            ("refactored", "")
+        };
         let cookie = format!(
-            "refactored={cookie}; Path=/api/v1/{id}/; Max-Age={age}; HttpOnly; SameSite=Strict{secure}"
+            "{name}={cookie}; Path={base}/api/v1/{id}/; Max-Age={age}; HttpOnly; SameSite=Strict{secure}"
         );
         response.headers_mut().insert(
             header::SET_COOKIE,
@@ -330,7 +361,7 @@ pub(super) async fn icon(
     server.profile.actor(&Context {
         id: &id,
         key: &store.key,
-        session: &session(&headers),
+        session: &session(&headers, &peer),
         peer: &peer,
         now: now(),
         data: &Value::Null,

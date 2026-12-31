@@ -75,9 +75,10 @@ pub(super) async fn subscribe(
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Result<Response> {
+    let peer = site.peer(remote);
     let sub = Subscription {
-        peer: site.peer(remote),
-        session: (!site.viewer_only()).then(|| session(&headers)),
+        session: (!site.viewer_only()).then(|| session(&headers, &peer)),
+        peer,
         id,
         shared: site.shared,
     };

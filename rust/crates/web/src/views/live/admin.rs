@@ -32,6 +32,9 @@ fn sharing(vm: LiveVm, data: &Value) -> impl IntoView + use<> {
     let interfaces = data["interfaces"].as_array().cloned().unwrap_or_default();
     let ip = text(data, "vpn_ip");
     let viewer = text(data, "viewer_link");
+    let trusted = text(data, "trusted_link");
+    let has_trusted = !trusted.is_empty();
+    let selecting_trusted = RwSignal::new(false);
     let admin = text(data, "admin_link");
     let has_viewer = !viewer.is_empty();
     let has_https = !admin.is_empty();
@@ -52,9 +55,10 @@ fn sharing(vm: LiveVm, data: &Value) -> impl IntoView + use<> {
             <p>"Display only. Reachability is unknown until a peer connects."</p>
             <p>{move ||{let label=vm.monitor.get();if label.is_empty(){"Choose an interface in the header.".to_owned()}else{label}}}</p>
             <p>{if ip.is_empty(){"Local only. Configure a VPN listener to enable sharing.".into()}else{format!("VPN address · {ip}")}}</p>
-            {(has_viewer && mode=="vpn-viewer").then(||share_link("viewer link",viewer))}
-            {(has_https && mode!="private").then(||share_link("admin link",admin))}
-            {(has_viewer && !has_https).then(||view!{<p>"Admin sign-in is local only. Configure HTTPS for remote administrators."</p>})}
+            {(has_viewer && matches!(mode.as_str(),"vpn-viewer"|"trusted-vpn")).then(||share_link("viewer link",viewer))}
+            {(has_trusted && mode=="trusted-vpn").then(||share_link("HTTP admin link",trusted))}
+            {(has_https && mode!="private").then(||share_link(if has_trusted {"HTTPS admin link"}else{"admin link"},admin))}
+            {(has_viewer && !has_https && !(has_trusted && mode=="trusted-vpn")).then(||view!{<p>"Admin sign-in is currently local only."</p>})}
         </section>
         <section class="panel">
             <h2>"Server access"</h2>
@@ -63,7 +67,7 @@ fn sharing(vm: LiveVm, data: &Value) -> impl IntoView + use<> {
             <ul>{policy["clients"].as_array().into_iter().flatten().map(|client|view!{<li>{client.as_str().unwrap_or_default().to_owned()}</li>}).collect_view()}</ul>
             <Form vm=vm action="policy" label="Save access policy">
                 <label>"Sharing"
-                    <select name="mode">
+                    <select name="mode" on:change=move |ev|selecting_trusted.set(event_target_value(&ev)=="trusted-vpn")>
                         <option value="keep">"Keep current network"</option>
                         <option value="private">"Local only"</option>
                         {has_https.then(||view!{
@@ -71,6 +75,7 @@ fn sharing(vm: LiveVm, data: &Value) -> impl IntoView + use<> {
                             <option value="everyone">"Share with viewers"</option>
                         })}
                         {has_viewer.then(||view!{<option value="vpn-viewer">"VPN viewer · HTTP without certificates"</option>})}
+                        {has_trusted.then(||view!{<option value="trusted-vpn">"Trusted VPN · HTTP viewer and admin sign-in"</option>})}
                     </select>
                 </label>
                 <label>"Sharing interface"
@@ -80,6 +85,11 @@ fn sharing(vm: LiveVm, data: &Value) -> impl IntoView + use<> {
                 </label>
                 <label>"Allowed peer range"<input name="range" placeholder="10.0.0.0/24"/></label>
                 {has_viewer.then(||view!{<p>"HTTP shares reports and player positions with everyone in the allowed range. It has no password or HTTPS protection. Use only on a trusted VPN."</p>})}
+                {move ||selecting_trusted.get().then(||view!{
+                    <label class="vpn-warning"><input type="checkbox" name="confirm_http_admin" required/>
+                        "I accept that HTTP admin passwords and sessions rely on the VPN alone for protection."
+                    </label>
+                })}
                 <label><input type="checkbox" name="confirm_sharing"/>"I verified this interface and peer range"</label>
                 <label><input type="checkbox" name="two_factor" checked=second/>"Require authenticator for every account"</label>
                 <p>{if enabled{"Viewer password enabled. Leave blank to keep it."}else{"Set an optional viewer password."}}</p>

@@ -8,7 +8,7 @@ pub(super) fn allowed(server: &Instance, peer: &Peer) -> bool {
     let profile = &server.profile;
     !peer.local()
         && profile.setup.is_none()
-        && profile.policy.mode == "vpn-viewer"
+        && profile.policy.shares_viewer()
         && profile.policy.viewer.is_none()
         && profile.policy.allows(peer)
 }

@@ -121,9 +121,18 @@ impl LiveVm {
                 if !self.current(epoch) {
                     return;
                 }
-                if self.viewer_only && matches!(response, Err(401 | 403)) {
-                    self.notice
-                        .set("Viewer access is disabled or unavailable on this network.".into());
+                if (self.viewer_only || backend::trusted_vpn())
+                    && matches!(response, Err(401 | 403))
+                {
+                    self.list.set(json!({"servers":[]}));
+                    self.notice.set(
+                        if self.viewer_only {
+                            "Viewer access is disabled or unavailable on this network."
+                        } else {
+                            "Trusted VPN admin access is disabled or unavailable on this network."
+                        }
+                        .into(),
+                    );
                     break;
                 }
                 if let Ok(data) = response
@@ -411,6 +420,9 @@ impl LiveVm {
 
     fn denied(self) {
         self.clear();
+        if backend::trusted_vpn() {
+            self.list.set(Value::Null);
+        }
         if self.viewer_only {
             self.list.set(Value::Null);
             self.notice
@@ -634,7 +646,7 @@ impl LiveVm {
                 Err(status) => self.notice.set(
                     match status {
                         403 => "Access denied. Check your credentials, verification code and role.",
-                        400 if action=="policy" => "Check the VPN interface, allowed range and confirmation. HTTP viewing requires removing the viewer password.",
+                        400 if action=="policy" => "Check the VPN interface, allowed range and confirmations. HTTP viewing requires removing the viewer password.",
                         400 => "Check your inputs, password confirmation and server policy.",
                         429 => "Too many attempts. Try again in a minute.",
                         _ => "Request failed. Refresh before retrying.",

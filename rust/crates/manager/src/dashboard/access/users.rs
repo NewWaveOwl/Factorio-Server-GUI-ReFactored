@@ -21,6 +21,7 @@ impl Profile {
             data["tls"] = json!(ctx.listeners.https.map(|addr| addr.ip()));
             data["vpn_ip"] = json!(ctx.listeners.https.or(ctx.listeners.viewer).map(|a| a.ip()));
             data["viewer_link"] = json!(ctx.listeners.viewer_link(ctx.id));
+            data["trusted_link"] = json!(ctx.listeners.trusted_link(ctx.id));
             data["admin_link"] = json!(ctx.listeners.admin_link(ctx.id));
         }
         data
