@@ -69,6 +69,7 @@ pub struct LiveVm {
     pub refresh: RwSignal<Refresh>,
     pub busy: RwSignal<bool>,
     pub creating_world: RwSignal<bool>,
+    pub just_created: RwSignal<bool>,
     pub challenge: RwSignal<Value>,
     pub language: RwSignal<String>,
     pub monitor: RwSignal<String>,
@@ -96,6 +97,7 @@ impl LiveVm {
             refresh: RwSignal::new(Refresh::Idle),
             busy: RwSignal::new(false),
             creating_world: RwSignal::new(false),
+            just_created: RwSignal::new(false),
             challenge: RwSignal::new(Value::Null),
             language: RwSignal::new("en".into()),
             monitor: RwSignal::new(String::new()),
@@ -436,8 +438,9 @@ impl LiveVm {
     fn world_result(self, value: Value) {
         if value["created_server"] == true {
             self.select(value["instance"].as_str().unwrap_or_default().to_owned());
-            self.notice
-                .set("Server created. Sign in with its new owner account to start it.".into());
+            // Creation succeeded even if the new private server is absent
+            // from this peer's directory. Wait for admission before offering login.
+            self.just_created.set(true);
             return;
         }
         if value["catalog"].is_object() {

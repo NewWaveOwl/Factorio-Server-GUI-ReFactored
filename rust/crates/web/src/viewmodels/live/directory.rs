@@ -41,6 +41,7 @@ impl LiveVm {
             return;
         }
         let logout = !self.viewer_only && !self.snapshot.with_untracked(Value::is_null);
+        self.just_created.set(false);
         self.clear();
         self.list.set(Value::Null);
         self.instance.set(id);
@@ -132,6 +133,11 @@ impl LiveVm {
                 let found = contains(&data, &id);
                 if !found {
                     self.clear();
+                } else if self.just_created.get_untracked() {
+                    self.just_created.set(false);
+                    self.notice.set(
+                        "Server created. Sign in with its new owner account to start it.".into(),
+                    );
                 }
                 if self.list.with_untracked(|old| old != &data) {
                     self.list.set(data);

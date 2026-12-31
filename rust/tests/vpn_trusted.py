@@ -71,6 +71,67 @@ class TrustedTests:
                                                       otp=otp(challenge["enroll"])))
         self.assertEqual(self.trusted_call("snapshot", cookie=cookie.split(";")[0])["role"], "admin")
 
+    def test_private_server_confirmation(self):
+        self.stage_host()
+        self.host.extend(self.trusted)
+        self.allow_trusted(self.launch_host())
+        local = self.client()
+
+        def local_ids():
+            servers = local.get(self.base + "/api/v1/servers", timeout=5).json()["servers"]
+            return {row["id"] for row in servers}
+
+        before = local_ids()
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            try:
+                page = browser.new_page()
+                page.set_default_timeout(15000)
+                label = lambda text: page.get_by_label(text, exact=True)
+                button = lambda text: page.get_by_role("button", name=text, exact=True)
+                page.goto(f"{self.origin}/admin#server/{self.a}")
+                label("Username").fill("owner")
+                label("Password").fill(SECRET)
+                button("Sign in").click()
+                label("Server").select_option("create-server")
+                label("Server name").fill("Private Rail")
+                button("Continue").click()
+                button("Next").click()
+                label("Owner username").fill("railowner")
+                label("Game password").fill("rail-player-secret")
+                label("New password").fill(SECRET)
+                label("Confirm password").fill(SECRET)
+                with page.expect_response("**/admin/api/v1/servers"):
+                    button("Create server").click()
+                page.get_by_role("heading", name="Server created", exact=True).wait_for()
+                expect(page.locator("main")).to_contain_text("VPN access requires approval on the server PC")
+                expect(page.get_by_text("Users & access", exact=False)).to_be_visible()
+                expect(page.get_by_text("Server unavailable", exact=True)).to_have_count(0)
+                expect(page.locator(".commands, input[type=password]")).to_have_count(0)
+                expect(label("Server")).to_have_value("")
+                remote = self.trusted_call("servers")["servers"]
+                self.assertEqual([row["id"] for row in remote], [self.a])
+                created = local_ids() - before
+                self.assertEqual(len(created), 1)
+                child = created.pop()
+                expect(page).to_have_url(f"{self.origin}/admin#server/{child}")
+                # The confirmation belongs only to the completed creation.
+                label("Server").select_option(self.a)
+                button("Sign in").wait_for()
+                page.go_back()
+                page.get_by_role("heading", name="Server unavailable").wait_for()
+                expect(page.get_by_role("heading", name="Server created")).to_have_count(0)
+                # Only the new owner's local approval admits this VPN peer.
+                owner = self.client()
+                self.post(owner, "login", server=child, username="railowner", password=SECRET)
+                rules = self.rules(self.admin(), mode="trusted-vpn", confirm_http_admin=True)
+                self.post(owner, "policy", server=child, **rules)
+                page.reload()
+                button("Sign in").wait_for()
+                expect(label("Server")).to_have_value(child)
+            finally:
+                browser.close()
+
     def test_trusted_browser(self):
         self.stage_host()
         self.host.extend(self.trusted)
