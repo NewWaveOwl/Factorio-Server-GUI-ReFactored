@@ -10,7 +10,7 @@ impl Host {
         }
         let receipt: Value = files::json(&self.root, "host.json", INVALID)?;
         let installed = Arc::new(Installed::scan(
-            &files::directory(&self.root, "install")?,
+            &self.content_install(None)?,
             &files::directory(&self.root, "game/mods")?,
             receipt["version"].as_str().ok_or(Error::invalid(INVALID))?,
             self.cache()?.as_deref(),
@@ -75,6 +75,7 @@ impl Host {
     pub(super) fn job_mods(
         &self,
         data: &Value,
+        install: &Path,
         tmp: &Path,
         receipt: &Value,
     ) -> Result<(PathBuf, String)> {
@@ -91,7 +92,6 @@ impl Host {
             return Err(Error::DENIED);
         }
         let path = tmp.join("selected-mods");
-        let install = files::directory(&self.root, "install")?;
         let version = receipt["version"].as_str().ok_or(Error::invalid(INVALID))?;
         let list = if let Some(pins) = custom {
             // Never rewrite the parent. Check the copied inputs before editing
@@ -103,17 +103,17 @@ impl Host {
             source_tree.copy(&source, &path)?;
             let original = files::json(&path, "mod-list.json", INVALID)?;
             let installed =
-                Installed::scan(&install, &path, version, self.cache()?.as_deref(), None)?;
+                Installed::scan(install, &path, version, self.cache()?.as_deref(), None)?;
             let list = installed.list(pins, original)?;
             installed.copy_staged(pins, &path)?;
             list
         } else {
             // An omitted expansion can be enabled automatically by Factorio.
             fs::create_dir(&path)?;
-            vanilla_list(&install, &path)?
+            vanilla_list(install, &path)?
         };
         fs::write(path.join("mod-list.json"), serde_json::to_vec(&list)?)?;
-        crate::mods::active(&install, &path, version)?;
+        crate::mods::active(install, &path, version)?;
         let key = Tree::read(&path)?.key();
         Ok((path, key))
     }

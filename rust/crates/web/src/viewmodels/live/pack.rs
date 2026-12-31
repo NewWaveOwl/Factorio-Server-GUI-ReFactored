@@ -142,6 +142,14 @@ impl Pack {
         })
     }
 
+    pub fn has_dlc(self) -> bool {
+        self.items.with(|items| {
+            items
+                .iter()
+                .any(|(id, rows)| id != "base" && rows[0]["bundled"] == true)
+        })
+    }
+
     pub fn visible(self) -> Vec<String> {
         let search = self.query.get();
         let filter = self.filter.get();

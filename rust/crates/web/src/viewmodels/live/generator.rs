@@ -5,7 +5,8 @@ pub struct Generator {
     pub vm: LiveVm,
     pub input: RwSignal<Value>,
     pub vanilla: RwSignal<bool>,
-    pub editing: RwSignal<bool>,
+    /// Initial filter while the draft editor is open.
+    pub editing: RwSignal<Option<&'static str>>,
     pub dirty: RwSignal<bool>,
     pub step: RwSignal<usize>,
     pub scenario: RwSignal<String>,
@@ -91,7 +92,7 @@ impl Generator {
             input,
             requested,
             vanilla: RwSignal::new(false),
-            editing: RwSignal::new(false),
+            editing: RwSignal::new(None),
             dirty: RwSignal::new(false),
             step: RwSignal::new(if vm.screen.get_untracked() == Screen::NewServer {
                 0
@@ -159,7 +160,7 @@ impl Generator {
         Effect::new(move |_| {
             if this.step.get() != 2
                 || !this.auto.get()
-                || this.editing.get()
+                || this.editing.get().is_some()
                 || queued.get()
                 || vm.busy.get()
                 || vm.map_catalog.with(Value::is_null)
@@ -179,7 +180,7 @@ impl Generator {
     }
 
     pub fn preview(self) {
-        if self.editing.get_untracked()
+        if self.editing.get_untracked().is_some()
             || self.queued.get_untracked()
             || self.vm.busy.get_untracked()
             || self.vm.map_catalog.with_untracked(Value::is_null)
@@ -204,7 +205,7 @@ impl Generator {
     }
 
     pub fn choose(self, vanilla: bool, pack: Value) {
-        self.editing.set(false);
+        self.editing.set(None);
         self.dirty.set(false);
         if self.vm.pack.get_untracked() != pack {
             self.vm.startup.set(Value::Null)

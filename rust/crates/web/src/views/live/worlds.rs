@@ -107,7 +107,8 @@ fn content(g: Generator) -> impl IntoView {
     view! {
         <div class="freeplay">
             <aside><h3>"Installed content"</h3><strong>"Mods & DLC"</strong>
-                <p>"Select an installed pack or edit a copy for this server."</p></aside>
+                <p>"Start with the current mods or the base game, then choose individual expansions."</p>
+                <button class="plate manage-pack" type="button" on:click=move |_|g.editing.set(Some("bundled"))>"Choose DLC"</button></aside>
             <section>
                 <h3>"Game content"</h3>
                 <label>"Mod pack"<select aria-label="Mod pack" prop:value=move ||if g.vanilla.get(){"vanilla"}else if vm.pack.with(Value::is_object){"custom"}else{"current"}
@@ -115,14 +116,14 @@ fn content(g: Generator) -> impl IntoView {
                         let choice=event_target_value(&ev);
                         if choice=="custom" {
                             event_target::<web_sys::HtmlSelectElement>(&ev).set_value(if g.vanilla.get_untracked(){"vanilla"}else if vm.pack.with_untracked(Value::is_object){"custom"}else{"current"});
-                            g.editing.set(true)
+                            g.editing.set(Some("all"))
                         }else{g.choose(choice=="vanilla",Value::Null)}
                     }>
                     <option value="current">"Current mods and settings"</option>
                     <option value="vanilla">"Vanilla (base game)"</option>
                     <option value="custom">"Custom selection"</option>
                 </select></label>
-                <button class="plate manage-pack" type="button" on:click=move |_|g.editing.set(true)>"Manage mods & DLC"</button>
+                <button class="plate manage-pack" type="button" on:click=move |_|g.editing.set(Some("all"))>"Manage mods & DLC"</button>
                 <p>{move || if g.vanilla.get(){"Only the base game will be enabled."}else if vm.pack.with(Value::is_object){"Custom selection with the current startup settings."}else{"Copy the current mods and startup settings to a separate server."}}</p>
                 <div class="pack-list">{move || if g.vanilla.get(){vec!["base".to_string()]}else{
                     let names=|mods:&Value|mods.as_object().into_iter().flat_map(|m|m.keys().cloned()).collect::<Vec<_>>();
@@ -183,8 +184,8 @@ pub(super) fn designer(vm: LiveVm) -> impl IntoView {
             {server.then(||view!{<div class="wizard-track">{["Game","Mods & DLC","Map","Server","Review"].into_iter().enumerate().map(|(i,title)|view!{
                 <span class:current=move||step.get()==i>{format!("{}  {title}",i+1)}</span>
             }).collect_view()}</div>})}
-            {move||g.editing.get().then(||super::mods::manager(vm,Some(g)))}
-            <fieldset hidden=move||g.editing.get() class="workspace" disabled=move||vm.creating_world.get() class:compact=move||!map()||!g.visible.get()>
+            {move||g.editing.get().map(|_|super::mods::manager(vm,Some(g)))}
+            <fieldset hidden=move||g.editing.get().is_some() class="workspace" disabled=move||vm.creating_world.get() class:compact=move||!map()||!g.visible.get()>
                 <div class="gen-editor">
                     <div hidden=move||step.get()==4><label class="world-name">{if server{"Server name"}else{"Map name"}}<input name="name" required maxlength="60" placeholder="Enter a name"/></label></div>
                     {server.then(||view!{
@@ -205,7 +206,7 @@ pub(super) fn designer(vm: LiveVm) -> impl IntoView {
                 </div>
                 <div hidden=move||!map()||!g.visible.get()>{preview::pane(g)}</div>
             </fieldset>
-            <fieldset hidden=move||g.editing.get() class="gen-actions" disabled=move||vm.creating_world.get()>
+            <fieldset hidden=move||g.editing.get().is_some() class="gen-actions" disabled=move||vm.creating_world.get()>
                 <button type="button" class="plate" disabled=move||vm.busy.get() on:click=move |_|vm.show(Screen::Dashboard)>"Cancel"</button>
                 {server.then(||view!{<button type="button" class="plate back" hidden=move||step.get()==0 on:click=move |_|step.update(|s|*s=s.saturating_sub(1))>"Back"</button>})}
                 <div class="ribs"></div>

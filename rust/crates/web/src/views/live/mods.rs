@@ -129,6 +129,11 @@ fn review(p: Pack) -> AnyView {
 
 pub(super) fn manager(vm: LiveVm, editor: Option<Generator>) -> impl IntoView {
     let p = Pack::new(vm, editor.is_some_and(|g| g.vanilla.get_untracked()));
+    let filter = editor
+        .and_then(|g| g.editing.get_untracked())
+        .unwrap_or("all");
+    p.filter.set(filter.into());
+    let dlc = move || p.filter.with(|s| s == "bundled");
     let confirm = move |_| {
         let pack = p.draft.with_untracked(|v| v["pack"].clone());
         if let Some(g) = editor {
@@ -148,15 +153,24 @@ pub(super) fn manager(vm: LiveVm, editor: Option<Generator>) -> impl IntoView {
             <div class="pack-tools">
                 <input type="search" aria-label="Search installed mods" placeholder="Search installed mods" on:input=move |ev|p.query.set(event_target_value(&ev).to_lowercase())/>
                 <select aria-label="Filter mods" on:change=move |ev|p.filter.set(event_target_value(&ev))>
-                    <option value="all">"All installed"</option><option value="bundled">"Base & DLC"</option>
+                    <option value="all" selected=filter=="all">"All installed"</option><option value="bundled" selected=filter=="bundled">"Base & DLC"</option>
                     <option value="community">"Community mods"</option><option value="active">"Enabled"</option><option value="disabled">"Disabled"</option>
                 </select>
                 {p.primary.then(||view!{
                     { [("current","Reset"),("all","Enable all"),("base","Disable all")].into_iter().map(|(op,label)|view!{
-                        <button type="button" class="action" disabled=move ||p.blocked() on:click=move |_|p.change(op,"","")>{label}</button>
+                        <button type="button" class="action" hidden=move ||dlc() && op!="current" disabled=move ||p.blocked() on:click=move |_|p.change(op,"","")>{label}</button>
                     }).collect_view() }
                 })}
             </div>
+            {move ||(!p.items.with(|items|items.is_empty())).then(||{
+                let available=p.has_dlc();
+                if available && !dlc() { return None; }
+                Some(view!{<div class="dlc-note">{if available {
+                    "Choose individual packages. Required dependencies will be shown for approval. Players need the expansion to join a game using its content."
+                }else{
+                    "No DLC available. The host can supply a matching expansion installation with --expansion when starting the dashboard."
+                }}</div>})
+            })}
             <div class="mod-grid">
                 <section class="mod-catalog">
                     <h3>"Installed mods"<span>{move ||if p.loading.get(){"Checking…".to_owned()}else{
@@ -170,7 +184,7 @@ pub(super) fn manager(vm: LiveVm, editor: Option<Generator>) -> impl IntoView {
                                 let heading=(bundled!=Some(group)).then(||{
                                     let label=if !group {
                                         "Community mods"
-                                    }else if p.items.with_untracked(|items|items.iter().any(|(id,rows)|id!="base"&&rows[0]["bundled"]==true)){
+                                    }else if p.has_dlc(){
                                         "Base game & installed DLC"
                                     }else{
                                         "Base game · No DLC installed"
@@ -193,7 +207,7 @@ pub(super) fn manager(vm: LiveVm, editor: Option<Generator>) -> impl IntoView {
             {move ||review(p)}
             <div class="pack-actions">
                 <small>{if p.primary{"Draft for a new server. The current game stays unchanged."}else{"Installed content · Read only"}}</small>
-                {editor.map(|g|view!{<button type="button" class="action" on:click=move |_|g.editing.set(false)>"Cancel"</button>})}
+                {editor.map(|g|view!{<button type="button" class="action" on:click=move |_|g.editing.set(None)>"Cancel"</button>})}
                 {p.primary.then(||view!{<button type="button" class="action confirm-pack" disabled=move ||!p.ready()||vm.creating_world.get() on:click=confirm>
                     {if editor.is_some(){"Confirm selection"}else{"Create server with these mods"}}
                 </button>})}

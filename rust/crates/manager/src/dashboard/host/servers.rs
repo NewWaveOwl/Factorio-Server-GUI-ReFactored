@@ -136,6 +136,7 @@ impl Host {
         &self,
         provision: Provision,
         receipt: &Value,
+        install: &Path,
         mods: &Path,
         world: &Path,
         fingerprint: &worlds::Fingerprint,
@@ -150,7 +151,6 @@ impl Host {
             profile,
         } = provision;
         let version = receipt["version"].as_str().ok_or(Error::invalid(INVALID))?;
-        let install = files::directory(&self.root, "install")?;
         if files::resolve(&self.root, "servers")?.is_none() {
             fs::create_dir(self.root.join("servers"))?
         }
@@ -162,8 +162,17 @@ impl Host {
             .tempdir_in(parent)?;
         let root = tree::source(directory.path())?;
         let copy = root.join("install");
-        Tree::read(&install)?.copy(&install, &copy)?;
-        if worlds::game_data(&root)? != fingerprint.data {
+        if self.expansion.as_ref().is_some_and(|e| e.root == install) {
+            // An external install can also contain a user profile and saves.
+            fs::create_dir(&copy)?;
+            for name in ["bin", "data"] {
+                let source = files::directory(install, name)?;
+                Tree::read(&source)?.copy(&source, &copy.join(name))?;
+            }
+        } else {
+            Tree::read(install)?.copy(install, &copy)?;
+        }
+        if worlds::game_data(&copy)? != fingerprint.data {
             return Err(Error(409, "Game data changed during server creation"));
         }
         let game = root.join("game");

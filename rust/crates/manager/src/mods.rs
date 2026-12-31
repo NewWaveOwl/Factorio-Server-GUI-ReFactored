@@ -157,28 +157,33 @@ pub(crate) struct Package {
 }
 
 pub(crate) fn packages(game: &Path, mods: &Path) -> Check<Vec<Package>> {
+    let mut available = bundled(game)?;
+    available.extend(scan_packages(mods, false)?);
+    Ok(available)
+}
+
+pub(crate) fn bundled(game: &Path) -> Check<Vec<Package>> {
+    scan_packages(&files::directory(game, "data")?, true)
+}
+
+fn scan_packages(directory: &Path, bundled: bool) -> Check<Vec<Package>> {
     let mut available = Vec::new();
-    for (bundled, directory) in [
-        (true, files::directory(game, "data")?),
-        (false, mods.to_owned()),
-    ] {
-        for entry in fs::read_dir(&directory).map_err(|_| INVALID)? {
-            let entry = entry.map_err(|_| INVALID)?;
-            let name = entry.file_name().into_string().map_err(|_| INVALID)?;
-            let path = files::resolve(&directory, &name)?.ok_or(INVALID)?;
-            let info = if path.is_dir() && files::resolve(&path, "info.json")?.is_some() {
-                files::json::<Info>(&path, "info.json", INVALID)?
-            } else if path.is_file() && name.to_lowercase().ends_with(".zip") {
-                info_zip(&path)?
-            } else {
-                continue;
-            };
-            available.push(Package {
-                path,
-                info,
-                bundled,
-            });
-        }
+    for entry in fs::read_dir(directory).map_err(|_| INVALID)? {
+        let entry = entry.map_err(|_| INVALID)?;
+        let name = entry.file_name().into_string().map_err(|_| INVALID)?;
+        let path = files::resolve(directory, &name)?.ok_or(INVALID)?;
+        let info = if path.is_dir() && files::resolve(&path, "info.json")?.is_some() {
+            files::json::<Info>(&path, "info.json", INVALID)?
+        } else if path.is_file() && name.to_lowercase().ends_with(".zip") {
+            info_zip(&path)?
+        } else {
+            continue;
+        };
+        available.push(Package {
+            path,
+            info,
+            bundled,
+        });
     }
     Ok(available)
 }

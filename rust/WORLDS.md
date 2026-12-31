@@ -33,6 +33,18 @@ From the primary server, use **+ Create server** in the server selector or **Sav
 
 Rediscovering a mod pack keeps the seed and compatible terrain settings. Review any warning about missing planets, presets or resource controls before creating the server. The generator requires a fresh preview after rediscovery.
 
+#### Elevated Rails and Quality without Space Age
+
+In step 2, choose **Current mods and settings** to keep the primary pack or **Vanilla** to start from base alone. Click **Choose DLC**. Select **Elevated Rails**, **Quality** or both. On Factorio 2.1.28, Quality requires **Recycler**. Review the changes and click **Apply to draft**. Leave **Space Age** unchecked and click **Confirm selection**. Check the enabled packages on the final review screen. Players need the expansion to join a game using these packages.
+
+The list comes from the installed game. If the primary already includes the expansion, no extra setup is necessary. For a base-only primary, the host operator can supply a second, trusted Factorio installation of the same version on the server PC. For example, this starts a local rehearsal with periodic backups.
+
+```powershell
+.\refactored.exe dashboard host .\host 18476 3600 --trust-game --expansion 'D:\Factorio-Expansion'
+```
+
+For an existing host, insert `--expansion INSTALL` after any `--activate IP:PORT` and before reporting, startup or web listener flags. Use a dedicated, offline installation outside the dashboard state directory. Keep its executable, libraries and data together. The host verifies the executable and base versions, then uses that installation for discovery, preview and creation only when a new draft selects additional bundled packages. Each such child gets a private copy of `bin` and `data`. Allow space for a full copy per child. The manager does not download expansion files or change the primary installation. Restart the manager after replacing the external installation.
+
 **Startup settings** appear when the selected game declares them. Apply edits to run discovery again. The editor validates Boolean, integer, numeric and string values against the game’s declarations. Unsupported values remain read-only. Changing packs discards unapplied edits.
 
 **Mod packs** saves named manifests in this browser for the current dashboard origin, instance and account. Export and import transfer enabled versions and explicit startup overrides. The receiving installation must already have those versions and supplies any other settings. Review mod-specific values for sensitive information before sharing a manifest. Clearing site storage removes saved packs. See [Portal staging](WORKSHOP.md#dashboard-portal-staging) for downloads.
