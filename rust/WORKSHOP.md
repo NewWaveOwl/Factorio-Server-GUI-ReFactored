@@ -65,3 +65,11 @@ See the Factorio [portal API](https://wiki.factorio.com/Mod_portal_API), [downlo
 Run the [native suite](README.md#verification), then `python tests/workshop.py`. For browser coverage, build the embedded manager as above and run `python tests/workshop_browser.py` with Playwright, Chromium and WebKit. Automated tests require no portal login.
 
 For trusted local Factorio 2.1.28 copies, run `python tests/workshop_lab.py <installation> <vanilla-instance> <modded-instance>`. Use matching saves and installed ZIPs with at least one editable Boolean startup setting. The lab exercises a vanilla-only deployment, save-based reconstruction, settings, rollback, catalog isolation and a 60-tick benchmark per world. It never starts a multiplayer server.
+
+## Dashboard Portal staging
+
+On the server PC, use the loopback dashboard as the primary owner. An imported installation without an owner accepts its local administrators. Under **Mods → Mod Portal · Explore & updates**, enter an exact mod ID or browse the first page. **Check updates** sends installed community mod names to the [Factorio Mod Portal](https://wiki.factorio.com/Mod_portal_API) and compares releases for the pinned game series. Remote sessions cannot use this endpoint.
+
+**Stage release** displays a trust prompt. Enter the Factorio username and Portal token only for an intended download. The manager passes credentials to Factorio over HTTPS and does not store them in the manifest. It checks the published checksum, ZIP layout, package ID and version before caching the archive in the private host directory. These checks do not establish trust in mod code. Keep the host’s `portal-cache` alongside its other installation files when moving a host.
+
+After downloading, enable the new package or choose its version on the draft. Resolve dependencies before confirming. The selected version is copied into the child during creation. Existing games retain their original files. Use only trusted mods.

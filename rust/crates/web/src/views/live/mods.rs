@@ -1,0 +1,203 @@
+mod portal;
+use super::*;
+use crate::viewmodels::live::{
+    generator::Generator,
+    pack::{Pack, changes},
+};
+
+fn art(row: &Value) -> AnyView {
+    match row["thumbnail"].as_str() {
+        Some(data) => view! {<img alt="" src=format!("data:image/png;base64,{data}")/>}.into_any(),
+        None => view! {<Icon name="PuzzlePiece"/>}.into_any(),
+    }
+}
+
+fn title(row: &Value) -> String {
+    row["title"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| row["name"].as_str().unwrap_or_default())
+        .into()
+}
+
+fn entry(p: Pack, name: String) -> impl IntoView {
+    let row = p.release(&name).unwrap();
+    let version = text(&row, "version");
+    let enabled = p.draft.with(|d| d["pack"][&name].is_string());
+    let base = name == "base";
+    let chosen = name.clone();
+    let toggle = name.clone();
+    let pin = version.clone();
+    let status = if base {
+        "Required"
+    } else if enabled {
+        "Enabled"
+    } else {
+        "Disabled"
+    };
+    view! {
+        <div class="mod-entry" class:chosen=move ||p.focus.with(|id|id==&chosen)>
+            <input type="checkbox" aria-label=format!("Enable {name}") prop:checked=enabled
+                disabled=move ||base||p.blocked()
+                on:change=move |ev|{
+                    event_target::<web_sys::HtmlInputElement>(&ev).set_checked(enabled);
+                    p.focus.set(toggle.clone());
+                    p.change(if enabled{"disable"}else{"enable"},&toggle,&pin)
+                }/>
+            <button type="button" class="mod-pick" title=name.clone() on:click=move |_|p.focus.set(name.clone())>
+                {art(&row)}<b>{title(&row)}</b>
+                <span class:active=enabled>{status}</span><span>{version}</span>
+            </button>
+        </div>
+    }
+}
+
+fn details(p: Pack, name: String) -> Option<impl IntoView> {
+    let row = p.release(&name)?;
+    let version = text(&row, "version");
+    let versions = p.items.with(|items| {
+        items[&name]
+            .iter()
+            .map(|r| text(r, "version"))
+            .collect::<Vec<_>>()
+    });
+    let multiple = versions.len() > 1;
+    let enabled = p.draft.with(|d| d["pack"][&name].is_string());
+    let id = name.clone();
+    let deps = row["dependencies"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|d| {
+            let rule = d.as_str()?.trim();
+            let kind = if rule.starts_with('!') {
+                "Conflict"
+            } else if rule.starts_with('+') {
+                "Recommended"
+            } else if rule.starts_with('?') || rule.starts_with("(?)") {
+                "Optional"
+            } else {
+                "Required"
+            };
+            let label = rule
+                .trim_start_matches("(?)")
+                .trim_start_matches(['!', '?', '+', '~'])
+                .trim()
+                .to_owned();
+            Some(view! {<li><small>{kind}</small>{label}</li>})
+        })
+        .collect_view();
+    Some(view! {
+        <aside class="mod-info">
+            <h3>"Mod details"</h3>
+            <div class="mod-identity">{art(&row)}<div><strong>{title(&row)}</strong><small>{name}</small></div></div>
+            <p>{text(&row,"description")}</p>
+            <p>{text(&row,"author")}</p>
+            <p>{if row["bundled"]==true{"Bundled with Factorio"}else{"Community mod"}}
+                {row["factorio_version"].as_str().filter(|v|!v.is_empty()).map(|v|format!(" · Factorio {v}"))}</p>
+            <label>"Version"<select aria-label="Mod version" disabled=move ||!multiple||!enabled||p.blocked()
+                on:change=move |e|p.change("enable",&id,&event_target_value(&e))>
+                {versions.into_iter().map(|v|view!{<option value=v.clone() selected=v==version>{v.clone()}</option>}).collect_view()}
+            </select></label>
+            <h3>"Dependencies"</h3>
+            <ul>{deps}</ul>
+            {row["dependencies"].as_array().is_none_or(Vec::is_empty).then(||view!{<p>"None listed"</p>})}
+        </aside>
+    })
+}
+
+fn review(p: Pack) -> AnyView {
+    if !p.error.get().is_empty() {
+        return view! {<p class="pack-alert" role="alert">{p.error.get()}</p>}.into_any();
+    }
+    let draft = p.draft.get();
+    let next = p.pending.get();
+    if !next.is_null() {
+        let diff = changes(&draft["pack"], &next["pack"]);
+        return view!{<div class="pack-alert">
+            <strong>"Review dependency changes"</strong>
+            {diff.into_iter().map(|change|view!{<div>{change}</div>}).collect_view()}
+            <button type="button" class="action" on:click=move |_|p.pending.set(Value::Null)>"Keep selection"</button>
+            <button type="button" class="action confirm-pack" on:click=move |_|{p.draft.set(p.pending.get_untracked());p.pending.set(Value::Null)}>"Apply to draft"</button>
+        </div>}.into_any();
+    }
+    view! {<div>{draft["issues"].as_array().into_iter().flatten().map(|issue|view!{
+        <p class="pack-alert" role="alert">{issue.as_str().unwrap_or_default().to_owned()}</p>
+    }).collect_view()}</div>}
+    .into_any()
+}
+
+pub(super) fn manager(vm: LiveVm, editor: Option<Generator>) -> impl IntoView {
+    let p = Pack::new(vm, editor.is_some_and(|g| g.vanilla.get_untracked()));
+    let confirm = move |_| {
+        let pack = p.draft.with_untracked(|v| v["pack"].clone());
+        if let Some(g) = editor {
+            g.choose(false, pack)
+        } else {
+            vm.design_with(true, pack)
+        }
+    };
+    let visible = Memo::new(move |_| p.visible());
+    let version = vm
+        .snapshot
+        .with_untracked(|d| text(&d["server"], "version"));
+    view! {
+        <section class="pack-editor">
+            <div class="heading"><h1>"Mod manager"</h1><strong>{format!("Factorio {version}")}</strong></div>
+            {portal::panel(vm,p)}
+            <div class="pack-tools">
+                <input type="search" aria-label="Search installed mods" placeholder="Search installed mods" on:input=move |ev|p.query.set(event_target_value(&ev).to_lowercase())/>
+                <select aria-label="Filter mods" on:change=move |ev|p.filter.set(event_target_value(&ev))>
+                    <option value="all">"All installed"</option><option value="bundled">"Base & DLC"</option>
+                    <option value="community">"Community mods"</option><option value="active">"Enabled"</option><option value="disabled">"Disabled"</option>
+                </select>
+                {p.primary.then(||view!{
+                    { [("current","Reset"),("all","Enable all"),("base","Disable all")].into_iter().map(|(op,label)|view!{
+                        <button type="button" class="action" disabled=move ||p.blocked() on:click=move |_|p.change(op,"","")>{label}</button>
+                    }).collect_view() }
+                })}
+            </div>
+            <div class="mod-grid">
+                <section class="mod-catalog">
+                    <h3>"Installed mods"<span>{move ||if p.loading.get(){"Checking…".to_owned()}else{
+                        format!("{} / {} enabled",p.draft.with(|d|d["pack"].as_object().map_or(0,|m|m.len())),p.items.with(|i|i.len()))
+                    }}</span></h3>
+                    <div class="mod-rows">
+                        {move ||{
+                            let mut bundled=None;
+                            visible.get().into_iter().map(|name|{
+                                let group=p.items.with_untracked(|m|m[&name][0]["bundled"]==true);
+                                let heading=(bundled!=Some(group)).then(||{
+                                    let label=if !group {
+                                        "Community mods"
+                                    }else if p.items.with_untracked(|items|items.iter().any(|(id,rows)|id!="base"&&rows[0]["bundled"]==true)){
+                                        "Base game & installed DLC"
+                                    }else{
+                                        "Base game · No DLC installed"
+                                    };
+                                    view!{<h4>{label}</h4>}
+                                });
+                                bundled=Some(group);
+                                view!{ {heading}{entry(p,name)} }
+                            }).collect_view()
+                        }}
+                        {move ||(visible.with(Vec::is_empty)&&!p.loading.get()).then(||view!{<p>"No matching packages"</p>})}
+                    </div>
+                </section>
+                {move ||{
+                    let names=visible.get();
+                    let selected=p.focus.get();
+                    (if names.contains(&selected){Some(selected)}else{names.first().cloned()}).and_then(|n|details(p,n))
+                }}
+            </div>
+            {move ||review(p)}
+            <div class="pack-actions">
+                <small>{if p.primary{"Draft for a new server. The current game stays unchanged."}else{"Installed content · Read only"}}</small>
+                {editor.map(|g|view!{<button type="button" class="action" on:click=move |_|g.editing.set(false)>"Cancel"</button>})}
+                {p.primary.then(||view!{<button type="button" class="action confirm-pack" disabled=move ||!p.ready()||vm.creating_world.get() on:click=confirm>
+                    {if editor.is_some(){"Confirm selection"}else{"Create server with these mods"}}
+                </button>})}
+            </div>
+        </section>
+    }
+}

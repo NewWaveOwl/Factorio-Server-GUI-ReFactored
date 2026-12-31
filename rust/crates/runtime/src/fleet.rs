@@ -183,6 +183,19 @@ pub struct Fleet {
 }
 
 impl Fleet {
+    /// Capture ownership under the fleet reservation. Network I/O happens later.
+    pub fn probe(&self, id: &str) -> io::Result<crate::game::Probe> {
+        let mut member = self.member(id)?.reserve()?;
+        if member.state()? != State::Running {
+            return Err(io::ErrorKind::NotConnected.into());
+        }
+        member
+            .game
+            .as_ref()
+            .ok_or(io::ErrorKind::NotConnected)?
+            .probe()
+    }
+
     pub fn register(
         &mut self,
         id: &str,

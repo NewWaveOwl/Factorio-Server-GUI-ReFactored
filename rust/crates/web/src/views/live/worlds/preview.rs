@@ -42,13 +42,13 @@ pub(super) fn pane(g: Generator) -> impl IntoView {
                 <strong>"Spawn preview"</strong>
                 <label><input type="checkbox" prop:checked=move ||g.auto.get() on:change=move |e|g.auto.set(event_target_checked(&e))/>"Auto-update"</label>
                 {move ||if missing(){
-                    view!{<button type="button" class="plate" disabled=move ||vm.busy.get() on:click=move |_|g.discover(g.vanilla.get_untracked())>"Discover settings"</button>}.into_any()
+                    view!{<button type="button" class="plate" disabled=move ||vm.busy.get() on:click=move |_|g.choose(g.vanilla.get_untracked(),vm.pack.get_untracked())>"Discover settings"</button>}.into_any()
                 }else{
                     view!{<button type="button" class="plate" aria-label="Preview map" title="Refresh preview" disabled=move ||vm.busy.get() on:click=move |_|g.preview()>"⟳"</button>}.into_any()
                 }}
             </div>
             <div class="spawn-view" node_ref=viewport class:zoomed=move ||zoom.get()>
-                {move ||vm.panel.with(|v|v["image"].as_str().map(|src|view!{
+                {move ||vm.panel.with(|v|v["image"].as_str().filter(|_|g.fresh.get()).map(|src|view!{
                     <button class="zoom-map" type="button" aria-label="Toggle map zoom" aria-pressed=move ||zoom.get().to_string()
                         on:click=toggle>
                         <img class="map-image" alt="Generated terrain preview" src=src.to_owned()/>

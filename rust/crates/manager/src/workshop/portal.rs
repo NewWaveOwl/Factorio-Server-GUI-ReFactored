@@ -120,6 +120,155 @@ fn release(data: &Value, v: &str) -> Check<(String, String)> {
     Ok((format!("https://mods.factorio.com{url}"), checksum.into()))
 }
 
+async fn download_file(
+    root: &Path,
+    req: RequestBuilder,
+    checksum: Option<String>,
+    cancel: &mut watch::Receiver<bool>,
+    progress: impl Fn(u64) -> Check<()>,
+) -> Check<tempfile::NamedTempFile> {
+    let mut response = tokio::select! {
+        response=req.send()=>response.map_err(|_|ERROR)?,
+        _=cancel.wait_for(|c|*c)=>return Err(CANCEL)
+    };
+    if !response.status().is_success() {
+        return Err(ERROR);
+    }
+    let mut file = tempfile::NamedTempFile::new_in(root).map_err(|_| IO)?;
+    let mut hash = Sha1::new();
+    let mut bytes = 0;
+    while let Some(chunk) = tokio::select! {
+        chunk=response.chunk()=>chunk.map_err(|_|ERROR)?,
+        _=cancel.wait_for(|c|*c)=>return Err(CANCEL)
+    } {
+        bytes += chunk.len() as u64;
+        if bytes > 4 << 30 {
+            return Err("download exceeds size limit");
+        }
+        hash.update(&chunk);
+        file.write_all(&chunk).map_err(|_| IO)?;
+        progress(bytes)?;
+    }
+    if bytes == 0 || checksum.is_some_and(|expected| format!("{:x}", hash.finalize()) != expected) {
+        return Err("download integrity check failed");
+    }
+    Ok(file)
+}
+
+#[cfg(feature = "dashboard")]
+fn compatible(row: &Value, series: &str) -> bool {
+    row["info_json"]["factorio_version"] == series
+        && row["version"].as_str().is_some_and(|v| version(v).is_ok())
+}
+
+#[cfg(feature = "dashboard")]
+pub(crate) async fn catalog(
+    name: &str,
+    series: &str,
+    installed: &Map<String>,
+    updates: bool,
+) -> Check<Value> {
+    let mut results = Vec::new();
+    if updates {
+        let names: Vec<_> = installed.keys().map(String::as_str).collect();
+        for chunk in names.chunks(25) {
+            let data = metadata(client()?.get("https://mods.factorio.com/api/mods").query(&[
+                ("namelist", chunk.join(",")),
+                ("page_size", "25".to_owned()),
+            ]))
+            .await?;
+            results.extend(data["results"].as_array().ok_or(ERROR)?.iter().cloned());
+        }
+    } else {
+        let data = search(name, 1).await?;
+        if name.is_empty() {
+            results.extend(data["results"].as_array().ok_or(ERROR)?.iter().cloned())
+        } else {
+            results.push(data)
+        }
+    }
+    let mut rows = Vec::new();
+    for item in results {
+        let id = item["name"].as_str().ok_or(ERROR)?;
+        let releases = item["releases"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .chain(std::iter::once(&item["latest_release"]));
+        let Some(latest) = releases
+            .filter(|r| compatible(r, series))
+            .max_by_key(|r| mods::version(r["version"].as_str().unwrap()).ok())
+        else {
+            continue;
+        };
+        let v = latest["version"].as_str().ok_or(ERROR)?;
+        let current = installed.get(id);
+        if updates && current.is_none_or(|old| mods::version(old).ok() >= mods::version(v).ok()) {
+            continue;
+        }
+        rows.push(json!({"name":id,"title":item["title"],"summary":item["summary"],"version":v,"current":current}));
+    }
+    Ok(json!({"results":rows}))
+}
+
+#[cfg(feature = "dashboard")]
+pub(crate) async fn stage(
+    dir: &Path,
+    name: &str,
+    v: &str,
+    series: &str,
+    data: &Value,
+) -> Check<()> {
+    component(name)?;
+    version(v)?;
+    let filename = format!("{name}_{v}.zip");
+    component(&filename)?;
+    let user = Credentials {
+        username: data["username"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or(LOGIN)?
+            .into(),
+        token: data["token"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or(LOGIN)?
+            .into(),
+    };
+    let metadata = search(name, 1).await?;
+    if !metadata["releases"]
+        .as_array()
+        .ok_or(ERROR)?
+        .iter()
+        .any(|row| row["version"] == v && compatible(row, series))
+    {
+        return Err(ERROR);
+    }
+    let (url, checksum) = release(&metadata, v)?;
+    let (_tx, mut cancel) = watch::channel(false);
+    let file = download_file(
+        dir,
+        client()?.get(url).query(&credentials(&user)),
+        Some(checksum),
+        &mut cancel,
+        |_| Ok(()),
+    )
+    .await?;
+    let target = dir.join(filename);
+    let wanted = (name.to_owned(), v.to_owned());
+    tokio::task::spawn_blocking(move || {
+        archive::inspect_zip(file.path(), None)?;
+        let info = mods::info_zip(file.path())?;
+        if info.name == "core" || info.name == "base" || (info.name, info.version) != wanted {
+            return Err(ERROR);
+        }
+        file.persist_noclobber(target).map_err(|_| IO)?;
+        Ok(())
+    })
+    .await
+    .map_err(|_| IO)?
+}
+
 impl Workshop {
     async fn download(
         &self,
@@ -129,34 +278,10 @@ impl Workshop {
     ) -> Check<tempfile::NamedTempFile> {
         self.event(id, "downloading", 0)?;
         let mut cancel = self.cancel.subscribe();
-        let mut response = tokio::select! {
-            response=req.send()=>response.map_err(|_|ERROR)?,
-            _=cancel.wait_for(|c|*c)=>return Err(CANCEL)
-        };
-        if !response.status().is_success() {
-            return Err(ERROR);
-        }
-        let mut file = tempfile::NamedTempFile::new_in(&self.root).map_err(|_| IO)?;
-        let mut hash = Sha1::new();
-        let mut bytes = 0;
-        while let Some(chunk) = tokio::select! {
-            chunk=response.chunk()=>chunk.map_err(|_|ERROR)?,
-            _=cancel.wait_for(|c|*c)=>return Err(CANCEL)
-        } {
-            bytes += chunk.len() as u64;
-            if bytes > 4 << 30 {
-                return Err("download exceeds size limit");
-            }
-            hash.update(&chunk);
-            file.write_all(&chunk).map_err(|_| IO)?;
-            self.event(id, "downloading", bytes)?;
-        }
-        if bytes == 0
-            || checksum.is_some_and(|expected| format!("{:x}", hash.finalize()) != expected)
-        {
-            return Err("download integrity check failed");
-        }
-        Ok(file)
+        download_file(&self.root, req, checksum, &mut cancel, |bytes| {
+            self.event(id, "downloading", bytes)
+        })
+        .await
     }
     pub(super) async fn fetch_game(&self, state: &mut State, v: &str) -> Check<()> {
         version(v)?;

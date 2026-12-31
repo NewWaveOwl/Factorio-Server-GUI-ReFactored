@@ -1,6 +1,7 @@
 mod directory;
 use super::navigation::Page;
 pub mod generator;
+pub mod pack;
 mod trend;
 use crate::services::backend;
 use gloo_timers::future::TimeoutFuture;
@@ -14,10 +15,25 @@ use trend::Trend;
 // Runtime player totals share the report's lifetime. A separate process
 // feed may supply its own count even when the game exporter is unavailable.
 fn clear_telemetry(status: &mut Value) {
+    if status["ups_source"] == "telemetry" {
+        status["ups"] = Value::Null;
+    }
     status["telemetry"] = Value::Null;
     if status["players_source"] == "telemetry" {
         status["players"] = Value::Null;
         status["players_source"] = Value::Null;
+    }
+}
+
+fn clear_process(status: &mut Value) {
+    for k in [
+        "cpu_percent",
+        "memory_mib",
+        "players",
+        "players_source",
+        "uptime_seconds",
+    ] {
+        status[k] = Value::Null;
     }
 }
 
@@ -63,6 +79,8 @@ pub struct LiveVm {
     pub status: RwSignal<Value>,
     pub trend: RwSignal<Trend>,
     pub map_catalog: RwSignal<Value>,
+    pub pack: RwSignal<Value>,
+    pub startup: RwSignal<Value>,
     pub panel: RwSignal<Value>,
     pub screen: RwSignal<Screen>,
     pub notice: RwSignal<String>,
@@ -91,6 +109,8 @@ impl LiveVm {
             status: RwSignal::new(Value::Null),
             trend: RwSignal::new(Trend::default()),
             map_catalog: RwSignal::new(Value::Null),
+            pack: RwSignal::new(Value::Null),
+            startup: RwSignal::new(Value::Null),
             panel: RwSignal::new(Value::Null),
             screen: RwSignal::new(Screen::Dashboard),
             notice: RwSignal::new(String::new()),
@@ -145,6 +165,8 @@ impl LiveVm {
         self.notice.set(String::new());
         self.panel.set(Value::Null);
         self.map_catalog.set(Value::Null);
+        self.pack.set(Value::Null);
+        self.startup.set(Value::Null);
         self.screen.set(screen);
     }
 
@@ -210,8 +232,54 @@ impl LiveVm {
                 clear_telemetry(&mut status);
             }
         }
+        if status["source"] == "host"
+            && status["state"] == "running"
+            && let (Some(at), Some(offset)) = (sampled, self.clock_offset.get_untracked())
+        {
+            let now = client_ms().saturating_add(offset);
+            // Process metrics can predate the status heartbeat, which also
+            // has a deadline in case a delayed socket keeps delivering old data.
+            let metrics = lifetime(
+                at,
+                status["process_remaining_ms"].as_u64().unwrap_or(0),
+                now,
+            );
+            let heartbeat = lifetime(at, 6000, now);
+            if metrics == 0 {
+                clear_process(&mut status);
+            } else if metrics < heartbeat {
+                self.expire_host(at, metrics, false);
+            }
+            if heartbeat == 0 {
+                status["state"] = "stale".into();
+            } else {
+                self.expire_host(at, heartbeat, true);
+            }
+        }
         self.trend.update(|trend| trend.record(&status));
         self.status.set(status);
+    }
+
+    fn expire_host(self, sampled: u64, ms: u32, heartbeat: bool) {
+        let epoch = self.epoch.get_untracked();
+        spawn_local(async move {
+            TimeoutFuture::new(ms).await;
+            if self.current(epoch)
+                && self.status.with_untracked(|s| {
+                    s["sampled_ms"] == sampled && s["state"] == "running" && s["source"] == "host"
+                })
+            {
+                self.status.update(|s| {
+                    clear_process(s);
+                    if heartbeat {
+                        s["state"] = "stale".into();
+                    }
+                });
+                if heartbeat {
+                    self.trend.set(Trend::default());
+                }
+            }
+        });
     }
 
     // Only the first delivery can arm a timer. Old sessions and heartbeats
@@ -278,6 +346,10 @@ impl LiveVm {
             self.trend.set(Trend::default());
             self.status.update(|status| {
                 status["state"] = json!("stale");
+                if status["source"] == "host" {
+                    clear_process(status);
+                    status["ups"] = Value::Null;
+                }
                 status["saved_report"] = Value::Null;
                 clear_telemetry(status);
             });
@@ -416,6 +488,17 @@ impl LiveVm {
     }
 
     pub fn world(self, operation: &str, mut input: Value) {
+        if self.screen.get_untracked() == Screen::NewServer
+            && self.pack.with_untracked(Value::is_object)
+        {
+            input["pack"] = self.pack.get_untracked();
+            if self
+                .startup
+                .with_untracked(|v| v.as_object().is_some_and(|m| !m.is_empty()))
+            {
+                input["startup"] = self.startup.get_untracked();
+            }
+        }
         input["operation"] = operation.into();
         input["new_server"] = (self.screen.get_untracked() == Screen::NewServer).into();
         input["session_id"] = self.snapshot.with_untracked(|s| s["session_id"].clone());
@@ -424,6 +507,10 @@ impl LiveVm {
     }
 
     pub fn design(self, new_server: bool) {
+        self.design_with(new_server, Value::Null);
+    }
+
+    pub fn design_with(self, new_server: bool, pack: Value) {
         if self.busy.get_untracked() {
             return;
         }
@@ -432,10 +519,15 @@ impl LiveVm {
         } else {
             Screen::MapDesigner
         });
+        self.pack.set(pack);
         self.world("discover", json!({}));
     }
 
     fn world_result(self, value: Value) {
+        if value["retry_port"] == true {
+            self.notice.set("Game port already in use. Go back and choose another port. Your preview is still available.".into());
+            return;
+        }
         if value["created_server"] == true {
             self.select(value["instance"].as_str().unwrap_or_default().to_owned());
             // Creation succeeded even if the new private server is absent
@@ -443,7 +535,10 @@ impl LiveVm {
             self.just_created.set(true);
             return;
         }
-        if value["catalog"].is_object() {
+        if value["exchange"].is_string() {
+            self.panel
+                .update(|p| p["exported"] = value["exchange"].clone());
+        } else if value["catalog"].is_object() {
             self.map_catalog.set(value["catalog"].clone());
         } else if value["preview"].is_string() {
             self.panel.set(value);
@@ -502,7 +597,11 @@ impl LiveVm {
             // Finishing a world job rotates the revision. The next automatic
             // preview must not reuse the revision from the preceding job.
             if action == "world"
-                && matches!(data["operation"].as_str(), Some("preview" | "discover"))
+                && (response.as_ref().is_ok_and(|v| v["retry_port"] == true)
+                    || matches!(
+                        data["operation"].as_str(),
+                        Some("preview" | "discover" | "export")
+                    ))
             {
                 let sampled = client_ms();
                 let snapshot = backend::call(&id, "snapshot", &json!({})).await;
@@ -558,7 +657,7 @@ impl LiveVm {
                     let settings_error = status == 400
                         && data["operation"] == "create"
                         && data["new_server"] == true;
-                    if data["operation"] != "switch" && !settings_error {
+                    if data["operation"] != "switch" && data["operation"]!="export" && !settings_error {
                         self.panel.set(Value::Null);
                     }
                     if status == 409 && data["operation"] != "switch" {

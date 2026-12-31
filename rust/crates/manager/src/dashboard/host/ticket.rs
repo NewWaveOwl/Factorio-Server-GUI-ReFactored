@@ -52,6 +52,7 @@ impl Ticket {
             _ => return Err(Error::DENIED),
         };
         if matches!(action, Action::Start | Action::Restart) {
+            host.monitor.reset();
             let receipt: Value = files::json(&host.root, "host.json", INVALID)?;
             let selected = worlds::selection(&host.root)?;
             if receipt["inputs"] != inputs(&host.root)?
@@ -108,6 +109,9 @@ impl Host {
         let mut status = json!({"source":"host","state":format!("{state:?}").to_lowercase(),
             "revision":activity.revision,"pending":activity.pending,"result":activity.last,
             "selected":activity.selected,"last_backup":activity.backup});
+        if state == State::Running {
+            self.monitor.attach(&mut status);
+        }
         drop(activity);
         if let Some(reports) = &self.reports {
             reports.attach(self, &mut status);
@@ -169,6 +173,7 @@ impl Host {
     }
 
     pub fn begin(self: &Arc<Self>) {
+        monitor::start(self);
         for child in self
             .children
             .lock()

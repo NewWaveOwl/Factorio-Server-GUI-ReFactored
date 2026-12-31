@@ -9,6 +9,7 @@ mod windows;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Resources {
+    pub cpu_nanos: Option<u64>,
     pub pid: u32,
     /// None means inherit. This is a per-process commit ceiling, not reserved RAM.
     pub cap_mib: Option<u32>,
@@ -76,8 +77,47 @@ impl Process {
     pub fn resources(&self) -> io::Result<Resources> {
         #[cfg(all(windows, target_pointer_width = "64"))]
         return windows::sample(self);
-        #[cfg(not(all(windows, target_pointer_width = "64")))]
+        #[cfg(target_os = "linux")]
+        {
+            let root = format!("/proc/{}", self.child.id());
+            let resident_bytes = std::fs::read_to_string(format!("{root}/status"))
+                .ok()
+                .and_then(|s| {
+                    s.lines().find_map(|l| {
+                        l.strip_prefix("VmRSS:")?
+                            .split_whitespace()
+                            .next()?
+                            .parse::<u64>()
+                            .ok()?
+                            .checked_mul(1024)
+                    })
+                });
+            let stat = std::fs::read_to_string(format!("{root}/stat"))?;
+            let mut fields = stat
+                .rsplit_once(") ")
+                .ok_or(io::ErrorKind::InvalidData)?
+                .1
+                .split_whitespace();
+            let ticks = fields
+                .nth(11)
+                .and_then(|v| v.parse::<u64>().ok())
+                .zip(fields.next().and_then(|v| v.parse::<u64>().ok()));
+            // SAFETY: sysconf takes only the POSIX clock selector.
+            let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+            let cpu_nanos = ticks.and_then(|(u, s)| {
+                (hz > 0).then(|| ((u as u128 + s as u128) * 1_000_000_000 / hz as u128) as u64)
+            });
+            Ok(Resources {
+                pid: self.child.id(),
+                cap_mib: None,
+                resident_bytes,
+                private_bytes: None,
+                cpu_nanos,
+            })
+        }
+        #[cfg(not(any(target_os = "linux", all(windows, target_pointer_width = "64"))))]
         Ok(Resources {
+            cpu_nanos: None,
             pid: self.child.id(),
             cap_mib: None,
             resident_bytes: None,

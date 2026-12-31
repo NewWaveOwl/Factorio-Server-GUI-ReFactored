@@ -139,7 +139,11 @@ impl State {
             for rule in &info.dependencies {
                 let (dep, _) = target(rule);
                 if mods::dependency(rule, &active).is_err() {
-                    errors.push(format!("{name} requires {rule}"));
+                    errors.push(if rule.trim_start().starts_with('!') {
+                        format!("{name} conflicts with {dep} ({rule})")
+                    } else {
+                        format!("{name} requires {rule}")
+                    });
                 }
                 if !rule.trim_start().starts_with(['~', '!', '+']) && active.contains_key(dep) {
                     edges

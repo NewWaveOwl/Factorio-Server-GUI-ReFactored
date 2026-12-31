@@ -301,9 +301,10 @@ class ManagedWorlds:
             page.get_by_text("Active world", exact=True).wait_for()
             label("Server").select_option("create-server")
             label("Server name").fill("Northern Rail")
-            image.wait_for()
             fit()
             button("Continue").click()
+            button("Next").click()
+            image.wait_for()
             planet.wait_for()
             button("Next").click()
             button("Back").click()
@@ -314,10 +315,13 @@ class ManagedWorlds:
             label("New password").fill(SECRET)
             label("Confirm password").fill(SECRET)
             label("Memory (MiB)").fill("256")
-            button("Create server").click()
+            button("Review").click()
             page.get_by_text("Use 0 for unlimited memory", exact=False).wait_for()
-            self.assertTrue(button("Create server").is_enabled())
+            self.assertTrue(button("Review").is_enabled())
             label("Memory (MiB)").fill("0")
+            button("Review").click()
+            expect(page.locator(".review")).to_contain_text("Northern Rail")
+            self.assertNotIn(SECRET, page.locator(".review").inner_text())
             button("Create server").click()
             page.get_by_text("Server created.", exact=False).wait_for()
             label("Username").fill("railowner")
@@ -332,9 +336,9 @@ class ManagedWorlds:
         self.assertEqual(creations, [False, True] if width == 1360 else [False])
         self.assertFalse(errors, errors)
 
-    def child_request(self, admin, name="Another"):
-        self.world(admin, "discover", new_server=True)
-        req = dict(**self.draft(name), new_server=True)
+    def child_request(self, admin, name="Another", **options):
+        self.world(admin, "discover", new_server=True, **options)
+        req = dict(**self.draft(name), new_server=True, **options)
         preview = self.world(admin, "preview", **req)
         info = self.post(admin, "snapshot")["worlds"]
         req.update(preview=preview["preview"], username="second", password=SECRET,

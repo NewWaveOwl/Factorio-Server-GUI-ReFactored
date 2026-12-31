@@ -1,7 +1,9 @@
 mod admin;
+mod connection;
 mod forms;
 mod library;
 mod maintenance;
+mod mods;
 mod overview;
 mod shell;
 mod telemetry;
@@ -46,10 +48,14 @@ fn details(page: Page, data: &Value, status: &Value) -> impl IntoView + use<> {
 fn reports(vm: LiveVm, route: ReadSignal<Route>) -> impl IntoView {
     view! {<div class="panels reports">{move ||{
         let page=route.get().page;
-        if matches!(page,Page::Mods|Page::Saves){
+        if page==Page::Mods && vm.snapshot.with_untracked(|d|d["worlds"].is_object()){
+            mods::manager(vm,None).into_any()
+        }else if matches!(page,Page::Mods|Page::Saves){
             library::page(vm,page).into_any()
         }else if page==Page::Overview {
             view!{
+                {overview::heading(vm)}
+                {move ||vm.snapshot.with(connection::panel)}
                 {move || vm.snapshot.with(|data|vm.status.with(|status|overview::page(vm,data,status)))}
                 {overview::server_details(vm)}
             }.into_any()

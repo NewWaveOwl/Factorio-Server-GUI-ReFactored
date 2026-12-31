@@ -79,6 +79,11 @@ fn serve(mut s: TcpStream) -> io::Result<bool> {
         } else if cmd == "/seed" {
             respond(&mut s, id, 0, &argument("--rcon-password"))?;
         } else if cmd == "/quit" {
+            // Simulate an exporter heartbeat from the outgoing process after
+            // restart was requested, before the next process acquires its lease.
+            if let Ok(frame) = fs::read("final-heartbeat") {
+                fs::write("script-output/fsm-telemetry.json", frame)?;
+            }
             fs::write("quit", [])?;
             return Ok(true);
         } else if let Some(name) = cmd.strip_prefix("/server-save ") {
@@ -139,7 +144,19 @@ fn main() -> io::Result<()> {
         return Ok(());
     }
     if Path::new("mods/lab-fixture").is_file() {
+        if env::args().any(|a| a == "--scenario2map") {
+            let id = argument("--scenario2map");
+            let dest = Path::new("saves").join(format!("{id}.zip"));
+            fs::create_dir_all(dest.parent().unwrap())?;
+            fs::copy("mods/world.bin", dest)?;
+            return Ok(());
+        }
         if env::args().any(|a| a == "--benchmark") {
+            if Path::new("mods/fsm-export-exchange/control.lua").is_file() {
+                fs::create_dir_all("script-output")?;
+                fs::write("script-output/exchange.txt", ">>>Zml4dHVyZQ==<<<")?;
+                return Ok(());
+            }
             assert!(Path::new("mods/fsm-save-reader_0.1.0/control.lua").is_file());
             assert!(Path::new(&argument("--benchmark")).is_file());
             assert_eq!(argument("--benchmark-ticks"), "1");
@@ -152,11 +169,18 @@ fn main() -> io::Result<()> {
         }
         if env::args().any(|a| a == "--dump-data") {
             fs::create_dir("script-output")?;
+            if Path::new("mods/settings.json").is_file() {
+                fs::copy("mods/settings.json", "script-output/mod-settings-dump.json")?;
+            }
             fs::copy("mods/catalog.json", "script-output/data-raw-dump.json")?;
             return Ok(());
         }
         if env::args().any(|a| a == "--generate-map-preview") {
-            assert!(Path::new(&argument("--map-gen-settings")).is_file());
+            if env::args().any(|a| a == "--exchange-string") {
+                assert_eq!(argument("--exchange-string"), ">>>Zml4dHVyZQ==<<<");
+            } else {
+                assert!(Path::new(&argument("--map-gen-settings")).is_file());
+            }
             fs::copy("mods/preview.png", argument("--generate-map-preview"))?;
             return Ok(());
         }

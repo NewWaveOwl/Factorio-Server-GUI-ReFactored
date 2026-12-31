@@ -71,6 +71,13 @@ pub(super) async fn servers(
     Json(json!({"schema":1,"servers":servers,"local":peer.local(),"mode":mode}))
 }
 
+// A legacy Go import can have administrators and no owner account.
+fn portal_allowed(profile: &crate::dashboard::access::Profile, role: &str, peer: &Peer) -> bool {
+    peer.local()
+        && (role == "owner"
+            || (role == "admin" && !profile.accounts.values().any(|a| a.role == "owner")))
+}
+
 impl Shared {
     pub(super) async fn snapshot(
         &self,
@@ -87,6 +94,12 @@ impl Shared {
                 &mut snapshot,
                 matches!(actor.role.as_str(), "admin" | "owner"),
             );
+            if host.primary && portal_allowed(&server.profile, &actor.role, peer) {
+                snapshot["portal_allowed"] = true.into();
+            }
+            if host.activated && server.profile.policy.shares_viewer() {
+                snapshot["viewer_link"] = json!(self.listeners.viewer_link(id));
+            }
         }
         if peer.local() && !server.icons.ids.is_empty() {
             snapshot["icons"] = json!(server.icons.ids);
@@ -159,6 +172,8 @@ pub(super) async fn act(
             | "snapshot"
             | "admin"
             | "world"
+            | "portal"
+            | "pack"
             | "control"
             | "locale"
             | "language"
@@ -212,7 +227,7 @@ async fn perform(
         actor?;
         return Ok(Json(server.profile.language(ctx.text("code"))?).into_response());
     }
-    if matches!(action.as_str(), "control" | "world") {
+    if matches!(action.as_str(), "control" | "world" | "pack" | "portal") {
         let actor = actor?;
         // Remote admission already checked this instance's transport, adapter and CIDR.
         // Sharing grants visibility only. Every operation still needs a live admin session.
@@ -227,11 +242,26 @@ async fn perform(
             .and_then(|game| game.find(&id))
             .ok_or(Error::DENIED)?;
         let operation = ctx.text("operation").to_owned();
+        if action == "portal" {
+            if !host.primary || !portal_allowed(&server.profile, &actor.role, &peer) {
+                return Err(Error::DENIED);
+            }
+            drop(store);
+            return Ok(Json(host.portal(data).await?).into_response());
+        }
+        if action == "pack" {
+            // Read-only plans are independent of the running engine's job slot.
+            drop(store);
+            let value = tokio::task::spawn_blocking(move || host.plan_content(&data))
+                .await
+                .map_err(|_| Error::INTERNAL)??;
+            return Ok(Json(value).into_response());
+        }
         if action == "world" {
             use crate::dashboard::host::Job;
             if !matches!(
                 operation.as_str(),
-                "discover" | "preview" | "create" | "switch"
+                "discover" | "preview" | "create" | "switch" | "export"
             ) {
                 return Err(Error::DENIED);
             }

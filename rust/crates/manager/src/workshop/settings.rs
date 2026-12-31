@@ -184,47 +184,92 @@ impl Workshop {
         } else {
             empty(&m.version)?
         };
-        let tree = parse(&bytes)?;
-        let mut rows = Vec::new();
-        for group in declarations.as_object().ok_or(INVALID)?.values() {
-            for (key, decl) in group.as_object().ok_or(INVALID)? {
-                let scope = decl["setting_type"].as_str().ok_or(INVALID)?;
-                let Some(section) = tree.children.get(scope) else {
-                    continue;
-                };
-                let item = section
-                    .children
-                    .get(key)
-                    .and_then(|row| row.children.get("value"));
-                if let Some((target, name, value)) = edit
-                    && name == key
-                    && scope == target
-                {
-                    let mut encoded = encode(decl, value)?;
-                    if let Some(item) = item {
-                        encoded[1] = bytes[item.range.start + 1];
-                        bytes.splice(item.range.clone(), encoded);
-                    } else {
-                        let mut new = text(key);
-                        new.extend([5, 0, 1, 0, 0, 0]);
-                        new.extend(text("value"));
-                        new.extend(encoded);
-                        let pos = section.range.start + 2;
-                        bytes[pos..pos + 4]
-                            .copy_from_slice(&(section.children.len() as u32 + 1).to_le_bytes());
-                        bytes.splice(section.range.end..section.range.end, new);
-                    }
-                    let tmp = tempfile::NamedTempFile::new_in(&self.root).map_err(|_| IO)?;
-                    fs::write(tmp.path(), bytes).map_err(|_| IO)?;
-                    m.settings = Some(self.settings_blob(tmp.path())?);
-                    return Ok(json!({"restart":scope=="startup"}));
-                }
-                rows.push(json!({"declaration":decl,"value":item.map(|i|&i.value).unwrap_or(&decl["default_value"])}));
-            }
-        }
+        let result = properties(&mut bytes, &declarations, edit)?;
         if edit.is_some() {
-            return Err(INVALID);
+            let tmp = tempfile::NamedTempFile::new_in(&self.root).map_err(|_| IO)?;
+            fs::write(tmp.path(), bytes).map_err(|_| IO)?;
+            m.settings = Some(self.settings_blob(tmp.path())?);
         }
-        Ok(json!(rows))
+        Ok(result)
     }
+}
+
+fn properties(
+    bytes: &mut Vec<u8>,
+    declarations: &Value,
+    edit: Option<(&str, &str, &Value)>,
+) -> Check<Value> {
+    let tree = parse(bytes)?;
+    let mut rows = Vec::new();
+    for group in declarations.as_object().ok_or(INVALID)?.values() {
+        for (key, decl) in group.as_object().ok_or(INVALID)? {
+            let scope = decl["setting_type"].as_str().ok_or(INVALID)?;
+            let Some(section) = tree.children.get(scope) else {
+                continue;
+            };
+            let item = section
+                .children
+                .get(key)
+                .and_then(|row| row.children.get("value"));
+            if let Some((target, name, value)) = edit
+                && name == key
+                && scope == target
+            {
+                let mut encoded = encode(decl, value)?;
+                if let Some(item) = item {
+                    encoded[1] = bytes[item.range.start + 1];
+                    bytes.splice(item.range.clone(), encoded);
+                } else {
+                    let mut new = text(key);
+                    new.extend([5, 0, 1, 0, 0, 0]);
+                    new.extend(text("value"));
+                    new.extend(encoded);
+                    let pos = section.range.start + 2;
+                    bytes[pos..pos + 4]
+                        .copy_from_slice(&(section.children.len() as u32 + 1).to_le_bytes());
+                    bytes.splice(section.range.end..section.range.end, new);
+                }
+                return Ok(json!({"restart":scope=="startup"}));
+            }
+            rows.push(json!({"declaration":decl,"value":item.map(|i|&i.value).unwrap_or(&decl["default_value"])}));
+        }
+    }
+    if edit.is_some() {
+        return Err(INVALID);
+    }
+    Ok(json!(rows))
+}
+
+#[cfg(feature = "dashboard")]
+pub(crate) fn startup(
+    dir: &Path,
+    version: &str,
+    declarations: &Value,
+    edits: &Value,
+) -> Check<Value> {
+    let mut bytes = match files::resolve(dir, "mod-settings.dat")? {
+        Some(file) if file.metadata().map_err(|_| IO)?.len() <= 8 << 20 => {
+            fs::read(file).map_err(|_| IO)?
+        }
+        Some(_) => return Err(INVALID),
+        None => empty(version)?,
+    };
+    if !edits.is_null() {
+        let changes = edits
+            .as_object()
+            .filter(|v| v.len() <= 128)
+            .ok_or(INVALID)?;
+        for (name, v) in changes {
+            properties(&mut bytes, declarations, Some(("startup", name, v)))?;
+        }
+        if !changes.is_empty() {
+            parse(&bytes)?;
+            fs::write(dir.join("mod-settings.dat"), &bytes).map_err(|_| IO)?;
+        }
+    }
+    let mut rows = properties(&mut bytes, declarations, None)?;
+    rows.as_array_mut()
+        .ok_or(INVALID)?
+        .retain(|row| row["declaration"]["setting_type"] == "startup");
+    Ok(rows)
 }

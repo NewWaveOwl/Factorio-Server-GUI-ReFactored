@@ -15,10 +15,12 @@ use std::{
     process::Stdio,
     sync::mpsc::{Receiver, TryRecvError},
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 pub struct Game {
+    started: Instant,
+    launched: SystemTime,
     process: Process,
     lease: Option<Lease>,
     events: Receiver<Event>,
@@ -33,6 +35,27 @@ pub struct Game {
     life: Lifecycle,
     generation: Generation,
     loaded: bool,
+}
+
+pub struct Probe {
+    pub launch: String,
+    pub launched: SystemTime,
+    port: u16,
+    password: String,
+    pub resources: Resources,
+    pub uptime: Duration,
+}
+
+impl Probe {
+    pub fn online(&self) -> Option<u32> {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut console = Console::connect(self.port, &self.password, deadline).ok()?;
+        let reply = console.query("/players online count", deadline).ok()?;
+        let line = reply.lines().next()?.trim();
+        line.parse()
+            .ok()
+            .or_else(|| line.split_once('(')?.1.split_once(')')?.0.parse().ok())
+    }
 }
 
 fn invalid<T: std::fmt::Debug>(error: T) -> io::Error {
@@ -83,7 +106,11 @@ impl Game {
             regular(&admins)?;
             command.arg("--server-adminlist").arg(admins);
         }
-        let (mut lease, mut process) = Lease::reserve(instance, "start")?.spawn(
+        let reservation = Lease::reserve(instance, "start")?;
+        // The previous process has exited and released the instance. Exclude
+        // any script output it wrote while saving during a restart.
+        let launched = SystemTime::now();
+        let (mut lease, mut process) = reservation.spawn(
             command
                 .args([
                     "--bind",
@@ -112,6 +139,8 @@ impl Game {
         );
         lease.record("starting", process.child.id())?;
         Ok(Self {
+            started: Instant::now(),
+            launched,
             process,
             lease: Some(lease),
             events,
@@ -142,6 +171,22 @@ impl Game {
 
     pub fn resources(&self) -> io::Result<Resources> {
         self.process.resources()
+    }
+
+    pub(crate) fn probe(&self) -> io::Result<Probe> {
+        Ok(Probe {
+            launch: self
+                .lease
+                .as_ref()
+                .ok_or(io::ErrorKind::NotConnected)?
+                .id
+                .clone(),
+            launched: self.launched,
+            port: self.port,
+            password: self.password.clone(),
+            resources: self.resources()?,
+            uptime: self.started.elapsed(),
+        })
     }
 
     pub fn poll(&mut self) -> io::Result<State> {

@@ -2,6 +2,14 @@
 
 Use a disposable copy and private state directory. This opt-in build runs the Leptos UI, HTTP API and WebSocket service from one executable. The only persistent writes during use are to its own manager state. It cannot send game commands. The [static sample](crates/web/README.md) remains available separately.
 
+## Joining a hosted game
+
+On an activated host, select the server and open **Overview**. The **Server address · UDP** panel above the metrics shows the selected game's IP and port to viewers and administrators. Use **Copy IP** and paste it into Factorio under **Multiplayer → Connect to address**. Rehearsals and preview catalogs omit this panel.
+
+**Copy invitation** includes the game address, server name, Factorio version, available network and mod count, and a viewer link when HTTP sharing is enabled for this server. Share the game password separately. On HTTP the buttons try copying the selected text directly. If the browser refuses, select and copy the text displayed under the button.
+
+See [Create a server](WORLDS.md#create-a-server) to select installed mods and DLC for a new game.
+
 ## Build and start
 
 From `rust/` with the pinned toolchain, build the browser assets before the manager. Rebuild both after changing web sources.
@@ -102,3 +110,13 @@ python tests/dashboard.py
 The integration suite needs the debug binaries and examples built above. It covers WebSocket fallback with an active form, policy changes during sign-in, a five-second refresh retry and cancellation on server switch. Archive tests cover the default `fsm_data_dir/backups/<server-id>` location and ordering by full modification time, then filename ascending. Earlier state directories retain their imported summaries. Import the lab into a new directory to rebuild them.
 
 [Linux CI](../.github/workflows/rust-web.yml) separately runs the HTTPS admission test in its own namespace. To roll back, stop the preview and retain or discard its private state under the operator's retention policy. No Go database, save or service changes need reversal.
+
+## Hosted monitoring and acceptance
+
+Hosted games use the same production history collector as runtime bindings. Rates appear after two comparable statistics readings for that server and launch. Each new process starts a separate series. A heartbeat written by the previous game during shutdown cannot supply player positions or counters for the new game.
+
+Process readings expire six seconds after sampling, including network delay. If running status also expires, the browser shows **Stale** until it receives a fresh update.
+
+An active host polls each supervised game once every two seconds, independently of connected browsers. Overview reports resident memory, the configured cap, uptime and game CPU as a share of available logical CPUs. CPU requires two samples. The player count comes from the authenticated loopback RCON query. UPS is an estimate from consecutive fresh game tick readings and requires the [optional exporter](TELEMETRY.md). Saved terrain alone cannot provide UPS. Process readings and telemetry expire independently. Preview and rehearsal servers never supply an invented public game address.
+
+For the opt-in M9 rehearsal, build the dashboard and lab engine as for the browser suite. From `rust/`, run `python tests/m9_game.py --trust-game PATH_TO_HEADLESS_COPY` with a disposable, trusted Factorio 2.1.28 headless installation. The test copies game data, adds a synthetic startup setting, checks an exchange-string round trip, converts PvP and starts, measures, saves and stops a loopback-only multiplayer server. It does not connect an external player. The scripted tests in `tests/dashboard_content.py` cover desktop Chromium, phone-sized WebKit, manifests, staged updates and telemetry expiry without a Portal account.

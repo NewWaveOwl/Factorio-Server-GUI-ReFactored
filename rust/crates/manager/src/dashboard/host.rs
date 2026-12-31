@@ -1,6 +1,10 @@
 //! One private host per state directory. Only stage reads the imported lab.
 //! Reopening never recopies a world or falls back to another server.
+mod content;
+mod exchange;
+mod monitor;
 mod saved;
+mod scenarios;
 mod servers;
 pub(crate) use servers::Job;
 mod worlds;
@@ -145,17 +149,39 @@ pub struct Host {
     pub activated: bool,
     pub primary: bool,
     address: String,
+    game_name: Option<String>,
     children: Mutex<BTreeMap<String, servers::Slot>>,
     generator: Mutex<worlds::Generator>,
+    content: Mutex<Option<Arc<crate::workshop::installed::Installed>>>,
     fleet: Fleet,
+    monitor: monitor::Monitor,
+    portal_gate: tokio::sync::Mutex<()>,
     root: PathBuf,
     activity: Mutex<Activity>,
     reports: Option<saved::Reports>,
     interval: Duration,
     autostart: bool,
 }
+struct HostOptions {
+    interval: u32,
+    reports: bool,
+    autostart: bool,
+    primary: bool,
+    history: monitor::SharedHistory,
+}
+
 impl Host {
-    pub fn open(
+    fn child_options(&self) -> HostOptions {
+        HostOptions {
+            interval: self.interval.as_secs() as u32,
+            reports: self.reports.is_some(),
+            autostart: false,
+            primary: false,
+            history: self.monitor.history.clone(),
+        }
+    }
+
+    pub async fn open(
         root: &Path,
         store: &store::Store,
         interval: u32,
@@ -203,10 +229,13 @@ impl Host {
             root.clone(),
             &receipt,
             endpoint,
-            interval,
-            reports,
-            autostart,
-            true,
+            HostOptions {
+                interval,
+                reports,
+                autostart,
+                primary: true,
+                history: monitor::history(&root).await?,
+            },
         )?;
         let mut ports = BTreeMap::new();
         for port in store
@@ -258,11 +287,15 @@ impl Host {
         root: PathBuf,
         receipt: &Value,
         endpoint: Option<SocketAddrV4>,
-        interval: u32,
-        reports: bool,
-        autostart: bool,
-        primary: bool,
+        options: HostOptions,
     ) -> Result<Arc<Self>> {
+        let HostOptions {
+            interval,
+            reports,
+            autostart,
+            primary,
+            history,
+        } = options;
         let id = receipt["instance"]
             .as_str()
             .ok_or(Error::invalid(INVALID))?
@@ -280,6 +313,12 @@ impl Host {
             memory,
             endpoint,
         )?;
+        let settings: Value = files::json(&root, "game/server-settings.json", INVALID)?;
+        let game_name = settings["name"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && *s != "Isolated lab")
+            .map(str::to_owned);
         let selected = worlds::selection(&root)?;
         let mut fleet = Fleet::default();
         fleet.register(
@@ -291,6 +330,7 @@ impl Host {
         Ok(Arc::new(Self {
             id,
             activated: endpoint.is_some(),
+            game_name,
             primary,
             address: receipt["endpoint"]
                 .as_str()
@@ -298,7 +338,10 @@ impl Host {
                 .into(),
             children: Mutex::default(),
             generator: Mutex::default(),
+            content: Mutex::default(),
             fleet,
+            monitor: monitor::Monitor::new(memory, history),
+            portal_gate: Default::default(),
             root,
             reports: reports.then(|| saved::Reports::new(memory)),
             activity: Mutex::new(Activity {

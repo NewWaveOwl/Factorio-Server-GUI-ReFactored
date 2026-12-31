@@ -1,5 +1,6 @@
 mod controls;
 mod preview;
+mod setup;
 use super::*;
 use crate::viewmodels::live::generator::Generator;
 use web_sys::FormData;
@@ -29,9 +30,9 @@ fn server_settings(vm: LiveVm) -> impl IntoView {
     }
 }
 
-fn create(g: Generator, fields: FormData) {
+fn validated(g: Generator, fields: FormData) -> Option<Value> {
     if !g.fresh.get_untracked() {
-        return;
+        return None;
     }
     let vm = g.vm;
     let mut data = g.input.get_untracked();
@@ -46,7 +47,7 @@ fn create(g: Generator, fields: FormData) {
     }) {
         vm.notice
             .set("Enter a name using letters, numbers, spaces, - or _ (up to 60 bytes).".into());
-        return;
+        return None;
     }
     data["preview"] = vm.panel.with_untracked(|p| p["preview"].clone());
     if vm.screen.get_untracked() == Screen::NewServer {
@@ -61,7 +62,7 @@ fn create(g: Generator, fields: FormData) {
         if data["password"] != data["confirm"] || data["password"] == data["game_password"] {
             vm.notice
                 .set("Confirm the owner password and choose a different game password.".into());
-            return;
+            return None;
         }
         for key in ["port", "memory", "players"] {
             data[key] = fields
@@ -73,10 +74,10 @@ fn create(g: Generator, fields: FormData) {
         if !matches!(data["memory"].as_u64(), Some(0 | 512..=1_048_576)) {
             vm.notice
                 .set("Use 0 for unlimited memory or 512–1048576 MiB.".into());
-            return;
+            return None;
         }
     }
-    vm.world("create", data);
+    Some(data)
 }
 
 pub(super) fn switch(vm: LiveVm) -> impl IntoView {
@@ -101,21 +102,31 @@ pub(super) fn switch(vm: LiveVm) -> impl IntoView {
     }
 }
 
-fn freeplay(g: Generator) -> impl IntoView {
+fn content(g: Generator) -> impl IntoView {
     let vm = g.vm;
     view! {
         <div class="freeplay">
-            <aside><h3>"Main game"</h3><strong>"◆  Freeplay"</strong>
-                <p>"Scripted scenarios require a separate setup."</p></aside>
+            <aside><h3>"Installed content"</h3><strong>"Mods & DLC"</strong>
+                <p>"Select an installed pack or edit a copy for this server."</p></aside>
             <section>
-                <h3>"Freeplay"</h3>
-                <label>"Mod pack"<select aria-label="Mod pack" disabled=move ||vm.busy.get() on:change=move |ev|g.discover(event_target_value(&ev)=="vanilla")>
+                <h3>"Game content"</h3>
+                <label>"Mod pack"<select aria-label="Mod pack" prop:value=move ||if g.vanilla.get(){"vanilla"}else if vm.pack.with(Value::is_object){"custom"}else{"current"}
+                    on:change=move |ev|{
+                        let choice=event_target_value(&ev);
+                        if choice=="custom" {
+                            event_target::<web_sys::HtmlSelectElement>(&ev).set_value(if g.vanilla.get_untracked(){"vanilla"}else if vm.pack.with_untracked(Value::is_object){"custom"}else{"current"});
+                            g.editing.set(true)
+                        }else{g.choose(choice=="vanilla",Value::Null)}
+                    }>
                     <option value="current">"Current mods and settings"</option>
                     <option value="vanilla">"Vanilla (base game)"</option>
+                    <option value="custom">"Custom selection"</option>
                 </select></label>
-                <p>{move || if g.vanilla.get(){"Only the base game will be enabled."}else{"Copy the current mods and startup settings to a separate server."}}</p>
+                <button class="plate manage-pack" type="button" on:click=move |_|g.editing.set(true)>"Manage mods & DLC"</button>
+                <p>{move || if g.vanilla.get(){"Only the base game will be enabled."}else if vm.pack.with(Value::is_object){"Custom selection with the current startup settings."}else{"Copy the current mods and startup settings to a separate server."}}</p>
                 <div class="pack-list">{move || if g.vanilla.get(){vec!["base".to_string()]}else{
-                    vm.snapshot.with(|s|s["server"]["mods"].as_object().into_iter().flat_map(|m|m.keys().cloned()).collect())
+                    let names=|mods:&Value|mods.as_object().into_iter().flat_map(|m|m.keys().cloned()).collect::<Vec<_>>();
+                    if vm.pack.with(Value::is_object){vm.pack.with(names)}else{vm.snapshot.with(|s|names(&s["server"]["mods"]))}
                 }.into_iter().map(|name|view!{<div>{name}</div>}).collect_view()}</div>
             </section>
         </div>
@@ -125,56 +136,93 @@ fn freeplay(g: Generator) -> impl IntoView {
 pub(super) fn designer(vm: LiveVm) -> impl IntoView {
     let server = vm.screen.get_untracked() == Screen::NewServer;
     let g = Generator::new(vm);
-    let step = RwSignal::new(if server { 0 } else { 1 });
+    let step = g.step;
     let form = NodeRef::<leptos::html::Form>::new();
+    let review = RwSignal::new(Value::Null);
     let ready = move || g.fresh.get() && vm.panel.with(|v| v["creatable"] == true);
+    let check = move || {
+        let el = form.get_untracked()?;
+        if !el.report_validity() {
+            return None;
+        }
+        validated(g, FormData::new_with_form(&el).ok()?)
+    };
+    let advance = move |_| {
+        let pos = step.get_untracked();
+        if pos == 0 && !form.get_untracked().is_some_and(|el| el.report_validity()) {
+            return;
+        }
+        if pos == 3 {
+            let Some(mut data) = check() else { return };
+            for key in ["password", "confirm", "game_password"] {
+                data.as_object_mut().unwrap().remove(key);
+            }
+            review.set(data);
+        }
+        vm.notice.set(String::new());
+        step.set(pos + 1)
+    };
     let submit = move |_| {
-        if let Some(el) = form.get_untracked()
-            && el.report_validity()
-            && let Ok(fields) = FormData::new_with_form(&el)
-        {
-            create(g, fields);
+        if let Some(data) = check() {
+            vm.world("create", data)
         }
     };
+    let map = move || step.get() == 2 && g.scenario.with(String::is_empty);
+    let titles = [
+        "Start a new game",
+        "Mods & DLC",
+        "Map generator",
+        "Server settings",
+        "Review & create",
+    ];
     view! {
-        <form class="generator" node_ref=form method="post" autocomplete="off" on:submit=move |ev|ev.prevent_default()>
-            <div class="gen-title"><h2>{move ||match step.get(){0=>"Start a new game",1=>"Map generator",_=>"Server settings"}}</h2>
-                <div class="ribs"></div>
-                {server.then(||view!{<small>{move ||format!("{} / 3",step.get()+1)}</small>})}
+        <form class="generator" node_ref=form method="post" autocomplete="off" on:submit=move |e|e.prevent_default()>
+            <div class="gen-title"><h2>{move||if step.get()==2&&!g.scenario.with(String::is_empty){"Scenario setup"}else{titles[step.get()]}}</h2>
+                <div class="ribs"></div>{server.then(||view!{<small>{move||format!("{} / 5",step.get()+1)}</small>})}
             </div>
-            <fieldset class="workspace" disabled=move ||vm.creating_world.get() class:compact=move ||!g.visible.get()>
+            {server.then(||view!{<div class="wizard-track">{["Game","Mods & DLC","Map","Server","Review"].into_iter().enumerate().map(|(i,title)|view!{
+                <span class:current=move||step.get()==i>{format!("{}  {title}",i+1)}</span>
+            }).collect_view()}</div>})}
+            {move||g.editing.get().then(||super::mods::manager(vm,Some(g)))}
+            <fieldset hidden=move||g.editing.get() class="workspace" disabled=move||vm.creating_world.get() class:compact=move||!map()||!g.visible.get()>
                 <div class="gen-editor">
-                    <label class="world-name">{if server{"Server name"}else{"Map name"}}<input name="name" required maxlength="60" placeholder="Enter a name"/></label>
+                    <div hidden=move||step.get()==4><label class="world-name">{if server{"Server name"}else{"Map name"}}<input name="name" required maxlength="60" placeholder="Enter a name"/></label></div>
                     {server.then(||view!{
-                        <div hidden=move ||step.get()!=0>{freeplay(g)}</div>
-                        <fieldset disabled=move ||step.get()!=2 hidden=move ||step.get()!=2>{server_settings(vm)}</fieldset>
+                        <div hidden=move||step.get()!=0>{setup::game(g)}</div>
+                        <div hidden=move||step.get()!=1>{content(g)}{setup::settings(g)}</div>
+                        <div hidden=move||step.get()!=2||g.scenario.with(String::is_empty)>{setup::scenario(g)}</div>
+                        <fieldset disabled=move||step.get()<3 hidden=move||step.get()!=3>{server_settings(vm)}</fieldset>
+                        <div hidden=move||step.get()!=4>{move||setup::summary(g,review.get())}</div>
                     })}
-                    <div class="gen-map" hidden=move ||step.get()!=1>
-                        {move ||if g.planet.get().is_empty() || vm.map_catalog.with(Value::is_null){
-                            view!{<p>{move ||if vm.busy.get(){"Reading the installed game and mods…"}else{"Map settings unavailable."}}</p>}.into_any()
-                        }else{controls::editor(g).into_any()}}
+                    <div class="gen-map" hidden=move||!map()>
+                        {setup::exchange(g)}
+                        <div hidden=move||g.input.with(|v|v["exchange"].is_string())>
+                            {move||if g.planet.get().is_empty()||vm.map_catalog.with(Value::is_null){
+                                view!{<p>{move||if vm.busy.get(){"Reading the installed game and mods…"}else{"Map settings unavailable."}}</p>}.into_any()
+                            }else{controls::editor(g).into_any()}}
+                        </div>
                     </div>
                 </div>
-                {preview::pane(g)}
+                <div hidden=move||!map()||!g.visible.get()>{preview::pane(g)}</div>
             </fieldset>
-            <fieldset class="gen-actions" disabled=move ||vm.creating_world.get()>
-                <button type="button" class="plate" disabled=move ||vm.busy.get() on:click=move |_|vm.show(Screen::Dashboard)>"Cancel"</button>
-                {server.then(||view!{<button type="button" class="plate back" hidden=move ||step.get()==0 on:click=move |_|step.update(|s|*s-=1)>"Back"</button>})}
+            <fieldset hidden=move||g.editing.get() class="gen-actions" disabled=move||vm.creating_world.get()>
+                <button type="button" class="plate" disabled=move||vm.busy.get() on:click=move |_|vm.show(Screen::Dashboard)>"Cancel"</button>
+                {server.then(||view!{<button type="button" class="plate back" hidden=move||step.get()==0 on:click=move |_|step.update(|s|*s=s.saturating_sub(1))>"Back"</button>})}
                 <div class="ribs"></div>
-                <button type="button" class="plate" on:click=move |_|g.visible.update(|v|*v = !*v)>
-                    {move ||if g.visible.get(){"Close preview"}else{"Show preview"}}
+                <button type="button" class="plate" hidden=move||!map() on:click=move |_|g.visible.update(|v|*v = !*v)>
+                    {move||if g.visible.get(){"Close preview"}else{"Show preview"}}
                 </button>
-                {move ||if server && step.get()!=2{
-                    view!{<button type="button" class="plate next" on:click=move |_|step.update(|s|*s+=1)>
-                        {move ||if step.get()==0{"Continue"}else{"Next"}}
+                {move||if server&&step.get()!=4{
+                    view!{<button type="button" class="plate next" disabled=move||match step.get(){1=>g.dirty.get()||vm.busy.get()||vm.map_catalog.with(Value::is_null),2|3=>!ready(),_=>false} on:click=advance>
+                        {move||match step.get(){0=>"Continue",3=>"Review",_=>"Next"}}
                     </button>}.into_any()
                 }else{
-                    view!{<button type="button" class="plate next" disabled=move ||!ready() on:click=submit>
+                    view!{<button type="button" class="plate next" disabled=move||!ready() on:click=submit>
                         {if server{"Create server"}else{"Create map"}}
                     </button>}.into_any()
                 }}
             </fieldset>
-            <small class="outcome">{if server{"Creates a stopped, private server with its own owner account."}else{"Adds a save without changing the active world."}}</small>
+            <small class="outcome">{move||if vm.creating_world.get(){"Creating and verifying your world…"}else if server{"Creates a stopped, private server with its own owner account."}else{"Adds a save without changing the active world."}}</small>
         </form>
     }
 }

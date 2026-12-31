@@ -9,15 +9,26 @@ use std::time::Instant;
 
 mod options;
 
+fn declarations(run: &Path) -> Result<Value> {
+    let file = "script-output/mod-settings-dump.json";
+    if files::resolve(run, file)?.is_none() {
+        return Ok(json!({}));
+    }
+    Ok(files::json(run, file, INVALID)?)
+}
+
 struct Preview {
     token: String,
     binding: Value,
     name: Option<String>,
     issued: Instant,
+    converted: Option<(tempfile::NamedTempFile, String)>,
 }
 
 #[derive(Default)]
 pub(super) struct Generator {
+    scenarios: Vec<Value>,
+    declarations: Value,
     catalog: Option<(Catalog, bool, Value)>,
     options: options::Options,
     preview: Option<Preview>,
@@ -88,8 +99,15 @@ impl Host {
     pub fn project(&self, snapshot: &mut Value, admin: bool) {
         let selected = self.activity.lock().unwrap().selected.clone();
         let server = &mut snapshot["server"];
+        if let Some(name) = &self.game_name {
+            server["name"] = json!(name);
+        }
         server["import_selection"] = server["selected"].take();
         server["selected"] = selected.into();
+        // The rehearsal bind and HTTP listener are never game destinations.
+        if self.activated {
+            server["join_address"] = self.address.clone().into();
+        }
         let mut errors = Vec::new();
         for (key, path) in [("saves", "game/saves"), ("backups", "backups")] {
             let listing = files::directory(&self.root, path)
@@ -157,6 +175,9 @@ impl Host {
             return Err(Error::invalid(INVALID));
         }
         if op == "switch" {
+            if data.get("pack").is_some() || data["vanilla"] == true || data["new_server"] == true {
+                return Err(Error::DENIED);
+            }
             if data["previous"] != self.activity.lock().unwrap().selected {
                 return Err(Error(409, "Selection changed"));
             }
@@ -172,40 +193,43 @@ impl Host {
         let tmp = tempfile::Builder::new()
             .prefix(".map-job-")
             .tempdir_in(&self.root)?;
-        let mods = if vanilla {
-            let path = tmp.path().join("base-pack");
-            fs::create_dir(&path)?;
-            fs::write(
-                path.join("mod-list.json"),
-                br#"{"mods":[{"name":"base","enabled":true}]}"#,
-            )?;
-            path
-        } else {
-            files::directory(&self.root, "game/mods")?
-        };
-        let fingerprint = Fingerprint {
-            data: game_data(&self.root)?,
-            mods: if vanilla {
-                Tree::read(&mods)?.key()
-            } else {
-                receipt["inputs"]["mods"]
-                    .as_str()
-                    .ok_or(Error::invalid(INVALID))?
-                    .to_owned()
-            },
-        };
-        let generation = json!([receipt["inputs"], fingerprint]);
+        let version = receipt["version"].as_str().ok_or(Error::invalid(INVALID))?;
+        let (mods, mut key) = self.job_mods(data, tmp.path(), &receipt)?;
+        let mut generator = self.generator.lock().unwrap();
         let install = files::directory(&self.root, "install")?;
-        let run = tmp.path().join("run");
         let memory = receipt["memory"]
             .as_u64()
             .and_then(|n| u32::try_from(n).ok())
             .ok_or(Error::invalid(INVALID))?;
+        if !data["startup"].is_null() {
+            if !server || !data["pack"].is_object() || vanilla {
+                return Err(Error::DENIED);
+            }
+            let declared = if op == "discover" {
+                let check = tmp.path().join("check");
+                Instance::create(&install, &mods, &check, memory)?.dump_prototypes()?;
+                declarations(&check)?
+            } else {
+                generator.declarations.clone()
+            };
+            crate::workshop::settings::startup(&mods, version, &declared, &data["startup"])?;
+            key = Tree::read(&mods)?.key();
+        }
+        let fingerprint = Fingerprint {
+            data: game_data(&self.root)?,
+            mods: key,
+        };
+        let generation = json!([
+            receipt["inputs"],
+            fingerprint,
+            data["pack"],
+            data["startup"]
+        ]);
+        let run = tmp.path().join("run");
         let engine = fingerprint.instance(&install, &mods, &run, memory)?;
         if Tree::read(&files::directory(&run, "mods")?)?.key() != fingerprint.mods {
             return Err(MOD_CONFLICT);
         }
-        let mut generator = self.generator.lock().unwrap();
         if op == "discover" {
             *generator = Generator::default();
             engine
@@ -214,6 +238,9 @@ impl Host {
             let raw = Catalog::dump(&run)?;
             let catalog = Catalog::from_dump(&raw)?;
             let mut result = json!({"catalog":catalog});
+            if server {
+                generator.describe(&install, &mods, version, &run, &mut result)?;
+            }
             generator.options = options::Options::discover(&raw, &mut result["catalog"]);
             generator.catalog = Some((catalog, vanilla, generation));
             return Ok(Job::Done(result));
@@ -222,7 +249,7 @@ impl Host {
         // Terrain can be preloaded before the operator names the world.
         // Named previews keep their original, stricter confirmation contract.
         let name = match data.get("name") {
-            None if op == "preview" => None,
+            None if matches!(op, "preview" | "export") => None,
             Some(Value::String(s)) if valid_name(s) => Some(s.as_str()),
             _ => return Err(Error::invalid("Invalid name")),
         };
@@ -243,6 +270,21 @@ impl Host {
             return Err(Error(409, "World already exists"));
         }
         let config = generator.options.resolve(data, &draft)?;
+        let scenario = data["scenario"].as_str().filter(|s| !s.is_empty());
+        let code = data["exchange"].as_str().filter(|s| !s.is_empty());
+        if let Some(id) = scenario
+            && (!server
+                || code.is_some()
+                || !generator
+                    .scenarios
+                    .iter()
+                    .any(|item| item["id"] == id && item["multiplayer"] == true))
+        {
+            return Err(Error::invalid("Unavailable multiplayer scenario"));
+        }
+        if let Some(code) = code {
+            exchange::validate(code)?
+        }
         let binding = json!([
             data["session_id"],
             server,
@@ -251,34 +293,33 @@ impl Host {
             generation,
             data["preset"],
             data["rules"],
-            data["custom"]
+            data["custom"],
+            scenario,
+            code
         ]);
         if op == "preview" {
             generator.preview = None;
-            engine
-                .generate_configured(
-                    Some(&config.settings),
-                    Some(&draft.planet),
-                    config.rules.as_deref(),
-                )
-                .map_err(|_| Error::invalid("Preview failed"))?;
-            let png = map::image(&run)?;
+            let image = render(&engine, &run, scenario, code, &draft, &config)?;
             if game_data(&self.root)? != fingerprint.data {
                 *generator = Generator::default();
                 return Err(Error(409, "Game data changed during preview"));
             }
             let token = crypto::token();
+            let converted = scenario
+                .map(|_| retain_scenario(&engine, &self.root))
+                .transpose()?;
             generator.preview = Some(Preview {
                 token: token.clone(),
                 binding,
                 name: name.map(str::to_owned),
                 issued: Instant::now(),
+                converted,
             });
             return Ok(Job::Done(
-                json!({"preview":token,"image":format!("data:image/png;base64,{}",STANDARD.encode(png)),"creatable":draft.creatable()}),
+                json!({"preview":token,"image":image,"scenario":scenario,"creatable":draft.creatable()}),
             ));
         }
-        if op != "create" || !draft.creatable() {
+        if !matches!(op, "create" | "export") || !draft.creatable() {
             return Err(Error::invalid("Planet is preview only"));
         }
         if !generator.preview.as_ref().is_some_and(|p| {
@@ -289,12 +330,30 @@ impl Host {
         }) {
             return Err(Error(409, "Preview is stale"));
         }
+        if op == "export" {
+            if scenario.is_some() || code.is_some() {
+                return Err(Error::invalid(INVALID));
+            }
+            engine.generate_configured(Some(&config.settings), None, config.rules.as_deref())?;
+            return exchange::export(&engine, &run, version).map(Job::Done);
+        }
         let provision = server.then(|| self.provision(data)).transpose()?;
-        generator.preview = None;
+        let converted = generator.preview.take().and_then(|p| p.converted);
         drop(generator);
-        engine
-            .generate_configured(Some(&config.settings), None, config.rules.as_deref())
-            .map_err(|_| Error::invalid("World creation failed"))?;
+        if let Some((file, hash)) = converted {
+            fs::copy(file.path(), engine.world())?;
+            if digest(&engine.world())? != hash {
+                return Err(Error(409, "Scenario changed since preview"));
+            }
+            save_archive::validate_publication(&engine.world())
+                .map_err(|_| Error::invalid(INVALID))?;
+        } else if let Some(code) = code {
+            engine.generate_exchange(code, None)?
+        } else {
+            engine
+                .generate_configured(Some(&config.settings), None, config.rules.as_deref())
+                .map_err(|_| Error::invalid("World creation failed"))?;
+        }
         if inputs(&self.root)? != receipt["inputs"] {
             return Err(Error(409, "Game inputs changed during generation"));
         }
@@ -316,4 +375,73 @@ impl Host {
             .map_err(|_| Error(409, "World already exists"))?;
         Ok(Job::Done(json!({"created":file})))
     }
+}
+
+impl Generator {
+    fn describe(
+        &mut self,
+        install: &Path,
+        mods: &Path,
+        version: &str,
+        run: &Path,
+        result: &mut Value,
+    ) -> Result<()> {
+        self.scenarios = scenarios::discover(install, mods, version)?;
+        result["catalog"]["scenarios"] = json!(self.scenarios);
+        self.declarations = declarations(run)?;
+        if self.declarations.as_object().is_some_and(|m| !m.is_empty()) {
+            result["catalog"]["startup"] = crate::workshop::settings::startup(
+                mods,
+                version,
+                &self.declarations,
+                &Value::Null,
+            )?;
+        }
+
+        Ok(())
+    }
+}
+
+fn render(
+    engine: &Instance,
+    run: &Path,
+    scenario: Option<&str>,
+    code: Option<&str>,
+    draft: &Draft,
+    config: &options::Config,
+) -> Result<Value> {
+    Ok(if let Some(id) = scenario {
+        engine
+            .convert_scenario(id)
+            .map_err(|_| Error::invalid("Scenario conversion failed"))?;
+        Value::Null
+    } else {
+        if let Some(code) = code {
+            engine
+                .generate_exchange(code, Some(&draft.planet))
+                .map_err(|_| Error::invalid("Invalid exchange string"))?;
+        } else {
+            engine
+                .generate_configured(
+                    Some(&config.settings),
+                    Some(&draft.planet),
+                    config.rules.as_deref(),
+                )
+                .map_err(|_| Error::invalid("Preview failed"))?;
+        }
+        let png = map::image(run)?;
+        json!(format!("data:image/png;base64,{}", STANDARD.encode(png)))
+    })
+}
+
+fn retain_scenario(engine: &Instance, root: &Path) -> Result<(tempfile::NamedTempFile, String)> {
+    // Retain only the exact verified scenario save, never its temporary installation or mods.
+
+    let mut file = tempfile::NamedTempFile::new_in(root)?;
+    std::io::copy(&mut fs::File::open(engine.world())?, file.as_file_mut())?;
+    let hash = digest(&engine.world())?;
+    if digest(file.path())? != hash {
+        return Err(Error::invalid(INVALID));
+    }
+    Ok((file, hash))
 }
