@@ -11,6 +11,8 @@ In a staged Windows **dashboard host**, sign in as an owner or administrator usi
 3. **Auto-update** waits for edits to settle before running another job. For slow packs, turn it off and use the refresh button. Closing the image hides it. A preview expires after 15 minutes. Only matching settings can be created. A different administrator's discovery or preview can replace the outstanding preview. After changing game data, discover settings again. Enter a name using letters, numbers, spaces, hyphens or underscores. The filename will be `Map-<name>.zip`.
 4. Choose **Create map**. The generator validates the new ZIP and publishes it under an unused name. The active world stays selected. Factorio supports previewing other planets, but the creation command here supports only Nauvis.
 
+Each slider changes only its own value. For example, raising richness preserves the preset's frequency and size. The [Factorio map generation size aliases](https://lua-api.factorio.com/latest/types/MapGenSize.html) appear as numbers. The starting area slider accepts a minimum of 1/6. You can edit settings while a preview renders. During final creation, the form locks until the manager responds.
+
 ### Switch the active world
 
 Select a managed save under **Saves & Backups** and choose **Switch world**. If the game is running, first coordinate downtime with the players and use **Save & stop**. Wait for **Stopped**, review both names, then choose **Back up & switch**. After confirmation, choose **Start**. To return to the earlier world repeat these steps with its original entry.

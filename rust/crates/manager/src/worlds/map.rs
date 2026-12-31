@@ -36,8 +36,10 @@ pub struct Settings {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Control {
-    frequency: f64,
-    size: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    frequency: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    size: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     richness: Option<f64>,
 }
@@ -87,25 +89,27 @@ impl Catalog {
         Ok(Self { planets })
     }
 
-    pub(crate) fn validate(&self, draft: &Draft) -> Check<()> {
+    pub(crate) fn validate(&self, draft: &Draft, overrides: Option<&Value>) -> Check<()> {
         let controls = self
             .planets
             .get(&draft.planet)
             .ok_or("unsupported planet")?;
         let m = &draft.settings;
-        if [m.width, m.height]
-            .iter()
-            .any(|&n| n != 0 && !(64..=2_000_000).contains(&n))
-            || !(0.17..=6.0).contains(&m.starting_area)
+        // With a preset, only explicit overrides originate from the operator.
+        let edited = |k: &str| overrides.is_none_or(|v| v[k] == true);
+        if [("width", m.width), ("height", m.height)]
+            .into_iter()
+            .any(|(key, n)| edited(key) && n != 0 && !(64..=2_000_000).contains(&n))
+            || (edited("starting_area") && !(1.0 / 6.0..=6.0).contains(&m.starting_area))
         {
             return Err("invalid size or starting area");
         }
         for (name, c) in &m.autoplace_controls {
             let richness = controls.get(name).ok_or("unsupported planet control")?;
+            let values = [c.frequency, c.size, c.richness];
             if (!richness && c.richness.is_some())
-                || [c.frequency, c.size, c.richness.unwrap_or_default()]
-                    .iter()
-                    .any(|n| !(0.0..=6.0).contains(n))
+                || values.iter().all(Option::is_none)
+                || values.iter().flatten().any(|n| !(0.0..=6.0).contains(n))
             {
                 return Err("unsupported control value");
             }
@@ -160,7 +164,7 @@ impl Lab {
         self.available(s, name)?;
         let server = self.server(s)?;
         let catalog = server.catalog.as_ref().ok_or("discover controls first")?;
-        catalog.validate(&draft)?;
+        catalog.validate(&draft, None)?;
         let token = digest(&(
             s,
             name,

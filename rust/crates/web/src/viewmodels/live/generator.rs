@@ -92,9 +92,10 @@ impl Generator {
         let data = self.input.get_untracked();
         let settings = &data["draft"]["settings"];
         if settings["seed"].as_u64().is_none()
-            || ["width", "height"]
-                .iter()
-                .any(|k| !matches!(settings[k].as_u64(), Some(0 | 64..=2_000_000)))
+            || ["width", "height"].iter().any(|k| {
+                (!data["preset"].is_string() || data["custom"][k] == true)
+                    && !matches!(settings[k].as_u64(), Some(0 | 64..=2_000_000))
+            })
         {
             self.vm
                 .notice

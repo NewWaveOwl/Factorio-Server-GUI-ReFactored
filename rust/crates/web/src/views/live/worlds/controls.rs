@@ -22,7 +22,7 @@ fn bar(
     label: String,
     min: f64,
     max: f64,
-    step: f64,
+    step: &'static str,
     read: impl Fn() -> f64 + Copy + Send + Sync + 'static,
     write: impl Fn(f64) + Copy + 'static,
 ) -> impl IntoView {
@@ -59,15 +59,9 @@ fn row(g: Generator, name: &str, rich: bool, defaults: &Value) -> impl IntoView 
         })
     };
     let edit = move |field: &str, n: f64| {
-        let frequency = read("frequency");
-        let size = read("size");
         g.input.update(|v| {
             key.with_value(|name| {
-                let r = &mut v["draft"]["settings"]["autoplace_controls"][name];
-                if r.is_null() {
-                    *r = json!({"frequency":frequency,"size":size});
-                }
-                r[field] = n.into();
+                v["draft"]["settings"]["autoplace_controls"][name][field] = n.into();
             })
         });
     };
@@ -76,7 +70,7 @@ fn row(g: Generator, name: &str, rich: bool, defaults: &Value) -> impl IntoView 
             format!("{name} {field}"),
             0.,
             6.,
-            0.01,
+            "any",
             move || read(field),
             move |n| edit(field, n),
         )
@@ -148,7 +142,7 @@ fn rules(
         let mut text=title(name);
         if name.contains("cooldown"){text.push_str(" (min)");}
         if d["scale"]==100.{text.push_str(" (%)");}
-        Some(view!{<div class="rule"><span>{text.clone()}</span>{bar(text,d["min"].as_f64()?,d["max"].as_f64()?,1.,read,write)}</div>})
+        Some(view!{<div class="rule"><span>{text.clone()}</span>{bar(text,d["min"].as_f64()?,d["max"].as_f64()?,"1",read,write)}</div>})
     }).collect_view();
     Some(view! {
         <div class="rule-set">
@@ -172,7 +166,7 @@ fn sections(g: Generator, tab: RwSignal<usize>) -> impl IntoView {
                 <div class="rule-set">
                     <label><input type="checkbox" prop:checked=move ||g.input.with(|v|v["draft"]["settings"]["peaceful_mode"]==true)
                         on:change=move |ev|g.setting("peaceful_mode",event_target_checked(&ev).into())/>"Peaceful mode"</label>
-                    <div class="rule"><span>"Starting area"</span>{bar("Starting area".into(),0.17,6.,0.01,area,move |v|g.setting("starting_area",v.into()))}</div>
+                    <div class="rule"><span>"Starting area"</span>{bar("Starting area".into(),1./6.,6.,"any",area,move |v|g.setting("starting_area",v.into()))}</div>
                 </div>
                 {rules(g,spec,"enemy_expansion","Enemy expansion")}
                 {rules(g,spec,"enemy_evolution","Evolution")}

@@ -142,7 +142,7 @@ pub(super) fn designer(vm: LiveVm) -> impl IntoView {
                 <div class="ribs"></div>
                 {server.then(||view!{<small>{move ||format!("{} / 3",step.get()+1)}</small>})}
             </div>
-            <div class="workspace" class:compact=move ||!g.visible.get()>
+            <fieldset class="workspace" disabled=move ||vm.creating_world.get() class:compact=move ||!g.visible.get()>
                 <div class="gen-editor">
                     <label class="world-name">{if server{"Server name"}else{"Map name"}}<input name="name" required maxlength="60" placeholder="Enter a name"/></label>
                     {server.then(||view!{
@@ -156,8 +156,8 @@ pub(super) fn designer(vm: LiveVm) -> impl IntoView {
                     </div>
                 </div>
                 {preview::pane(g)}
-            </div>
-            <div class="gen-actions">
+            </fieldset>
+            <fieldset class="gen-actions" disabled=move ||vm.creating_world.get()>
                 <button type="button" class="plate" disabled=move ||vm.busy.get() on:click=move |_|vm.show(Screen::Dashboard)>"Cancel"</button>
                 {server.then(||view!{<button type="button" class="plate back" hidden=move ||step.get()==0 on:click=move |_|step.update(|s|*s-=1)>"Back"</button>})}
                 <div class="ribs"></div>
@@ -173,7 +173,7 @@ pub(super) fn designer(vm: LiveVm) -> impl IntoView {
                         {if server{"Create server"}else{"Create map"}}
                     </button>}.into_any()
                 }}
-            </div>
+            </fieldset>
             <small class="outcome">{if server{"Creates a stopped, private server with its own owner account."}else{"Adds a save without changing the active world."}}</small>
         </form>
     }

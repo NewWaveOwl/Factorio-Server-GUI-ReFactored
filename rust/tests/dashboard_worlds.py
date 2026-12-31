@@ -42,6 +42,25 @@ class ManagedWorlds:
         request["rules"]["difficulty_settings"]["technology_price_multiplier"] = 4
         self.world(admin, "create", 409, name="Other", preview=preview, **request)
 
+    def test_preset_starting_area(self):
+        self.stage_host()
+        admin = self.launch_host()
+        self.world(admin, "discover")
+        request = self.draft()
+        settings = request["draft"]["settings"]
+        settings.update(starting_area=1 / 6, autoplace_controls={"coal": {"richness": 3}})
+        self.world(admin, "preview", **request)
+        settings["starting_area"] = 0.166
+        self.world(admin, "preview", 400, **request)
+        request.update(preset="trial")
+        # Ignore stale client values for settings inherited from the installed preset.
+        self.world(admin, "preview", **request)
+        request.update(custom={"starting_area": True})
+        self.world(admin, "preview", 400, **request)
+        settings["starting_area"] = 1 / 6
+        preview = self.world(admin, "preview", **request)["preview"]
+        self.world(admin, "create", preview=preview, **request)
+
     def test_world_selection(self):
         self.stage_host()
         admin = self.launch_host()
@@ -185,8 +204,22 @@ class ManagedWorlds:
         saves.click()
         requests = []
 
-        def delay_first_preview(route):
+        creations = []
+
+        def inspect_world(route):
             body = route.request.post_data_json
+            if body.get("operation") == "create":
+                server = body["new_server"]
+                fields = ["Server name", "Game port", "Owner username"] if server else ["Map name", "Seed"]
+                for field in fields + ["Auto-update"]:
+                    expect(label(field)).to_be_disabled()
+                if server:
+                    expect(button("Back")).to_be_disabled()
+                else:
+                    self.assertEqual(body["draft"]["settings"]["autoplace_controls"],
+                                     {"coal": {"richness": 1.7}})
+                creations.append(server)
+                return route.continue_()
             if body.get("operation") != "preview":
                 return route.continue_()
             requests.append(body)
@@ -198,7 +231,7 @@ class ManagedWorlds:
                 self.assertTrue(button("Create map").is_disabled())
             route.fulfill(response=response)
 
-        page.route("**/world", delay_first_preview)
+        page.route("**/world", inspect_world)
         button("+ New map").click()
         planet = page.get_by_role("combobox", name="Planet", exact=True)
         planet.wait_for()
@@ -210,7 +243,6 @@ class ManagedWorlds:
         self.assertEqual(len(requests), 2)
         self.assertEqual(requests[-1]["draft"]["settings"]["seed"], 303)
         self.assertNotIn("name", requests[-1])
-        page.unroute("**/world", delay_first_preview)
         label("Map name").fill(f"Rail {width}")
         self.assertTrue(button("Create map").is_enabled())
         button("Close preview").click()
@@ -227,14 +259,20 @@ class ManagedWorlds:
         planet.select_option("nauvis")
         page.get_by_role("combobox", name="Preset", exact=True).select_option("trial")
         button("Resources").click()
+        self.assertAlmostEqual(float(label("coal frequency").input_value()), 0.5)
+        self.assertAlmostEqual(float(label("coal size").input_value()), 2 ** 0.5)
+        self.assertAlmostEqual(float(label("coal richness").input_value()), 2)
         label("coal richness").fill("1.7")
         button("Enemies").click()
+        self.assertAlmostEqual(float(label("Starting area").input_value()), 1 / 6)
         label("Peaceful mode").check()
         button("Advanced").click()
         expect(label("Technology price multiplier")).to_have_value("3")
         label("Technology price multiplier").fill("2")
         label("Width").fill("256")
         expect(button("Create map")).to_be_enabled(timeout=10000)
+        self.assertEqual(requests[-1]["draft"]["settings"]["autoplace_controls"],
+                         {"coal": {"richness": 1.7}})
         label("Auto-update").uncheck()
         page.get_by_role("img", name="Generated terrain preview").wait_for()
         expect(page.locator("img.map-image")).to_have_js_property("naturalWidth", 512)
@@ -287,6 +325,7 @@ class ManagedWorlds:
             button("Sign in").click()
             page.locator("footer").filter(has_text="Northern Rail").wait_for()
             button("Start").wait_for()
+        self.assertEqual(creations, [False, True] if width == 1360 else [False])
         self.assertFalse(errors, errors)
 
     def child_request(self, admin, name="Another"):

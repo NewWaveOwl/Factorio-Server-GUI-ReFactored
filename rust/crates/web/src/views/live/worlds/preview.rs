@@ -21,7 +21,7 @@ pub(super) fn pane(g: Generator) -> impl IntoView {
         if vm.busy.get() {
             if missing() {
                 "Reading game data…"
-            } else if vm.status.with(|s| s["pending"] == "create") {
+            } else if vm.creating_world.get() {
                 "Creating world…"
             } else {
                 "Generating spawn preview…"

@@ -65,6 +65,7 @@ pub struct LiveVm {
     pub notice: RwSignal<String>,
     pub refresh: RwSignal<Refresh>,
     pub busy: RwSignal<bool>,
+    pub creating_world: RwSignal<bool>,
     pub challenge: RwSignal<Value>,
     pub language: RwSignal<String>,
     pub monitor: RwSignal<String>,
@@ -88,6 +89,7 @@ impl LiveVm {
             notice: RwSignal::new(String::new()),
             refresh: RwSignal::new(Refresh::Idle),
             busy: RwSignal::new(false),
+            creating_world: RwSignal::new(false),
             challenge: RwSignal::new(Value::Null),
             language: RwSignal::new("en".into()),
             monitor: RwSignal::new(String::new()),
@@ -162,6 +164,7 @@ impl LiveVm {
         self.challenge.set(Value::Null);
         self.monitor.set(String::new());
         self.language.set("en".into());
+        self.creating_world.set(false);
         self.busy.set(false);
         self.show(Screen::Dashboard);
     }
@@ -478,6 +481,8 @@ impl LiveVm {
         if action == "login" {
             data["challenge"] = self.challenge.get_untracked()["challenge"].clone()
         }
+        self.creating_world
+            .set(action == "world" && data["operation"] == "create");
         self.busy.set(true);
         self.notice.set(String::new());
         spawn_local(async move {
@@ -523,6 +528,7 @@ impl LiveVm {
                     return;
                 }
             }
+            self.creating_world.set(false);
             self.busy.set(false);
             // The session epoch scopes requests to an identity. Within that
             // identity, only the initiating screen owns its panel response.

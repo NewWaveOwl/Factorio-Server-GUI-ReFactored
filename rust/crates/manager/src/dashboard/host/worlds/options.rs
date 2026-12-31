@@ -1,16 +1,17 @@
 //! The browser sends only overrides. Factorio requires a complete map-settings
 //! document, including fields added or changed by the installed game and mods.
 use super::*;
+mod preset;
+use preset::Preset;
 
 #[derive(Default)]
 pub(super) struct Options {
     defaults: Value,
-    presets: BTreeMap<String, Value>,
+    presets: BTreeMap<String, Preset>,
 }
 
-pub(super) struct Config<'a> {
+pub(super) struct Config {
     pub settings: Vec<u8>,
-    pub preset: Option<&'a str>,
     pub rules: Option<Vec<u8>>,
 }
 
@@ -131,46 +132,44 @@ impl Options {
             {
                 continue;
             }
+            let preset = Preset::read(preset);
             let mut settings = defaults.clone();
-            overlay(&mut settings, &preset["advanced_settings"]);
-            catalog["presets"][name] =
-                json!({"rules":fields(&settings),"basic":preset["basic_settings"]});
-            presets.insert(name.clone(), preset["advanced_settings"].clone());
+            overlay(&mut settings, &preset.advanced);
+            catalog["presets"][name] = json!({"rules":fields(&settings),"basic":preset.basic});
+            presets.insert(name.clone(), preset);
         }
         Self { defaults, presets }
     }
 
-    pub fn resolve<'a>(&self, input: &'a Value, draft: &Draft) -> Result<Config<'a>> {
+    pub fn resolve(&self, input: &Value, draft: &Draft) -> Result<Config> {
         let preset = match &input["preset"] {
             Value::Null => None,
             Value::String(s) if self.presets.contains_key(s) => Some(s.as_str()),
             _ => return Err(BAD),
         };
         let mut settings = serde_json::to_value(&draft.settings)?;
-        // Preserve native preset defaults (including Factorio's symbolic sizes)
-        // until the operator explicitly changes an individual setting.
-        if preset.is_some() {
-            for key in ["width", "height", "starting_area", "peaceful_mode"] {
-                if input["custom"][key] != true {
-                    settings.as_object_mut().unwrap().remove(key);
-                }
-            }
+        if let Some(name) = preset {
+            settings = self.presets[name].apply(&settings, &input["custom"])?;
         }
         let rules = self.rules(&input["rules"], preset)?;
         Ok(Config {
             settings: serde_json::to_vec(&settings)?,
-            preset,
             rules,
         })
     }
 
     fn rules(&self, edits: &Value, preset: Option<&str>) -> Result<Option<Vec<u8>>> {
-        if edits.is_null() || edits.as_object().is_some_and(|o| o.is_empty()) {
+        let advanced = preset.map(|p| &self.presets[p].advanced);
+        let empty = edits.is_null() || edits.as_object().is_some_and(|o| o.is_empty());
+        if empty && !advanced.is_some_and(Value::is_object) {
             return Ok(None);
         }
         let mut settings = self.defaults.clone();
-        if let Some(p) = preset {
-            overlay(&mut settings, &self.presets[p]);
+        if let Some(patch) = advanced {
+            overlay(&mut settings, patch);
+        }
+        if empty {
+            return Ok(Some(serde_json::to_vec(&settings)?));
         }
         let spec = fields(&settings);
         for (group, patch) in edits.as_object().ok_or(BAD)? {
@@ -213,6 +212,43 @@ impl Options {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sparse_edits_preserve_preset_controls_and_rules() {
+        let raw = json!({
+            "map-settings":{"map-settings":{"pollution":{"diffusion_ratio":0.02,"enabled":true}}},
+            "map-gen-presets":{"default":{"trial":{
+                "basic_settings":{"starting_area":"small","property_expression_names":{"elevation":"custom"},
+                    "autoplace_controls":{"ore":{"frequency":"very-low","size":"big","richness":"very-good"},
+                                          "trees":{"size":"none"}}},
+                "advanced_settings":{"pollution":{"enabled":false}}
+            }}}
+        });
+        let mut catalog = json!({});
+        let options = Options::discover(&raw, &mut catalog);
+        let basic = &catalog["presets"]["trial"]["basic"];
+        assert_eq!(basic["autoplace_controls"]["ore"]["richness"], 2.);
+        let draft = serde_json::from_value(json!({"planet":"nauvis","settings":{
+            "seed":42,"width":0,"height":0,"peaceful_mode":false,"starting_area":1,
+            "autoplace_controls":{"ore":{"richness":3}}
+        }}))
+        .unwrap();
+        let config = options.resolve(&json!({"preset":"trial"}), &draft).unwrap();
+        let map: Value = serde_json::from_slice(&config.settings).unwrap();
+        assert_eq!(map["seed"], 42);
+        assert_eq!(map["starting_area"], std::f64::consts::FRAC_1_SQRT_2);
+        assert_eq!(map["property_expression_names"]["elevation"], "custom");
+        assert_eq!(map["autoplace_controls"]["trees"]["size"], 0.);
+        assert_eq!(
+            map["autoplace_controls"]["ore"],
+            json!({"frequency":0.5,"size":std::f64::consts::SQRT_2,"richness":3.})
+        );
+        let rules: Value = serde_json::from_slice(&config.rules.unwrap()).unwrap();
+        assert_eq!(
+            rules["pollution"],
+            json!({"enabled":false,"diffusion_ratio":0.02})
+        );
+    }
 
     #[test]
     fn rules_preserve_mod_defaults_and_reject_unknown_edits() {

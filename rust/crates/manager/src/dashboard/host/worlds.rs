@@ -234,7 +234,7 @@ impl Host {
             *generator = Generator::default();
             return Err(Error(409, "Game inputs changed. Discover settings again"));
         }
-        catalog.validate(&draft)?;
+        catalog.validate(&draft, data["preset"].as_str().map(|_| &data["custom"]))?;
         let file = format!("Map-{}.zip", name.unwrap_or_default());
         if name.is_some()
             && !server
@@ -259,7 +259,6 @@ impl Host {
                 .generate_configured(
                     Some(&config.settings),
                     Some(&draft.planet),
-                    config.preset,
                     config.rules.as_deref(),
                 )
                 .map_err(|_| Error::invalid("Preview failed"))?;
@@ -294,12 +293,7 @@ impl Host {
         generator.preview = None;
         drop(generator);
         engine
-            .generate_configured(
-                Some(&config.settings),
-                None,
-                config.preset,
-                config.rules.as_deref(),
-            )
+            .generate_configured(Some(&config.settings), None, config.rules.as_deref())
             .map_err(|_| Error::invalid("World creation failed"))?;
         if inputs(&self.root)? != receipt["inputs"] {
             return Err(Error(409, "Game inputs changed during generation"));
