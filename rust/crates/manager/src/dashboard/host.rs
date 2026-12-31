@@ -153,8 +153,8 @@ pub struct Host {
     game_name: Option<String>,
     children: Mutex<BTreeMap<String, servers::Slot>>,
     generator: Mutex<worlds::Generator>,
-    expansion: Option<edition::Expansion>,
-    content: Mutex<Option<Arc<crate::workshop::installed::Installed>>>,
+    expansion: edition::Expansion,
+    content: Mutex<Option<content::CatalogCache>>,
     fleet: Fleet,
     monitor: monitor::Monitor,
     portal_gate: tokio::sync::Mutex<()>,
@@ -165,7 +165,7 @@ pub struct Host {
     autostart: bool,
 }
 struct HostOptions {
-    expansion: Option<edition::Expansion>,
+    expansion: edition::Expansion,
     interval: u32,
     reports: bool,
     autostart: bool,
@@ -180,7 +180,7 @@ impl Host {
             reports: self.reports.is_some(),
             autostart: false,
             primary: false,
-            expansion: None,
+            expansion: Default::default(),
             history: self.monitor.history.clone(),
         }
     }
@@ -204,9 +204,9 @@ impl Host {
         let (args, expansion) = match args {
             [rest @ .., flag, path] if flag == "--expansion" => (
                 rest,
-                Some(edition::Expansion::open(&root, Path::new(path), &receipt)?),
+                edition::Expansion::configure(&root, Path::new(path), &receipt)?,
             ),
-            _ => (args, None),
+            _ => (args, Default::default()),
         };
         let endpoint = match args {
             [] => None,

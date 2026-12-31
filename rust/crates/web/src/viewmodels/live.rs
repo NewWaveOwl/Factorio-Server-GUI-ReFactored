@@ -497,6 +497,9 @@ impl LiveVm {
                 .with_untracked(|v| v.as_object().is_some_and(|m| !m.is_empty()))
             {
                 input["startup"] = self.startup.get_untracked();
+                if operation == "discover" {
+                    input["review_startup"] = true.into();
+                }
             }
         }
         input["operation"] = operation.into();
@@ -533,6 +536,11 @@ impl LiveVm {
             // Creation succeeded even if the new private server is absent
             // from this peer's directory. Wait for admission before offering login.
             self.just_created.set(true);
+            return;
+        }
+        if value["incompatible_startup"].is_array() {
+            self.map_catalog.set(Value::Null);
+            self.panel.set(value);
             return;
         }
         if value["exchange"].is_string() {

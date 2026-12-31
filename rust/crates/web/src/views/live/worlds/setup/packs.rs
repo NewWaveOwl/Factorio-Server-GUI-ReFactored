@@ -30,6 +30,9 @@ fn load(g: Generator, v: Value) {
             .set("Choose a valid pack for this Factorio version.".into());
         return;
     }
+    if g.vm.startup.get_untracked() != v["startup"] && !confirm_reset(g.vm) {
+        return;
+    }
     g.choose(false, v["pack"].clone());
     g.vm.startup.set(v["startup"].clone());
 }

@@ -115,7 +115,7 @@ fn review(p: Pack) -> AnyView {
     if !next.is_null() {
         let diff = changes(&draft["pack"], &next["pack"]);
         return view!{<div class="pack-alert">
-            <strong>"Review dependency changes"</strong>
+            <strong>{if next["review"]==true {"Review additional package changes"} else {"Review dependency changes"}}</strong>
             {diff.into_iter().map(|change|view!{<div>{change}</div>}).collect_view()}
             <button type="button" class="action" on:click=move |_|p.pending.set(Value::Null)>"Keep selection"</button>
             <button type="button" class="action confirm-pack" on:click=move |_|{p.draft.set(p.pending.get_untracked());p.pending.set(Value::Null)}>"Apply to draft"</button>
@@ -143,6 +143,13 @@ pub(super) fn manager(vm: LiveVm, editor: Option<Generator>) -> impl IntoView {
         }
     };
     let visible = Memo::new(move |_| p.visible());
+    let targets = Memo::new(move |_| {
+        visible
+            .get()
+            .into_iter()
+            .filter(|id| id != "base")
+            .collect::<Vec<_>>()
+    });
     let version = vm
         .snapshot
         .with_untracked(|d| text(&d["server"], "version"));
@@ -157,20 +164,27 @@ pub(super) fn manager(vm: LiveVm, editor: Option<Generator>) -> impl IntoView {
                     <option value="community">"Community mods"</option><option value="active">"Enabled"</option><option value="disabled">"Disabled"</option>
                 </select>
                 {p.primary.then(||view!{
-                    { [("current","Reset"),("all","Enable all"),("base","Disable all")].into_iter().map(|(op,label)|view!{
-                        <button type="button" class="action" hidden=move ||dlc() && op!="current" disabled=move ||p.blocked() on:click=move |_|p.change(op,"","")>{label}</button>
+                    { [("reset","Reset"),("enable","Enable all"),("disable","Disable all")].into_iter().map(|(op,label)|view!{
+                        <button type="button" class="action" title="Apply to visible packages only" hidden=move ||dlc() && op!="reset"
+                            disabled=move ||p.blocked()||targets.with(Vec::is_empty)
+                            on:click=move |_|p.bulk(op,targets.get_untracked())>{label}</button>
                     }).collect_view() }
                 })}
             </div>
-            {move ||(!p.items.with(|items|items.is_empty())).then(||{
-                let available=p.has_dlc();
-                if available && !dlc() { return None; }
-                Some(view!{<div class="dlc-note">{if available {
-                    "Choose individual packages. Required dependencies will be shown for approval. Players need the expansion to join a game using its content."
-                }else{
+            {move || {
+                let note = if p.draft.with(|d|d["expansion_unavailable"]==true) {
+                    super::worlds::DLC_UNAVAILABLE
+                } else if p.items.with(|items|items.is_empty()) {
+                    return None;
+                } else if !p.has_dlc() {
                     "No DLC available. The host can supply a matching expansion installation with --expansion when starting the dashboard."
-                }}</div>})
-            })}
+                } else if dlc() {
+                    "Choose individual packages. Required dependencies will be shown for approval. Players need the expansion to join a game using its content."
+                } else {
+                    return None;
+                };
+                Some(view!{<div class="dlc-note">{note}</div>})
+            }}
             <div class="mod-grid">
                 <section class="mod-catalog">
                     <h3>"Installed mods"<span>{move ||if p.loading.get(){"Checking…".to_owned()}else{

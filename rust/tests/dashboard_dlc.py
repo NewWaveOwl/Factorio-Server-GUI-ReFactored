@@ -13,8 +13,8 @@ VERSION = "2.1.28"
 
 
 class Expansion:
-    def stage_expansion(self):
-        self.stage_host()
+    def stage_expansion(self, content=None):
+        self.stage_host(content=content)
         install = self.root / "expansion"
         shutil.copytree(self.state / "install", install)
         (install / "private.txt").write_text("local profile")
@@ -31,7 +31,69 @@ class Expansion:
         install = self.stage_expansion()
         self.invoke(*self.host[:-1], self.state / "install", expected=1)
         write_json(install / "data/base/info.json", dict(name="base", version="2.1.27"))
-        self.invoke(*self.host, expected=1)
+        admin = self.launch_host()
+        self.assertTrue(self.post(admin, "snapshot")["worlds"]["expansion_unavailable"])
+        self.world(admin, "discover", 400, new_server=True,
+                   pack={"base": VERSION, "elevated-rails": VERSION})
+
+    def test_dlc_folder_removed(self):
+        install = self.stage_expansion()
+        admin = self.launch_host()
+        pins = {"base": VERSION, "elevated-rails": VERSION}
+        child = self.world(admin, "create", **self.child_request(admin, pack=pins))["instance"]
+
+        def inventory():
+            return self.post(admin, "pack", operation="current", inventory=True,
+                             session_id=self.post(admin, "snapshot")["session_id"])
+
+        self.assertFalse(inventory()["expansion_unavailable"])
+        (install / "data/quality").rename(self.root / "missing-quality")
+        fallback = inventory()
+        self.assertTrue(fallback["expansion_unavailable"])
+        self.assertEqual([r["name"] for r in fallback["items"] if r["bundled"]], ["base"])
+        self.world(admin, "discover", 409, new_server=True, pack=pins)
+        install.rename(self.root / "offline")
+        self.stop()
+        admin = self.launch_host()  # Same command, including the missing path.
+        self.assertTrue(inventory()["expansion_unavailable"])
+        self.world(admin, "discover", new_server=True, pack={"base": VERSION})
+        self.host_control(admin, "start", "running")
+        self.host_control(admin, "stop", "stopped")
+        other = self.client()
+        self.post(other, "login", server=child, username="second", password=SECRET)
+        self.assertEqual(self.post(other, "snapshot", server=child)["server"]["mods"], pins)
+        with sync_playwright() as p, p.chromium.launch() as browser:
+            page = browser.new_page()
+            open_content(page, self.base)
+            expect(page.locator(".dlc-note")).to_contain_text("Expansion installation unavailable")
+
+    def test_dlc_bulk_scope(self):
+        self.stage_expansion(content=community)
+        admin = self.launch_host()
+        session = self.post(admin, "snapshot")["session_id"]
+
+        def bulk(action, pack, visible, expected=200):
+            return self.post(admin, "pack", expected, operation="bulk", action=action,
+                             session_id=session, visible=visible, pack=pack)
+
+        base = {"base": VERSION}
+        bulk("disable", base, ["base"], 400)
+        bulk("enable", base, ["missing"], 400)
+        sample = bulk("enable", base, ["sample"])["pack"]
+        self.assertEqual(sample, dict(base, sample="1.0.0"))
+        enabled = bulk("enable", sample, ["tools"])
+        self.assertTrue(enabled["review"])
+        self.assertEqual(set(enabled["pack"]), {"base", "sample", "tools", "quality", "recycler"})
+        disabled = bulk("disable", enabled["pack"], ["recycler"])
+        self.assertTrue(disabled["review"])
+        self.assertEqual(disabled["pack"], sample)
+        self.assertEqual(bulk("reset", enabled["pack"], ["sample"])["pack"],
+                         dict(base, tools="1.0.0", quality=VERSION, recycler=VERSION))
+        req = self.child_request(admin, pack=sample)
+        child = self.world(admin, "create", **req)["instance"]
+        mods = self.state / "servers" / child / "game/mods/mod-list.json"
+        self.assertEqual({r["name"] for r in json.loads(mods.read_bytes())["mods"] if r["enabled"]},
+                         set(sample))
 
     def test_dlc_publication(self):
         install = self.stage_expansion()
@@ -91,12 +153,7 @@ class Expansion:
                     browser = engine.launch()
                     try:
                         page = browser.new_page(viewport={"width": width, "height": 900})
-                        page.set_default_timeout(10000)
-                        page.goto(self.base + "/play")
-                        sign_in(page)
-                        page.get_by_label("Server", exact=True).select_option("create-server")
-                        page.get_by_label("Server name", exact=True).fill("Rail yard")
-                        button(page, "Continue").click()
+                        open_content(page, self.base)
                         button(page, "Choose DLC").click()
                         expect(page.get_by_label("Filter mods")).to_have_value("bundled")
                         search = page.get_by_label("Search installed mods")
@@ -115,3 +172,88 @@ class Expansion:
                             ["base", "elevated-rails", "quality", "recycler"])
                     finally:
                         browser.close()
+
+    def test_dlc_filtered_changes_and_overrides(self):
+        self.stage_expansion(content=community)
+        self.launch_host()
+        with sync_playwright() as p:
+            for engine in (p.chromium, p.webkit):
+                with self.subTest(engine=engine.name), engine.launch() as browser:
+                    page = browser.new_page()
+                    open_content(page, self.base)
+                    check_filtered_changes(page)
+                    check_overrides(page)
+
+
+def community(game, mods):
+    for name, deps in [("sample", []), ("tools", ["quality"])]:
+        write_json(mods / name / "info.json", dict(name=name, version="1.0.0", dependencies=deps))
+    write_json(mods / "settings.json", {"bool-setting": {
+        "lab-toggle": dict(type="bool-setting", name="lab-toggle", setting_type="startup", default_value=True)
+    }})
+
+
+def open_content(page, base):
+    page.set_default_timeout(10000)
+    page.goto(base + "/play")
+    sign_in(page)
+    page.get_by_label("Server", exact=True).select_option("create-server")
+    page.get_by_label("Server name", exact=True).fill("Rail yard")
+    button(page, "Continue").click()
+
+
+def check_filtered_changes(page):
+    button(page, "Choose DLC").click()
+    page.get_by_label("Filter mods").select_option("community")
+    search = page.get_by_label("Search installed mods")
+    search.fill("sample")
+    button(page, "Enable all").click()
+    expect(page.get_by_label("Enable sample")).to_be_checked()
+    search.clear()
+    button(page, "Enable all").click()
+    expect(page.locator(".pack-alert")).to_contain_text("Enable quality")
+    expect(page.locator(".pack-alert")).not_to_contain_text("space-age")
+    button(page, "Keep selection").click()
+    page.get_by_label("Filter mods").select_option("all")
+    search.fill("Elevated Rails")
+    button(page, "Enable all").click()
+    expect(page.locator(".pack-alert")).to_contain_text("Enable elevated-rails")
+    button(page, "Apply to draft").click()
+    button(page, "Disable all").click()
+    expect(page.get_by_label("Enable elevated-rails")).not_to_be_checked()
+    button(page, "Confirm selection").click()
+    expect(page.locator(".pack-list div")).to_have_text(["base", "sample"])
+
+
+def check_overrides(page):
+    def discover():
+        return page.expect_response(lambda r: r.url.endswith("/world")
+                                    and r.request.post_data_json.get("operation") == "discover")
+
+    page.get_by_text("Startup settings", exact=True).click()
+    page.get_by_label("lab-toggle").uncheck()
+    with discover():
+        button(page, "Apply startup settings").click()
+    button(page, "Choose DLC").click()
+    page.get_by_label("Enable elevated-rails").click()
+    with discover() as response:
+        button(page, "Confirm selection").click()
+    assert response.value.json()["catalog"]["startup"][0]["value"] is False
+    page.get_by_text("Mod packs", exact=True).click()
+    button(page, "Export pack").click()
+    field = page.get_by_label("Pack manifest")
+    manifest = json.loads(field.input_value())
+    assert manifest["startup"] == {"lab-toggle": False}
+    manifest["startup"]["obsolete"] = True
+    field.fill(json.dumps(manifest))
+    page.once("dialog", lambda dialog: dialog.accept())
+    button(page, "Import pack").click()
+    expect(page.locator(".pack-alert")).to_contain_text("obsolete")
+    expect(button(page, "Next")).to_be_disabled()
+    with discover() as response:
+        button(page, "Remove incompatible overrides").click()
+    assert response.value.request.post_data_json["startup"] == {"lab-toggle": False}
+    with page.expect_request(lambda req: req.url.endswith("/world")
+                             and req.post_data_json.get("operation") == "preview") as request:
+        button(page, "Next").click()
+    assert request.value.post_data_json["startup"] == {"lab-toggle": False}

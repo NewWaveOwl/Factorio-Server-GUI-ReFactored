@@ -133,6 +133,43 @@ fn startup_row(row: &Value, edits: RwSignal<Value>, g: Generator) -> AnyView {
     view! {<label>{key}{field}</label>}.into_any()
 }
 
+pub(super) fn confirm_reset(vm: LiveVm) -> bool {
+    !vm.startup
+        .with_untracked(|s| s.as_object().is_some_and(|m| !m.is_empty()))
+        || window()
+            .confirm_with_message(
+                "Replace the applied startup overrides with the selected pack’s settings?",
+            )
+            .unwrap_or(false)
+}
+
+fn startup_review(g: Generator) -> Option<impl IntoView> {
+    let vm = g.vm;
+    let names = vm
+        .panel
+        .with(|p| p["incompatible_startup"].as_array().cloned())?;
+    let label = names
+        .iter()
+        .filter_map(Value::as_str)
+        .collect::<Vec<_>>()
+        .join(", ");
+    Some(view! {
+        <div class="pack-alert" role="alert">
+            <strong>"Incompatible startup overrides"</strong>
+            <p>{label}</p>
+            <p>"Change the selection to keep these overrides or remove just the listed settings to continue."</p>
+            <button type="button" class="plate" disabled=move||vm.busy.get() on:click=move |_|{
+                vm.startup.update(|settings| {
+                    if let Some(edits) = settings.as_object_mut() {
+                        for key in names.iter().filter_map(Value::as_str) { edits.remove(key); }
+                    }
+                });
+                g.choose(false,vm.pack.get_untracked());
+            }>"Remove incompatible overrides"</button>
+        </div>
+    })
+}
+
 pub(super) fn settings(g: Generator) -> impl IntoView {
     let vm = g.vm;
     view! {
@@ -148,8 +185,9 @@ pub(super) fn settings(g: Generator) -> impl IntoView {
         })}
         {move||g.dirty.get().then_some("Apply startup settings to continue. Selecting another pack discards unapplied changes.")}
         {packs::collections(g)}
-        {move||(!vm.busy.get()&&vm.map_catalog.with(Value::is_null)).then(||view!{
-            <button type="button" class="plate" on:click=move |_|{vm.startup.set(Value::Null);g.choose(g.vanilla.get_untracked(),vm.pack.get_untracked())}>"Retry without startup overrides"</button>
+        {move||startup_review(g)}
+        {move||(!vm.busy.get()&&vm.map_catalog.with(Value::is_null)&&!vm.panel.with(|v|v["incompatible_startup"].is_array())).then(||view!{
+            <button type="button" class="plate" on:click=move |_|{if confirm_reset(vm){vm.startup.set(Value::Null);g.choose(g.vanilla.get_untracked(),vm.pack.get_untracked())}}>"Retry without startup overrides"</button>
         })}
     }
 }

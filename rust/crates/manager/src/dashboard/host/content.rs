@@ -1,22 +1,50 @@
 use super::*;
 use crate::{dashboard::icons, workshop::installed::Installed};
 
+pub(super) struct CatalogCache {
+    external: bool,
+    installed: Arc<Installed>,
+}
+
 impl Host {
     // One immutable catalog per hosted installation. Never cache a failed scan.
     fn inventory(&self) -> Result<Arc<Installed>> {
         let mut cache = self.content.lock().unwrap();
-        if let Some(installed) = cache.as_ref() {
-            return Ok(installed.clone());
+        // Recheck the external source even on a cache hit. A previous
+        // expansion catalog must never be served as the primary catalog.
+        let external = self.expansion.catalog();
+        if let Some(cached) = cache.as_ref()
+            && cached.external == external.is_some()
+        {
+            return Ok(cached.installed.clone());
         }
         let receipt: Value = files::json(&self.root, "host.json", INVALID)?;
-        let installed = Arc::new(Installed::scan(
-            &self.content_install(None)?,
-            &files::directory(&self.root, "game/mods")?,
-            receipt["version"].as_str().ok_or(Error::invalid(INVALID))?,
-            self.cache()?.as_deref(),
-            Some(icons::mod_thumbnail),
-        )?);
-        *cache = Some(installed.clone());
+        let mods = files::directory(&self.root, "game/mods")?;
+        let version = receipt["version"].as_str().ok_or(Error::invalid(INVALID))?;
+        let portal = self.cache()?;
+        let scan = |install: &Path| {
+            Installed::scan(
+                install,
+                &mods,
+                version,
+                portal.as_deref(),
+                Some(icons::mod_thumbnail),
+            )
+        };
+        let (external, installed) =
+            if let Some(available) = external.and_then(|path| scan(path).ok()) {
+                (true, available)
+            } else {
+                if external.is_some() {
+                    self.expansion.disable();
+                }
+                (false, scan(&files::directory(&self.root, "install")?)?)
+            };
+        let installed = Arc::new(installed);
+        *cache = Some(CatalogCache {
+            external,
+            installed: installed.clone(),
+        });
         Ok(installed)
     }
 
@@ -69,7 +97,9 @@ impl Host {
     }
 
     pub fn plan_content(&self, data: &Value) -> Result<Value> {
-        Ok(self.inventory()?.plan(data)?)
+        let mut result = self.inventory()?.plan(data)?;
+        result["expansion_unavailable"] = self.expansion.unavailable().into();
+        Ok(result)
     }
 
     pub(super) fn job_mods(

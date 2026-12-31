@@ -102,6 +102,8 @@ pub(super) fn switch(vm: LiveVm) -> impl IntoView {
     }
 }
 
+pub(super) const DLC_UNAVAILABLE: &str = "Expansion installation unavailable. You can still use the primary installation. Check the expansion folder and restart the manager to restore DLC options.";
+
 fn content(g: Generator) -> impl IntoView {
     let vm = g.vm;
     view! {
@@ -111,12 +113,13 @@ fn content(g: Generator) -> impl IntoView {
                 <button class="plate manage-pack" type="button" on:click=move |_|g.editing.set(Some("bundled"))>"Choose DLC"</button></aside>
             <section>
                 <h3>"Game content"</h3>
+                {move||vm.snapshot.with(|s|s["worlds"]["expansion_unavailable"]==true).then(||view!{<div class="dlc-note" role="alert">{DLC_UNAVAILABLE}</div>})}
                 <label>"Mod pack"<select aria-label="Mod pack" prop:value=move ||if g.vanilla.get(){"vanilla"}else if vm.pack.with(Value::is_object){"custom"}else{"current"}
                     on:change=move |ev|{
                         let choice=event_target_value(&ev);
-                        if choice=="custom" {
+                        if choice=="custom" || !setup::confirm_reset(vm) {
                             event_target::<web_sys::HtmlSelectElement>(&ev).set_value(if g.vanilla.get_untracked(){"vanilla"}else if vm.pack.with_untracked(Value::is_object){"custom"}else{"current"});
-                            g.editing.set(Some("all"))
+                            if choice=="custom" {g.editing.set(Some("all"))}
                         }else{g.choose(choice=="vanilla",Value::Null)}
                     }>
                     <option value="current">"Current mods and settings"</option>

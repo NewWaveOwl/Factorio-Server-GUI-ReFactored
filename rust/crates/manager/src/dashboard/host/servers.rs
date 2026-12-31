@@ -162,7 +162,7 @@ impl Host {
             .tempdir_in(parent)?;
         let root = tree::source(directory.path())?;
         let copy = root.join("install");
-        if self.expansion.as_ref().is_some_and(|e| e.root == install) {
+        if self.expansion.is_external(install) {
             // An external install can also contain a user profile and saves.
             fs::create_dir(&copy)?;
             for name in ["bin", "data"] {

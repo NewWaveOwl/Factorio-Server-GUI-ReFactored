@@ -207,7 +207,8 @@ impl Generator {
     pub fn choose(self, vanilla: bool, pack: Value) {
         self.editing.set(None);
         self.dirty.set(false);
-        if self.vm.pack.get_untracked() != pack {
+        // Custom drafts revalidate applied values against the new declarations.
+        if pack.is_null() {
             self.vm.startup.set(Value::Null)
         }
         self.vm.pack.set(pack);

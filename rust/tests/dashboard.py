@@ -92,14 +92,14 @@ class Dashboard(dashboard_content.Content, dashboard_dlc.Expansion, dashboard_wo
         client.headers.update({"Origin": self.base, "X-Refactored": "1"})
         return client
 
-    def post(self, client, action, expected=200, server=None, **fields):
-        url = f"{self.base}/api/v1/{server or self.a}/{action}"
+    def post(self, client, endpoint, expected=200, server=None, **fields):
+        url = f"{self.base}/api/v1/{server or self.a}/{endpoint}"
         result = client.post(url, json=fields, timeout=30)
         self.assertNotIn(SECRET, result.text)
         self.assertNotIn(str(self.root), result.text)
         if expected is None:
             return result.status_code
-        self.assertEqual(result.status_code, expected, (action, result.text[:100]))
+        self.assertEqual(result.status_code, expected, (endpoint, result.text[:100]))
         return result.json()
 
     def admin(self, server=None):

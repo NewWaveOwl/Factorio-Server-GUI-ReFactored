@@ -130,7 +130,7 @@ impl Host {
                 .iter()
                 .filter_map(|f| f["name"].as_str().filter(|s| managed(s)))
                 .collect();
-            snapshot["worlds"] = json!({"choices":names,"primary":self.primary,"address":self.address,"next_port":self.next_port()});
+            snapshot["worlds"] = json!({"choices":names,"primary":self.primary,"expansion_unavailable":self.expansion.unavailable(),"address":self.address,"next_port":self.next_port()});
         }
         snapshot["storage_errors"] = json!(errors);
     }
@@ -196,7 +196,7 @@ impl Host {
             .prefix(".map-job-")
             .tempdir_in(&self.root)?;
         let version = receipt["version"].as_str().ok_or(Error::invalid(INVALID))?;
-        let install = self.content_install(Some(data))?;
+        let install = self.job_install(data)?;
         let (mods, mut key) = self.job_mods(data, &install, tmp.path(), &receipt)?;
         let mut generator = self.generator.lock().unwrap();
         let memory = receipt["memory"]
@@ -214,6 +214,14 @@ impl Host {
             } else {
                 generator.declarations.clone()
             };
+            if op == "discover" && data["review_startup"] == true {
+                let rejected =
+                    crate::workshop::settings::incompatible_startup(&declared, &data["startup"])?;
+                if !rejected.is_empty() {
+                    *generator = Generator::default();
+                    return Ok(Job::Done(json!({"incompatible_startup":rejected})));
+                }
+            }
             crate::workshop::settings::startup(&mods, version, &declared, &data["startup"])?;
             key = Tree::read(&mods)?.key();
         }

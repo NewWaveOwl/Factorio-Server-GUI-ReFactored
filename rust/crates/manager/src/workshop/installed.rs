@@ -143,12 +143,13 @@ impl Installed {
         Ok(m)
     }
 
-    fn disable(&self, m: &mut Manifest, name: &str) -> Check<()> {
-        if name == "base" {
+    fn disable(&self, m: &mut Manifest, mut removed: BTreeSet<String>) -> Check<()> {
+        if removed.is_empty() {
+            return Ok(());
+        }
+        if removed.contains("base") {
             return Err(BAD);
         }
-        m.mods.get_mut(name).ok_or(BAD)?.enabled = false;
-        let mut removed = BTreeSet::from([name.to_owned()]);
         loop {
             let count = removed.len();
             for (id, pin) in &m.mods {
@@ -177,20 +178,65 @@ impl Installed {
         Ok(())
     }
 
+    // Apply only the visible rows, then review any changes outside that set
+    // and any newly enabled bundled content before accepting the result.
+    fn bulk(&self, m: &mut Manifest, data: &Value) -> Check<bool> {
+        let rows = data["visible"]
+            .as_array()
+            .filter(|v| v.len() <= m.mods.len())
+            .ok_or(BAD)?;
+        let mut visible = BTreeSet::new();
+        let mut removed = BTreeSet::new();
+        let action = data["action"].as_str().ok_or(BAD)?;
+        for row in rows {
+            let id = row.as_str().ok_or(BAD)?;
+            if id == "base" || !visible.insert(id) {
+                return Err(BAD);
+            }
+            let pin = m.mods.get_mut(id).ok_or(BAD)?;
+            let was_enabled = pin.enabled;
+            match action {
+                "enable" => pin.enabled = true,
+                "disable" => pin.enabled = false,
+                "reset" => *pin = self.defaults.mods[id].clone(),
+                _ => return Err(BAD),
+            }
+            if was_enabled && !pin.enabled {
+                removed.insert(id.to_owned());
+            }
+        }
+        self.disable(m, removed)?;
+        if action != "disable" {
+            self.state.resolve(m, &mut 256, 0);
+        }
+        let bundled = &self.state.versions[&m.version].bundled;
+        Ok(m.mods.iter().any(|(id, pin)| {
+            let old = data["pack"][id].as_str();
+            let new = pin.enabled.then_some(pin.version.as_str());
+            old != new
+                && (!visible.contains(id.as_str()) || (pin.enabled && bundled.contains_key(id)))
+        }))
+    }
+
     pub(crate) fn plan(&self, data: &Value) -> Check<Value> {
         let op = data["operation"].as_str().ok_or(BAD)?;
         let mut m = match op {
             "current" | "all" | "base" => self.defaults.clone(),
             _ => self.selection(&data["pack"])?,
         };
+        let mut review = false;
         match op {
+            "bulk" => review = self.bulk(&mut m, data)?,
             "current" | "inspect" => {}
             "all" | "base" => {
                 for (name, pin) in &mut m.mods {
                     pin.enabled = op == "all" || name == "base";
                 }
             }
-            "disable" => self.disable(&mut m, data["name"].as_str().ok_or(BAD)?)?,
+            "disable" => self.disable(
+                &mut m,
+                BTreeSet::from([data["name"].as_str().ok_or(BAD)?.to_owned()]),
+            )?,
             "enable" => {
                 let name = data["name"].as_str().ok_or(BAD)?;
                 let pin = m.mods.get_mut(name).ok_or(BAD)?;
@@ -210,6 +256,9 @@ impl Installed {
             .map(|(n, p)| (n.clone(), &p.version))
             .collect();
         let mut result = json!({"pack":pack,"issues":self.state.issues(&m)});
+        if review {
+            result["review"] = true.into();
+        }
         if data["inventory"] == true {
             result["items"] = json!(self.rows);
             result["version"] = json!(m.version);
