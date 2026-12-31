@@ -48,7 +48,7 @@ pub async fn call(instance: &str, action: &str, input: &Value) -> Response {
 
 // Stop when the receiver rejects the session, a sequence is missed or three
 // heartbeats are absent. Only a full HTTP read can establish a new identity.
-pub async fn stream(id: &str, mut receive: impl FnMut(&str, Value) -> bool) {
+pub async fn stream(id: &str, mut receive: impl FnMut(&str, Value, Option<bool>) -> bool) {
     let location = leptos::prelude::window().location();
     let scheme = if location.protocol().as_deref() == Ok("https:") {
         "wss"
@@ -76,7 +76,11 @@ pub async fn stream(id: &str, mut receive: impl FnMut(&str, Value) -> bool) {
             return;
         }
         let status = event["status"].take();
-        if !receive(event["session_id"].as_str().unwrap_or_default(), status) {
+        if !receive(
+            event["session_id"].as_str().unwrap_or_default(),
+            status,
+            event["trusted_admin"].as_bool(),
+        ) {
             return;
         }
     }

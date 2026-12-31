@@ -1,6 +1,8 @@
 """Browser regressions for interrupted reads and changed access policies."""
 import time
 
+from playwright.sync_api import expect
+
 from fixtures import SECRET
 
 
@@ -12,6 +14,43 @@ def sign_in(page, username="owner"):
     page.locator('input[name="username"]').fill(username)
     page.locator('input[name="password"]').first.fill(SECRET)
     button(page, "Sign in").click()
+
+
+def server_navigation(case, browser):
+    page = browser.new_page()
+    page.set_default_timeout(12000)
+    prefix = case.base + "/play#server/"
+    page.goto(prefix + case.a)
+    sign_in(page)
+    users = button(page, "Users & access")
+    users.wait_for()
+    picker = page.get_by_label("Server", exact=True)
+    page.get_by_role("link", name="Research", exact=True).click()
+    expect(page).to_have_url(prefix + case.a + "/research")
+    users.click()
+    button(page, "Save access policy").wait_for()
+    # Block the new directory to prove removal does not wait for a network read.
+    held = []
+    page.route("**/api/v1/servers", lambda route: held.append(route), times=1)
+    with page.expect_response(f"**/{case.a}/logout") as logout, page.expect_request("**/api/v1/servers"):
+        page.goto(prefix + case.b)
+    case.assertTrue(logout.value.ok)
+    expect(users).to_have_count(0)
+    expect(button(page, "Save access policy")).to_have_count(0)
+    expect(button(page, "Sign out")).to_have_count(0)
+    held.pop().continue_()
+    button(page, "Sign in").wait_for()
+    expect(picker).to_have_value(case.b)
+    page.goto(prefix + "missing")
+    page.get_by_role("heading", name="Server unavailable").wait_for()
+    expect(picker).to_have_value("")
+    expect(button(page, "Sign in")).to_have_count(0)
+    picker.select_option(case.a)
+    expect(page).to_have_url(prefix + case.a)
+    button(page, "Sign in").wait_for()
+    page.go_back()
+    page.get_by_role("heading", name="Server unavailable").wait_for()
+    page.close()
 
 
 def delayed_diagnostics(case, browser):

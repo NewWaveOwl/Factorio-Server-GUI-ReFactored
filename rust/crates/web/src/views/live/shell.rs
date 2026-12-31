@@ -62,6 +62,9 @@ fn label(vm: LiveVm, data: &Value, key: &str, fallback: &str) -> String {
 
 pub(super) fn viewer_header(vm: LiveVm) -> impl IntoView {
     let link = move || {
+        if vm.refresh.get() != Refresh::Idle || vm.snapshot.with(Value::is_null) {
+            return None;
+        }
         let id = vm.instance.get();
         vm.list.with(|list| {
             let row = list["servers"].as_array()?.iter().find(|s| s["id"]==id)?;
@@ -148,6 +151,7 @@ pub(super) fn toolbar(
                             vm.design(true)
                         }else{vm.select(id)}
                     }>
+                    {move ||vm.unavailable().then(||view!{<option disabled selected value="">"Choose a server"</option>})}
                     {move ||vm.list.get()["servers"].as_array().into_iter().flatten().map(|s|{
                         let id=text(s,"id");
                         view!{<option value=id.clone() selected=vm.instance.get()==id>{text(s,"label")}</option>}
@@ -164,7 +168,7 @@ pub(super) fn toolbar(
                     {move ||vm.status.with(|s|text(s,"state"))}
                 </span>
                 {move ||if vm.screen.get()==Screen::Dashboard {
-                    navigation(route).into_any()
+                    navigation(route, Some(vm.instance.get_untracked())).into_any()
                 }else{
                     view!{<button class="action" disabled=move ||vm.busy.get() on:click=move |_|vm.show(Screen::Dashboard)>
                         {move ||vm.snapshot.with(|d|label(vm,d,"dashboard","Dashboard"))}

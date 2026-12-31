@@ -119,8 +119,16 @@ class TrustedTests:
                 viewer.goto(links["viewer_link"])
                 viewer.get_by_role("heading", name="Server overview").wait_for()
                 expect(viewer.locator(".commands, input[type=password]")).to_have_count(0)
+                http_admin = viewer.get_by_role("link", name="Admin sign in (HTTP)", exact=True)
+                http_admin.wait_for()
+                with viewer.expect_response("**/api/v1/servers"), viewer.expect_response("**/snapshot"):
+                    viewer.get_by_role("button", name="Refresh", exact=True).click()
+                http_admin.wait_for()
                 admin = self.admin()
-                self.post(admin, "policy", **self.rules(admin))
+                with viewer.expect_response("**/api/v1/servers"), viewer.expect_response("**/snapshot"):
+                    self.post(admin, "policy", **self.rules(admin))
+                expect(http_admin).to_have_count(0)
+                expect(viewer.get_by_role("heading", name="Server overview")).to_be_visible()
                 expect(page.locator(".commands")).to_have_count(0, timeout=10000)
                 page.get_by_text("Trusted VPN admin access is disabled", exact=False).wait_for()
                 expect(page.locator("input[type=password]")).to_have_count(0)

@@ -115,6 +115,7 @@ pub fn dashboard() -> impl IntoView {
             }}
             <main>{move ||match identity.get(){
                 Some((_,_,_,role))=>signed_in(vm,route,&role).into_any(),
+                None if vm.unavailable()=>view!{<section class="empty"><h2>"Server unavailable"</h2><p>"Check your access or choose another server."</p></section>}.into_any(),
                 None if vm.viewer_only=>view!{<p class="empty">{move ||if vm.notice.with(String::is_empty){"Opening read-only dashboard…"}else{"Check your VPN connection and reload the page."}}</p>}.into_any(),
                 None=>view!{<div class="panels">{move ||if vm.refresh.get()==Refresh::Idle {
                     forms::login(vm).into_any()

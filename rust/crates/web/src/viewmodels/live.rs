@@ -1,3 +1,5 @@
+mod directory;
+use super::navigation::Page;
 pub mod generator;
 mod trend;
 use crate::services::backend;
@@ -109,70 +111,8 @@ impl LiveVm {
                 );
             }
         });
-        vm.directory();
+        vm.observe_server();
         vm
-    }
-
-    pub fn directory(self) {
-        let epoch = self.epoch.get_untracked();
-        spawn_local(async move {
-            loop {
-                let response = backend::call("", "servers", &Value::Null).await;
-                if !self.current(epoch) {
-                    return;
-                }
-                if (self.viewer_only || backend::trusted_vpn())
-                    && matches!(response, Err(401 | 403))
-                {
-                    self.list.set(json!({"servers":[]}));
-                    self.notice.set(
-                        if self.viewer_only {
-                            "Viewer access is disabled or unavailable on this network."
-                        } else {
-                            "Trusted VPN admin access is disabled or unavailable on this network."
-                        }
-                        .into(),
-                    );
-                    break;
-                }
-                if let Ok(data) = response
-                    && data["schema"] == 1
-                    && data["servers"].is_array()
-                {
-                    if self
-                        .notice
-                        .get_untracked()
-                        .starts_with("Server list unavailable")
-                    {
-                        self.notice.set(String::new())
-                    }
-                    let mut selected = self.instance.get_untracked();
-                    if selected.is_empty()
-                        && let Ok(hash) = window().location().hash()
-                        && let Some(id) = hash.strip_prefix("#server/")
-                    {
-                        selected = id.to_owned();
-                    }
-                    let servers = data["servers"].as_array().cloned().unwrap_or_default();
-                    let next = servers
-                        .iter()
-                        .find(|s| s["id"] == selected)
-                        .or(servers.first())
-                        .and_then(|s| s["id"].as_str())
-                        .unwrap_or_default()
-                        .to_owned();
-                    self.list.set(data);
-                    self.instance.set(next);
-                    if self.viewer_only && !self.instance.with_untracked(String::is_empty) {
-                        self.refresh_now();
-                    }
-                    break;
-                }
-                self.notice
-                    .set("Server list unavailable. Retrying in five seconds.".into());
-                TimeoutFuture::new(5000).await;
-            }
-        });
     }
 
     fn current(self, epoch: u64) -> bool {
@@ -204,19 +144,6 @@ impl LiveVm {
         self.panel.set(Value::Null);
         self.map_catalog.set(Value::Null);
         self.screen.set(screen);
-    }
-
-    pub fn select(self, id: String) {
-        let previous = self.instance.get_untracked();
-        self.clear();
-        self.instance.set(id);
-        if self.viewer_only {
-            self.refresh_now();
-            return;
-        }
-        spawn_local(async move {
-            let _ = backend::call(&previous, "logout", &json!({})).await;
-        });
     }
 
     fn accept(self, id: &str, mut value: Value, started: u64) -> bool {
@@ -318,7 +245,7 @@ impl LiveVm {
 
     async fn listen(self, id: String, epoch: u64) {
         while self.current(epoch) {
-            backend::stream(&id, |session_id, status| {
+            backend::stream(&id, |session_id, status, trusted| {
                 if !self.current(epoch) {
                     return false;
                 }
@@ -330,6 +257,13 @@ impl LiveVm {
                 {
                     self.clear();
                     self.refresh_now();
+                    return false;
+                }
+                // A viewer may retain read access when HTTP admin is disabled.
+                // Reuse reconnect recovery to refresh both links and snapshot.
+                if self.viewer_only
+                    && trusted.is_some_and(|allowed| allowed != self.trusted_link(&id))
+                {
                     return false;
                 }
                 self.publish_status(status);
@@ -357,6 +291,9 @@ impl LiveVm {
     }
 
     pub fn refresh_now(self) {
+        if !self.selected_server() {
+            return;
+        }
         let epoch = self.epoch.get_untracked();
         let id = self.instance.get_untracked();
         spawn_local(async move { self.reload(&id, epoch).await });
@@ -369,6 +306,14 @@ impl LiveVm {
         }
         self.refresh.set(Refresh::Fetching);
         while self.current(epoch) {
+            // Initial viewer admission already checked the directory. Manual
+            // refresh and stream recovery must revalidate the sharing links.
+            if self.viewer_only
+                && !self.snapshot.with_untracked(Value::is_null)
+                && !self.read_directory(epoch).await
+            {
+                return;
+            }
             let started = client_ms();
             let result = backend::call(id, "snapshot", &json!({})).await;
             if !self.current(epoch) {
@@ -491,7 +436,6 @@ impl LiveVm {
     fn world_result(self, value: Value) {
         if value["created_server"] == true {
             self.select(value["instance"].as_str().unwrap_or_default().to_owned());
-            self.directory();
             self.notice
                 .set("Server created. Sign in with its new owner account to start it.".into());
             return;
@@ -502,7 +446,9 @@ impl LiveVm {
             self.panel.set(value);
         } else {
             self.show(Screen::Dashboard);
-            let _ = window().location().set_hash("#saves");
+            let _ = window()
+                .location()
+                .set_hash(&Page::Saves.server_href(&self.instance.get_untracked()));
             let message = if let Some(name) = value["created"].as_str() {
                 format!("Created {name}. Select it to switch worlds.")
             } else {
@@ -514,7 +460,7 @@ impl LiveVm {
     }
 
     pub fn submit(self, action: &'static str, mut data: Value) {
-        if self.viewer_only || self.busy.get_untracked() {
+        if self.viewer_only || self.busy.get_untracked() || !self.selected_server() {
             return;
         }
         let id = self.instance.get_untracked();

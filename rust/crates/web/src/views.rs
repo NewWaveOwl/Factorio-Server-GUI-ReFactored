@@ -19,7 +19,7 @@ fn Sprite(#[prop(into)] name: String) -> impl IntoView {
 }
 
 pub mod live;
-fn navigation(route: ReadSignal<Route>) -> impl IntoView {
+fn navigation(route: ReadSignal<Route>, server: Option<String>) -> impl IntoView {
     view! {
         <nav aria-label="Dashboard">
             {Page::ALL.into_iter().map(|page| {
@@ -33,7 +33,7 @@ fn navigation(route: ReadSignal<Route>) -> impl IntoView {
                     Page::Saves => "HardDrive",
                 };
                 view! {
-                    <a href=page.href()
+                    <a href=server.as_deref().map_or_else(||page.href().to_owned(), |id|page.server_href(id))
                         aria-current=move || route.with(|current| (current.page == page).then_some("page"))>
                         {if page == Page::Research {
                             view! { <Sprite name=icon/> }.into_any()
@@ -65,7 +65,7 @@ pub fn viewer(vm: DashboardVm) -> impl IntoView {
             })/>
             <StatusBadge text=Signal::derive(move || vm.phase().status()) running=running/>
             <ActionButton label="Refresh" enabled=running on_press=Callback::new(move |_| vm.refresh())/>
-            {navigation(route)}
+            {navigation(route,None)}
             <span class="viewer"><Icon name="Eye"/>"Read only"</span>
         </div>
         <main>

@@ -108,6 +108,7 @@ if __name__ == "__main__":
     unittest.main(defaultTest=["Network.test_admission", "Network.test_host_https",
                                "Network.test_viewer_policy", "Network.test_viewer_browser",
                                "Network.test_viewer_only", "Network.test_viewer_peer_range",
-                               "Network.test_share_links", "Network.test_trusted_browser",
+                               "Network.test_share_links", "Network.test_revoked_server_link",
+                               "Network.test_trusted_browser",
                                "Network.test_trusted_isolation", "Network.test_trusted_range",
                                "Network.test_trusted_otp"])

@@ -45,7 +45,7 @@ pub(super) async fn servers(
                 let listeners = site.shared.listeners;
                 let trusted = listeners
                     .trusted_link(id)
-                    .filter(|_| profile.policy.mode == "trusted-vpn");
+                    .filter(|_| viewer::offers_http_admin(server, &site.shared));
                 return Some(json!({"id":id,"label":label,
                     "trusted_link":trusted,"admin_link":listeners.admin_link(id)}));
             }

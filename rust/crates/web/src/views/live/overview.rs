@@ -78,14 +78,14 @@ pub(super) fn page(vm: LiveVm, data: &Value, status: &Value) -> impl IntoView + 
             <div class="stack">
                 {usage(vm)}
                 <section class="panel activity">
-                    <h2><Icon name="ClockRotateLeft"/>"Recent activity"<a href="#saves">"View all"</a></h2>
+                    <h2><Icon name="ClockRotateLeft"/>"Recent activity"<a href=Page::Saves.server_href(&text(data,"instance"))>"View all"</a></h2>
                     {files.is_empty().then(||view!{<p>"No saves or backups in this snapshot"</p>})}
                     <ul>{files.into_iter().take(4).map(|(kind,file)|view!{
                         <li><Icon name=if kind=="saves"{"FloppyDisk"}else{"FileZipper1"}/><span>{text(file,"name")}</span><small>{library::date(file)}</small></li>
                     }).collect_view()}</ul>
                 </section>
             </div>
-            <div class="stack">{telemetry::preview(status)}</div>
+            <div class="stack">{telemetry::preview(status, &text(data,"instance"))}</div>
         </div>
     }
 }

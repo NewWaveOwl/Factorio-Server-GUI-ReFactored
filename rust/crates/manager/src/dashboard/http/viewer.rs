@@ -13,6 +13,13 @@ pub(super) fn allowed(server: &Instance, peer: &Peer) -> bool {
         && profile.policy.allows(peer)
 }
 
+// The directory and subsequent viewer heartbeats must agree about this link.
+pub(super) fn offers_http_admin(server: &Instance, shared: &Shared) -> bool {
+    server.profile.policy.mode == "trusted-vpn"
+        && shared.listeners.trusted
+        && shared.listeners.viewer.is_some()
+}
+
 pub(super) fn identity(server: &Instance, peer: &Peer) -> Result<Actor> {
     if !allowed(server, peer) {
         return Err(Error::DENIED);

@@ -140,6 +140,45 @@ class ViewerTests:
             finally:
                 browser.close()
 
+    def test_revoked_server_link(self):
+        self.imported(*self.listener(), *self.viewer)
+        local = self.admin()
+        rules = self.rules(local)
+        self.post(local, "policy", **rules)
+        self.post(self.admin(self.b), "policy", server=self.b, **rules)
+        prefix = self.origin + "/play#server/"
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            try:
+                page = browser.new_page()
+                page.set_default_timeout(12000)
+                reads = []
+                page.on("request", lambda req: reads.append(req.url) if req.url.endswith("/snapshot") else None)
+                page.goto(prefix + self.a)
+                picker = page.get_by_label("Server", exact=True)
+                admin = page.get_by_role("link", name="Admin sign in (HTTPS)")
+                admin.wait_for()
+                page.goto(prefix + self.b)
+                expect(picker).to_have_value(self.b)
+                expect(admin).to_have_attribute("href", f"https://{self.address}:{self.https_port}/play#server/{self.b}")
+                reads.clear()
+                self.post(self.admin(self.b), "policy", server=self.b, mode="private", current_password=SECRET)
+                for reload in (False, True):
+                    if reload:
+                        page.reload()
+                    page.get_by_role("heading", name="Server unavailable").wait_for()
+                    expect(picker).to_have_value("")
+                    expect(page).to_have_url(prefix + self.b)
+                    expect(admin).to_have_count(0)
+                    expect(page.get_by_role("heading", name="Server overview")).to_have_count(0)
+                    self.assertFalse(any(url.endswith(f"/{self.a}/snapshot") for url in reads))
+                picker.select_option(self.a)
+                expect(page).to_have_url(prefix + self.a)
+                page.get_by_role("heading", name="Server overview").wait_for()
+                expect(picker).to_have_value(self.a)
+            finally:
+                browser.close()
+
     def test_viewer_browser(self):
         self.stage_host()
         self.host.extend((*self.listener(), *self.viewer))

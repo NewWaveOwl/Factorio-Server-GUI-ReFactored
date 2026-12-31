@@ -68,11 +68,13 @@ Host sharing permits signed-in owners and admins of that instance to control the
 
 After signing back in locally, use **Copy viewer link** under **Users & access**. Friends join the VPN and open the link directly. The viewer at `/play` stays read-only and ignores cookies, including when the same browser has an active admin session. Anyone admitted to this range can read the dashboard, including player positions and save listings.
 
+Keep the `#server/<id>` part of a shared link. Switching servers in the same tab clears the previous controls and ends the previous dashboard session. If a link points to a server you can no longer access, the dashboard shows **Server unavailable**. Choose another server in the picker to continue.
+
 **Trusted VPN risk.** HTTP has no browser-to-server encryption or server authentication. Admin credentials, authenticator enrollment and session cookies depend on the VPN and its endpoints for protection. Use this mode only with trusted peers, unique admin passwords and an independently verified server address. Choose HTTPS when that trust cannot be established.
 
 Use **Copy HTTP admin link** or **Admin sign in (HTTP)** to open `/admin` on the same VPN port. Only an existing owner or administrator can sign in. Temporary-password changes and two-factor requirements still apply. If HTTPS is configured, **Admin sign in (HTTPS)** remains available with a separate secure session. Never proceed through certificate warnings.
 
-To revoke HTTP administration, select **VPN viewer** locally and save. This clears active sessions and stops the admin stream. Select **Local only** to close remote access entirely. Restarting without `--trusted-vpn-http` removes the HTTP admin routes.
+To revoke HTTP administration, select **VPN viewer** locally and save. This clears active sessions and stops the admin stream. Open viewers update the sign-in links automatically. **Refresh** also checks the current sharing policy. Select **Local only** to close remote access entirely. Restarting without `--trusted-vpn-http` removes the HTTP admin routes.
 
 ## Optional status input
 
