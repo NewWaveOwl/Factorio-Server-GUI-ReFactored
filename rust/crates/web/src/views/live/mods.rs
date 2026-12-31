@@ -115,7 +115,7 @@ fn review(p: Pack) -> AnyView {
     if !next.is_null() {
         let diff = changes(&draft["pack"], &next["pack"]);
         return view!{<div class="pack-alert">
-            <strong>"Review dependency changes"</strong>
+            <strong>{if next["review"]==true {"Review additional package changes"} else {"Review dependency changes"}}</strong>
             {diff.into_iter().map(|change|view!{<div>{change}</div>}).collect_view()}
             <button type="button" class="action" on:click=move |_|p.pending.set(Value::Null)>"Keep selection"</button>
             <button type="button" class="action confirm-pack" on:click=move |_|{p.draft.set(p.pending.get_untracked());p.pending.set(Value::Null)}>"Apply to draft"</button>
@@ -129,6 +129,11 @@ fn review(p: Pack) -> AnyView {
 
 pub(super) fn manager(vm: LiveVm, editor: Option<Generator>) -> impl IntoView {
     let p = Pack::new(vm, editor.is_some_and(|g| g.vanilla.get_untracked()));
+    let filter = editor
+        .and_then(|g| g.editing.get_untracked())
+        .unwrap_or("all");
+    p.filter.set(filter.into());
+    let dlc = move || p.filter.with(|s| s == "bundled");
     let confirm = move |_| {
         let pack = p.draft.with_untracked(|v| v["pack"].clone());
         if let Some(g) = editor {
@@ -138,6 +143,13 @@ pub(super) fn manager(vm: LiveVm, editor: Option<Generator>) -> impl IntoView {
         }
     };
     let visible = Memo::new(move |_| p.visible());
+    let targets = Memo::new(move |_| {
+        visible
+            .get()
+            .into_iter()
+            .filter(|id| id != "base")
+            .collect::<Vec<_>>()
+    });
     let version = vm
         .snapshot
         .with_untracked(|d| text(&d["server"], "version"));
@@ -148,15 +160,31 @@ pub(super) fn manager(vm: LiveVm, editor: Option<Generator>) -> impl IntoView {
             <div class="pack-tools">
                 <input type="search" aria-label="Search installed mods" placeholder="Search installed mods" on:input=move |ev|p.query.set(event_target_value(&ev).to_lowercase())/>
                 <select aria-label="Filter mods" on:change=move |ev|p.filter.set(event_target_value(&ev))>
-                    <option value="all">"All installed"</option><option value="bundled">"Base & DLC"</option>
+                    <option value="all" selected=filter=="all">"All installed"</option><option value="bundled" selected=filter=="bundled">"Base & DLC"</option>
                     <option value="community">"Community mods"</option><option value="active">"Enabled"</option><option value="disabled">"Disabled"</option>
                 </select>
                 {p.primary.then(||view!{
-                    { [("current","Reset"),("all","Enable all"),("base","Disable all")].into_iter().map(|(op,label)|view!{
-                        <button type="button" class="action" disabled=move ||p.blocked() on:click=move |_|p.change(op,"","")>{label}</button>
+                    { [("reset","Reset"),("enable","Enable all"),("disable","Disable all")].into_iter().map(|(op,label)|view!{
+                        <button type="button" class="action" title="Apply to visible packages only" hidden=move ||dlc() && op!="reset"
+                            disabled=move ||p.blocked()||targets.with(Vec::is_empty)
+                            on:click=move |_|p.bulk(op,targets.get_untracked())>{label}</button>
                     }).collect_view() }
                 })}
             </div>
+            {move || {
+                let note = if p.draft.with(|d|d["expansion_unavailable"]==true) {
+                    super::worlds::DLC_UNAVAILABLE
+                } else if p.items.with(|items|items.is_empty()) {
+                    return None;
+                } else if !p.has_dlc() {
+                    "No DLC available. The host can supply a matching expansion installation with --expansion when starting the dashboard."
+                } else if dlc() {
+                    "Choose individual packages. Required dependencies will be shown for approval. Players need the expansion to join a game using its content."
+                } else {
+                    return None;
+                };
+                Some(view!{<div class="dlc-note">{note}</div>})
+            }}
             <div class="mod-grid">
                 <section class="mod-catalog">
                     <h3>"Installed mods"<span>{move ||if p.loading.get(){"Checking…".to_owned()}else{
@@ -170,7 +198,7 @@ pub(super) fn manager(vm: LiveVm, editor: Option<Generator>) -> impl IntoView {
                                 let heading=(bundled!=Some(group)).then(||{
                                     let label=if !group {
                                         "Community mods"
-                                    }else if p.items.with_untracked(|items|items.iter().any(|(id,rows)|id!="base"&&rows[0]["bundled"]==true)){
+                                    }else if p.has_dlc(){
                                         "Base game & installed DLC"
                                     }else{
                                         "Base game · No DLC installed"
@@ -193,7 +221,7 @@ pub(super) fn manager(vm: LiveVm, editor: Option<Generator>) -> impl IntoView {
             {move ||review(p)}
             <div class="pack-actions">
                 <small>{if p.primary{"Draft for a new server. The current game stays unchanged."}else{"Installed content · Read only"}}</small>
-                {editor.map(|g|view!{<button type="button" class="action" on:click=move |_|g.editing.set(false)>"Cancel"</button>})}
+                {editor.map(|g|view!{<button type="button" class="action" on:click=move |_|g.editing.set(None)>"Cancel"</button>})}
                 {p.primary.then(||view!{<button type="button" class="action confirm-pack" disabled=move ||!p.ready()||vm.creating_world.get() on:click=confirm>
                     {if editor.is_some(){"Confirm selection"}else{"Create server with these mods"}}
                 </button>})}

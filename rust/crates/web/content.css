@@ -18,6 +18,7 @@
 
 /* Installed content and the isolated new-server draft share one editor. */
 .pack-editor { grid-column:1/-1; min-width:0; display:grid; gap:12px; }
+.dlc-note { padding:10px 14px; background:var(--panel); box-shadow:var(--recess); border-left:4px solid var(--gold); }
 .pack-editor > .heading strong { color:var(--title); }
 .pack-tools, .pack-actions { background:var(--toolbar); padding:10px; box-shadow:var(--bevel); }
 .pack-tools input { flex:1 1 240px; }

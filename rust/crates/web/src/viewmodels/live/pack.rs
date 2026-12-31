@@ -66,6 +66,14 @@ impl Pack {
             "pack":self.draft.with_untracked(|d|d["pack"].clone())}));
     }
 
+    pub fn bulk(self, action: &str, visible: Vec<String>) {
+        if self.blocked() || visible.is_empty() {
+            return;
+        }
+        self.send(json!({"operation":"bulk","action":action,"visible":visible,
+            "pack":self.draft.with_untracked(|d|d["pack"].clone())}));
+    }
+
     pub fn send(self, mut data: Value) {
         if self.loading.get_untracked() || !self.vm.selected_server() {
             return;
@@ -95,7 +103,7 @@ impl Pack {
                     // Surface additional switches before applying them to the draft.
                     let cascade=matches!(data["operation"].as_str(),Some("disable"|"enable")) &&
                         changes(&data["pack"],&value["pack"]).len()>1;
-                    if cascade {self.pending.set(value)} else {self.draft.set(value)}
+                    if cascade || value["review"]==true {self.pending.set(value)} else {self.draft.set(value)}
                 }
                 Err(401|403)=>self.vm.denied(),
                 _=>self.error.set("Cannot read or validate this mod selection. Check installed packages and retry.".into()),
@@ -139,6 +147,14 @@ impl Pack {
                 .find(|r| r["version"] == pin)
                 .or_else(|| choices.last())
                 .cloned()
+        })
+    }
+
+    pub fn has_dlc(self) -> bool {
+        self.items.with(|items| {
+            items
+                .iter()
+                .any(|(id, rows)| id != "base" && rows[0]["bundled"] == true)
         })
     }
 

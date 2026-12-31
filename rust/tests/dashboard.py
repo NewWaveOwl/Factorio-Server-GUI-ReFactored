@@ -19,6 +19,7 @@ from playwright.sync_api import sync_playwright
 
 import dashboard_worlds
 import dashboard_content
+import dashboard_dlc
 import dashboard_host
 import dashboard_recovery
 import telemetry
@@ -40,7 +41,7 @@ def otp(key):
     return f"{number % 1000000:06}"
 
 
-class Dashboard(dashboard_content.Content, dashboard_worlds.ManagedWorlds,
+class Dashboard(dashboard_content.Content, dashboard_dlc.Expansion, dashboard_worlds.ManagedWorlds,
                 dashboard_host.HostedGame, unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -91,14 +92,14 @@ class Dashboard(dashboard_content.Content, dashboard_worlds.ManagedWorlds,
         client.headers.update({"Origin": self.base, "X-Refactored": "1"})
         return client
 
-    def post(self, client, action, expected=200, server=None, **fields):
-        url = f"{self.base}/api/v1/{server or self.a}/{action}"
+    def post(self, client, endpoint, expected=200, server=None, **fields):
+        url = f"{self.base}/api/v1/{server or self.a}/{endpoint}"
         result = client.post(url, json=fields, timeout=30)
         self.assertNotIn(SECRET, result.text)
         self.assertNotIn(str(self.root), result.text)
         if expected is None:
             return result.status_code
-        self.assertEqual(result.status_code, expected, (action, result.text[:100]))
+        self.assertEqual(result.status_code, expected, (endpoint, result.text[:100]))
         return result.json()
 
     def admin(self, server=None):

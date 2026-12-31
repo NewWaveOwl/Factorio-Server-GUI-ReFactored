@@ -62,8 +62,10 @@ impl Fingerprint {
     }
 }
 
-pub(super) fn game_data(root: &Path) -> Result<String> {
-    Ok(Tree::read(&files::directory(root, "install/data")?)?.key())
+pub(super) fn game_data(install: &Path) -> Result<String> {
+    let bin = Tree::read(&files::directory(install, "bin")?)?.key();
+    let data = Tree::read(&files::directory(install, "data")?)?.key();
+    Ok(format!("{bin}:{data}"))
 }
 
 fn managed(name: &str) -> bool {
@@ -128,7 +130,7 @@ impl Host {
                 .iter()
                 .filter_map(|f| f["name"].as_str().filter(|s| managed(s)))
                 .collect();
-            snapshot["worlds"] = json!({"choices":names,"primary":self.primary,"address":self.address,"next_port":self.next_port()});
+            snapshot["worlds"] = json!({"choices":names,"primary":self.primary,"expansion_unavailable":self.expansion.unavailable(),"address":self.address,"next_port":self.next_port()});
         }
         snapshot["storage_errors"] = json!(errors);
     }
@@ -194,9 +196,9 @@ impl Host {
             .prefix(".map-job-")
             .tempdir_in(&self.root)?;
         let version = receipt["version"].as_str().ok_or(Error::invalid(INVALID))?;
-        let (mods, mut key) = self.job_mods(data, tmp.path(), &receipt)?;
+        let install = self.job_install(data)?;
+        let (mods, mut key) = self.job_mods(data, &install, tmp.path(), &receipt)?;
         let mut generator = self.generator.lock().unwrap();
-        let install = files::directory(&self.root, "install")?;
         let memory = receipt["memory"]
             .as_u64()
             .and_then(|n| u32::try_from(n).ok())
@@ -212,11 +214,19 @@ impl Host {
             } else {
                 generator.declarations.clone()
             };
+            if op == "discover" && data["review_startup"] == true {
+                let rejected =
+                    crate::workshop::settings::incompatible_startup(&declared, &data["startup"])?;
+                if !rejected.is_empty() {
+                    *generator = Generator::default();
+                    return Ok(Job::Done(json!({"incompatible_startup":rejected})));
+                }
+            }
             crate::workshop::settings::startup(&mods, version, &declared, &data["startup"])?;
             key = Tree::read(&mods)?.key();
         }
         let fingerprint = Fingerprint {
-            data: game_data(&self.root)?,
+            data: game_data(&install)?,
             mods: key,
         };
         let generation = json!([
@@ -300,7 +310,7 @@ impl Host {
         if op == "preview" {
             generator.preview = None;
             let image = render(&engine, &run, scenario, code, &draft, &config)?;
-            if game_data(&self.root)? != fingerprint.data {
+            if game_data(&install)? != fingerprint.data {
                 *generator = Generator::default();
                 return Err(Error(409, "Game data changed during preview"));
             }
@@ -357,11 +367,18 @@ impl Host {
         if inputs(&self.root)? != receipt["inputs"] {
             return Err(Error(409, "Game inputs changed during generation"));
         }
-        if game_data(&self.root)? != fingerprint.data {
+        if game_data(&install)? != fingerprint.data {
             return Err(Error(409, "Game data changed during generation"));
         }
         if let Some(settings) = provision {
-            return self.create_child(settings, &receipt, &mods, &engine.world(), &fingerprint);
+            return self.create_child(
+                settings,
+                &receipt,
+                &install,
+                &mods,
+                &engine.world(),
+                &fingerprint,
+            );
         }
         let dir = files::directory(&self.root, "game/saves")?;
         let mut stage = tempfile::NamedTempFile::new_in(&dir)?;

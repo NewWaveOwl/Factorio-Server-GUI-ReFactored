@@ -241,6 +241,26 @@ fn properties(
 }
 
 #[cfg(feature = "dashboard")]
+pub(crate) fn incompatible_startup(declarations: &Value, edits: &Value) -> Check<Vec<String>> {
+    let changes = edits
+        .as_object()
+        .filter(|v| v.len() <= 128)
+        .ok_or(INVALID)?;
+    let mut remaining = changes.keys().collect::<std::collections::BTreeSet<_>>();
+    for group in declarations.as_object().ok_or(INVALID)?.values() {
+        for (name, decl) in group.as_object().ok_or(INVALID)? {
+            if decl["setting_type"] == "startup"
+                && let Some(value) = changes.get(name)
+                && encode(decl, value).is_ok()
+            {
+                remaining.remove(name);
+            }
+        }
+    }
+    Ok(remaining.into_iter().cloned().collect())
+}
+
+#[cfg(feature = "dashboard")]
 pub(crate) fn startup(
     dir: &Path,
     version: &str,

@@ -1,6 +1,7 @@
 //! One private host per state directory. Only stage reads the imported lab.
 //! Reopening never recopies a world or falls back to another server.
 mod content;
+mod edition;
 mod exchange;
 mod monitor;
 mod saved;
@@ -152,7 +153,8 @@ pub struct Host {
     game_name: Option<String>,
     children: Mutex<BTreeMap<String, servers::Slot>>,
     generator: Mutex<worlds::Generator>,
-    content: Mutex<Option<Arc<crate::workshop::installed::Installed>>>,
+    expansion: edition::Expansion,
+    content: Mutex<Option<content::CatalogCache>>,
     fleet: Fleet,
     monitor: monitor::Monitor,
     portal_gate: tokio::sync::Mutex<()>,
@@ -163,6 +165,7 @@ pub struct Host {
     autostart: bool,
 }
 struct HostOptions {
+    expansion: edition::Expansion,
     interval: u32,
     reports: bool,
     autostart: bool,
@@ -177,6 +180,7 @@ impl Host {
             reports: self.reports.is_some(),
             autostart: false,
             primary: false,
+            expansion: Default::default(),
             history: self.monitor.history.clone(),
         }
     }
@@ -196,6 +200,13 @@ impl Host {
         let (args, reports) = match args {
             [rest @ .., flag] if flag == "--save-reports" => (rest, true),
             _ => (args, false),
+        };
+        let (args, expansion) = match args {
+            [rest @ .., flag, path] if flag == "--expansion" => (
+                rest,
+                edition::Expansion::configure(&root, Path::new(path), &receipt)?,
+            ),
+            _ => (args, Default::default()),
         };
         let endpoint = match args {
             [] => None,
@@ -234,6 +245,7 @@ impl Host {
                 reports,
                 autostart,
                 primary: true,
+                expansion,
                 history: monitor::history(&root).await?,
             },
         )?;
@@ -294,6 +306,7 @@ impl Host {
             reports,
             autostart,
             primary,
+            expansion,
             history,
         } = options;
         let id = receipt["instance"]
@@ -332,6 +345,7 @@ impl Host {
             activated: endpoint.is_some(),
             game_name,
             primary,
+            expansion,
             address: receipt["endpoint"]
                 .as_str()
                 .ok_or(Error::invalid(INVALID))?
