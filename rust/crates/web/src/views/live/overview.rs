@@ -24,6 +24,15 @@ fn usage(vm: LiveVm) -> impl IntoView {
     }
 }
 
+pub(super) fn heading(vm: LiveVm) -> impl IntoView {
+    view! { {move ||vm.status.with(|status|view!{
+        <div class="heading"><h1>"Server overview"</h1>
+            {(status["source"]=="host").then(||view!{<span role="status">{super::shell::result(status)}</span>})}
+            {status["age"].as_u64().map(|age|view!{<span><Icon name="Clock"/>{format!("Updated {age}s ago")}</span>})}
+        </div>
+    })} }
+}
+
 pub(super) fn page(vm: LiveVm, data: &Value, status: &Value) -> impl IntoView + use<> {
     let server = &data["server"];
     let selected = text(server, "selected");
@@ -63,10 +72,6 @@ pub(super) fn page(vm: LiveVm, data: &Value, status: &Value) -> impl IntoView + 
         })
         .unwrap_or_else(|| "—".into());
     view! {
-        <div class="heading"><h1>"Server overview"</h1>
-            {(status["source"]=="host").then(||view!{<span role="status">{super::shell::result(status)}</span>})}
-            {status["age"].as_u64().map(|age|view!{<span><Icon name="Clock"/>{format!("Updated {age}s ago")}</span>})}
-        </div>
         <div class="metrics">
             <Metric label="Players" icon="Users" value=players unit=""/>
             <Metric label="Updates per second" icon="GaugeHigh1" value=metric(status,"ups") unit="UPS" meter=ups/>

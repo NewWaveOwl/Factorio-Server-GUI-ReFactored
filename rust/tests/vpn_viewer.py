@@ -181,7 +181,7 @@ class ViewerTests:
 
     def test_viewer_browser(self):
         self.stage_host()
-        self.host.extend((*self.listener(), *self.viewer))
+        self.host.extend(("--activate", "127.0.0.1:34197", *self.listener(), *self.viewer))
         local = self.launch_host()
         self.post(local, "member", current_password=SECRET, operation="create",
                   username="railadmin", role="admin", new_password="temporary", confirm="temporary")
@@ -197,6 +197,17 @@ class ViewerTests:
                 page.on("websocket", lambda ws: ws.on("framereceived", lambda frame: frames.append(frame)))
                 page.goto(links["viewer_link"])
                 page.get_by_role("heading", name="Server overview").wait_for()
+                expect(page.locator(".join-panel")).to_contain_text("127.0.0.1:34197")
+                # Intercept the HTTP fallback's real copy event before it reaches the OS.
+                page.evaluate("""document.addEventListener("copy", event => {
+                    event.preventDefault();
+                    window.invitation = document.querySelector(".clipboard-buffer").value;
+                })""")
+                page.get_by_role("button", name="Copy invitation").click()
+                invite = page.evaluate("window.invitation")
+                self.assertIn(links["viewer_link"], invite)
+                self.assertNotIn(links["admin_link"], invite)
+                self.assertIn("127.0.0.1:34197", invite)
                 expect(page.locator("input[type=password], form, .commands")).to_have_count(0)
                 self.assertEqual(page.context.cookies(), [])
                 admin = page.get_by_role("link", name="Admin sign in (HTTPS)")

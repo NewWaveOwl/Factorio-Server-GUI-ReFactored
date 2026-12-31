@@ -23,7 +23,13 @@ If a launch fails, **Failed** allows a switch back to the previous world once th
 
 ### Create a server
 
-From the primary server, use **+ Create server** in the server selector or **Saves & Backups**. Choose the current pack or vanilla in **Freeplay**. Select **Continue** to customize the map while the preview loads, then **Next** to supply a separate UDP port, player limit, memory cap, game password and dashboard owner credentials. The new server uses the same pinned Factorio installation version and inherits the primary bind address. Rehearsal stays on loopback. For an activated host, choose an unused UDP port accessible to your players on that interface. No firewall or VPN settings are changed.
+From the primary server, use **+ Create server** in the server selector or **Saves & Backups**. In **Freeplay**, choose **Current mods and settings**, **Vanilla (base game)** or **Manage mods & DLC**. You can also start from **Mods → Create server with these mods**. The editor changes a new-server draft only. An existing child shows its installed packages read-only.
+
+- **Vanilla** creates a fresh mod directory with only the base game enabled. Installed expansions are explicitly disabled.
+- **Manage mods & DLC** lists content from this installation. Search by name or author, filter installed packages and choose an installed version in **Mod details**. **Disable all** keeps base enabled. **Reset** restores the primary selection. Custom selections retain the copied mod files and startup settings, including disabled packages.
+- Review any extra dependencies or dependent packages before applying a switch. Resolve missing requirements, conflicts and version errors before **Confirm selection**. Changing the selection runs discovery again and invalidates the previous spawn preview. This workflow does not download packages or edit the active game.
+
+Select **Continue** to customize the map while the preview loads, then **Next** to supply a separate UDP port, player limit, memory cap, game password and dashboard owner credentials. The new server uses the same pinned Factorio installation version and inherits the primary bind address. Rehearsal stays on loopback. For an activated host, choose an unused UDP port accessible to your players on that interface. No firewall or VPN settings are changed.
 
 Choose **Create server**, sign into the new instance with its owner account and press **Start**. Each child has its own private account policy, copied installation, mod directory, settings, ownership marker, saves and backups. It starts stopped after a manager restart. The primary host alone honors the boot task’s autostart flag. Children use the same backup interval and save-report setting as the primary. Keep space for installation and mod copies. The primary supports up to 32 additional servers.
 

@@ -3,7 +3,12 @@ use crate::inspect::{Check, files};
 use flate2::read::DeflateDecoder;
 use rawzip::{CompressionMethod, ZipArchive};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, fs, io::Read, path::Path};
+use std::{
+    collections::BTreeMap,
+    fs,
+    io::Read,
+    path::{Path, PathBuf},
+};
 
 const INVALID: &str = "invalid installed mod metadata";
 const MISSING: &str = "missing or incompatible enabled mod dependency";
@@ -28,6 +33,33 @@ pub(crate) struct Info {
     pub(crate) factorio_version: String,
     #[serde(default)]
     pub(crate) dependencies: Vec<String>,
+    #[serde(
+        default,
+        deserialize_with = "display_text",
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub(crate) title: String,
+    #[serde(
+        default,
+        deserialize_with = "display_text",
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub(crate) author: String,
+    #[serde(
+        default,
+        deserialize_with = "display_text",
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub(crate) description: String,
+}
+
+// Optional display fields used to be ignored. Non-text author or localization
+// metadata must not stop a previously valid server from starting.
+fn display_text<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(serde_json::Value::deserialize(d)?
+        .as_str()
+        .unwrap_or_default()
+        .to_owned())
 }
 
 pub(crate) fn info_zip(file: &Path) -> Check<Info> {
@@ -117,28 +149,56 @@ pub(crate) fn dependency(text: &str, active: &BTreeMap<String, String>) -> Check
     Ok(())
 }
 
-pub fn active(game: &Path, mods: &Path, pinned: &str) -> Check<BTreeMap<String, String>> {
-    // Match the Go release selector against the pinned major.minor series.
-    let [major, minor, _] = version(pinned)?;
-    let series = format!("{major}.{minor}");
-    let list: List = files::json(mods, "mod-list.json", INVALID)?;
+#[cfg_attr(not(feature = "dashboard"), allow(dead_code))]
+pub(crate) struct Package {
+    pub path: PathBuf,
+    pub info: Info,
+    pub bundled: bool,
+}
+
+pub(crate) fn packages(game: &Path, mods: &Path) -> Check<Vec<Package>> {
     let mut available = Vec::new();
-    for directory in [game.join("data"), mods.to_owned()] {
+    for (bundled, directory) in [
+        (true, files::directory(game, "data")?),
+        (false, mods.to_owned()),
+    ] {
         for entry in fs::read_dir(&directory).map_err(|_| INVALID)? {
             let entry = entry.map_err(|_| INVALID)?;
             let name = entry.file_name().into_string().map_err(|_| INVALID)?;
             let path = files::resolve(&directory, &name)?.ok_or(INVALID)?;
-            if path.is_dir() && files::resolve(&path, "info.json")?.is_some() {
-                available.push(files::json::<Info>(&path, "info.json", INVALID)?)
+            let info = if path.is_dir() && files::resolve(&path, "info.json")?.is_some() {
+                files::json::<Info>(&path, "info.json", INVALID)?
             } else if path.is_file() && name.to_lowercase().ends_with(".zip") {
-                available.push(info_zip(&path)?)
-            }
+                info_zip(&path)?
+            } else {
+                continue;
+            };
+            available.push(Package {
+                path,
+                info,
+                bundled,
+            });
         }
     }
+    Ok(available)
+}
+
+pub fn active(game: &Path, mods: &Path, pinned: &str) -> Check<BTreeMap<String, String>> {
+    selected(&packages(game, mods)?, mods, pinned)
+}
+
+pub(crate) fn selected(
+    available: &[Package],
+    mods: &Path,
+    pinned: &str,
+) -> Check<BTreeMap<String, String>> {
+    let [major, minor, _] = version(pinned)?;
+    let series = format!("{major}.{minor}");
+    let list: List = files::json(mods, "mod-list.json", INVALID)?;
     let mut active = BTreeMap::new();
     let mut deps = Vec::new();
     for choice in list.mods.into_iter().filter(|c| c.enabled) {
-        let mut candidates = available.iter().filter(|m| {
+        let mut candidates = available.iter().map(|p| &p.info).filter(|m| {
             m.name == choice.name && choice.version.as_ref().is_none_or(|v| v == &m.version)
         });
         let info = candidates.next().ok_or(MISSING)?;

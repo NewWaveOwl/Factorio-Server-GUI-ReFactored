@@ -1,0 +1,213 @@
+//! Read-only view of one pinned installation. Reuse the workshop solver without
+//! giving the dashboard a workshop state file, download queue or apply command.
+use super::*;
+use std::collections::BTreeSet;
+
+pub(crate) struct Installed {
+    state: State,
+    defaults: Manifest,
+    rows: Vec<Value>,
+}
+
+impl Installed {
+    pub(crate) fn scan(
+        install: &Path,
+        directory: &Path,
+        pinned: &str,
+        thumbnail: Option<fn(PathBuf) -> Option<String>>,
+    ) -> Check<Self> {
+        let packages = mods::packages(install, directory)?;
+        let enabled = mods::selected(&packages, directory, pinned)?;
+        let mut state = State::default();
+        let mut game = Game {
+            directory: String::new(),
+            binary: String::new(),
+            digest: String::new(),
+            bundled: Map::new(),
+        };
+        let mut defaults = Manifest {
+            version: pinned.into(),
+            ..Default::default()
+        };
+        let mut rows = Vec::new();
+        let mut budget: usize = 4 * 1024 * 1024;
+        for mods::Package {
+            path,
+            info,
+            bundled,
+        } in packages
+        {
+            if bundled && info.name == "core" {
+                continue;
+            }
+            component(&info.name)?;
+            version(&info.version)?;
+            if info.name == "core" || state.library.len() + game.bundled.len() >= 2048 {
+                return Err(BAD);
+            }
+            let name = info.name.clone();
+            let v = info.version.clone();
+            let active = enabled.get(&name) == Some(&v);
+            let pin = defaults.mods.entry(name.clone()).or_insert(Pin {
+                version: v.clone(),
+                enabled: active,
+            });
+            if active || (!pin.enabled && mods::version(&v)? > mods::version(&pin.version)?) {
+                *pin = Pin {
+                    version: v.clone(),
+                    enabled: active,
+                };
+            }
+            if let Some(icon) = thumbnail {
+                let row = Self::row(&info, bundled, icon(path))?;
+                budget = budget.checked_sub(row.to_string().len()).ok_or(BAD)?;
+                rows.push(row);
+            }
+            if bundled {
+                if game.bundled.insert(name, info).is_some() {
+                    return Err(BAD);
+                }
+            } else if game.bundled.contains_key(&name)
+                || state
+                    .library
+                    .insert(
+                        format!("{name}@{v}"),
+                        Asset {
+                            info,
+                            digest: String::new(),
+                        },
+                    )
+                    .is_some()
+            {
+                return Err(BAD);
+            }
+        }
+        defaults.validate()?;
+        state.versions.insert(pinned.into(), game);
+        rows.sort_by_key(|r| {
+            (
+                !r["bundled"].as_bool().unwrap_or(false),
+                r["name"].to_string().to_lowercase(),
+                mods::version(r["version"].as_str().unwrap_or_default()).ok(),
+            )
+        });
+        Ok(Self {
+            state,
+            defaults,
+            rows,
+        })
+    }
+
+    fn row(info: &Info, bundled: bool, thumbnail: Option<String>) -> Check<Value> {
+        let mut row = serde_json::to_value(info).map_err(|_| BAD)?;
+        row["bundled"] = bundled.into();
+        if let Some(image) = thumbnail {
+            row["thumbnail"] = image.into();
+        }
+        Ok(row)
+    }
+
+    fn selection(&self, pins: &Value) -> Check<Manifest> {
+        let mut m = self.defaults.clone();
+        m.mods.values_mut().for_each(|pin| pin.enabled = false);
+        for (name, v) in pins.as_object().ok_or(BAD)? {
+            let pin = m.mods.get_mut(name).ok_or(BAD)?;
+            pin.enabled = true;
+            pin.version = v.as_str().ok_or(BAD)?.to_owned();
+            self.state.info(&m, name).ok_or(BAD)?;
+        }
+        if !m.mods.get("base").is_some_and(|p| p.enabled) {
+            return Err(BAD);
+        }
+        Ok(m)
+    }
+
+    fn disable(&self, m: &mut Manifest, name: &str) -> Check<()> {
+        if name == "base" {
+            return Err(BAD);
+        }
+        m.mods.get_mut(name).ok_or(BAD)?.enabled = false;
+        let mut removed = BTreeSet::from([name.to_owned()]);
+        loop {
+            let count = removed.len();
+            for (id, pin) in &m.mods {
+                if pin.enabled
+                    && self
+                        .state
+                        .info(m, id)
+                        .ok_or(BAD)?
+                        .dependencies
+                        .iter()
+                        .any(|rule| {
+                            let (dep, optional) = plan::target(rule);
+                            !optional && removed.contains(dep)
+                        })
+                {
+                    removed.insert(id.clone());
+                }
+            }
+            if removed.len() == count {
+                break;
+            }
+        }
+        for id in removed {
+            m.mods.get_mut(&id).ok_or(BAD)?.enabled = false;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn plan(&self, data: &Value) -> Check<Value> {
+        let op = data["operation"].as_str().ok_or(BAD)?;
+        let mut m = match op {
+            "current" | "all" | "base" => self.defaults.clone(),
+            _ => self.selection(&data["pack"])?,
+        };
+        match op {
+            "current" | "inspect" => {}
+            "all" | "base" => {
+                for (name, pin) in &mut m.mods {
+                    pin.enabled = op == "all" || name == "base";
+                }
+            }
+            "disable" => self.disable(&mut m, data["name"].as_str().ok_or(BAD)?)?,
+            "enable" => {
+                let name = data["name"].as_str().ok_or(BAD)?;
+                let pin = m.mods.get_mut(name).ok_or(BAD)?;
+                pin.version = data["version"].as_str().ok_or(BAD)?.to_owned();
+                pin.enabled = true;
+                self.state.info(&m, name).ok_or(BAD)?;
+                // Keep the requested switch visible even when no valid solution
+                // exists. The operator can then clear the reported conflict.
+                self.state.resolve(&mut m, &mut 256, 0);
+            }
+            _ => return Err(BAD),
+        }
+        let pack: Map<_> = m
+            .mods
+            .iter()
+            .filter(|(_, p)| p.enabled)
+            .map(|(n, p)| (n.clone(), &p.version))
+            .collect();
+        let mut result = json!({"pack":pack,"issues":self.state.issues(&m)});
+        if data["inventory"] == true {
+            result["items"] = json!(self.rows);
+            result["version"] = json!(m.version);
+        }
+        Ok(result)
+    }
+
+    pub(crate) fn list(&self, pins: &Value, original: Value) -> Check<Value> {
+        let m = self.selection(pins)?;
+        if !self.state.issues(&m).is_empty() {
+            return Err("Invalid mod selection");
+        }
+        let mut list = m.list(original.clone(), &self.state.versions[&m.version])?;
+        // Retain inactive records for packages no longer on disk.
+        for row in original["mods"].as_array().ok_or(BAD)? {
+            if row["enabled"] == false && !m.mods.contains_key(row["name"].as_str().ok_or(BAD)?) {
+                list["mods"].as_array_mut().ok_or(BAD)?.push(row.clone());
+            }
+        }
+        Ok(list)
+    }
+}

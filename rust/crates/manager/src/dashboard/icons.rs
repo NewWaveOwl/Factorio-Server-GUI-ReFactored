@@ -28,21 +28,32 @@ enum Package {
     Archive(zip::ZipArchive<File>, String),
 }
 
+pub(super) fn mod_thumbnail(path: PathBuf) -> Option<String> {
+    source(path)?.icon("thumbnail.png").and_then(thumbnail)
+}
+
 fn package(path: PathBuf) -> Option<(mods::Info, Package)> {
-    if path.is_dir() {
-        let info = files::json(&path, "info.json", "missing").ok()?;
-        Some((info, Package::Directory(path)))
+    let info = if path.is_dir() {
+        files::json(&path, "info.json", "missing").ok()?
     } else if path.extension()?.to_str()?.eq_ignore_ascii_case("zip") {
-        let info = mods::info_zip(&path).ok()?;
+        mods::info_zip(&path).ok()?
+    } else {
+        return None;
+    };
+    Some((info, source(path)?))
+}
+
+fn source(path: PathBuf) -> Option<Package> {
+    if path.is_dir() {
+        Some(Package::Directory(path))
+    } else {
         let zip = zip::ZipArchive::new(File::open(&path).ok()?).ok()?;
         let prefix = zip.file_names().find_map(|name| {
             name.strip_suffix("/info.json")
                 .filter(|dir| !dir.contains('/'))
                 .map(str::to_owned)
         })?;
-        Some((info, Package::Archive(zip, prefix)))
-    } else {
-        None
+        Some(Package::Archive(zip, prefix))
     }
 }
 

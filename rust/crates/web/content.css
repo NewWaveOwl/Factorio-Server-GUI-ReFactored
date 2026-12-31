@@ -1,0 +1,67 @@
+/* Connection information is separate from the administrator's web URL. */
+.join-panel, .copy-tools, .pack-tools, .pack-actions, .mod-identity {
+    display:flex; align-items:center; flex-wrap:wrap; gap:10px;
+}
+.join-panel {
+    grid-column:1/-1; padding:12px 16px; background:var(--panel); box-shadow:var(--bevel);
+    border-left:4px solid var(--gold); gap:16px;
+}
+.join-panel > img { width:26px; }
+.join-panel small, .mod-identity small, .pack-actions small { display:block; color:var(--muted); font:var(--caption); }
+.join-panel strong { font:500 20px var(--mono); color:var(--gold); user-select:all; }
+.join-panel b { font:var(--heading); }
+.join-name { flex:1 1 160px; padding-left:16px; border-left:1px solid var(--divider); }
+.clipboard-buffer { position:fixed; left:-9999px; top:0; }
+.copy-manually { flex-basis:100%; }
+.copy-manually textarea { width:100%; min-height:6em; }
+.generator .manage-pack { margin:0 10px 4px; max-width:calc(100% - 20px); }
+
+/* Installed content and the isolated new-server draft share one editor. */
+.pack-editor { grid-column:1/-1; min-width:0; display:grid; gap:12px; }
+.pack-editor > .heading strong { color:var(--title); }
+.pack-tools, .pack-actions { background:var(--toolbar); padding:10px; box-shadow:var(--bevel); }
+.pack-tools input { flex:1 1 240px; }
+.pack-actions small { flex:1 1 220px; font-size:16px; }
+.live .action.confirm-pack:enabled { background:#63b864; color:var(--ink); }
+.live .action.confirm-pack:enabled:hover { background:#8de78d; }
+.mod-grid { display:grid; gap:12px; grid-template-columns:minmax(0,2fr) minmax(300px,1fr); align-items:start; }
+.mod-catalog, .mod-info { background:var(--panel); box-shadow:var(--bevel); min-width:0; }
+.pack-editor h3 {
+    padding:10px 14px; margin:0; font:var(--heading); background:var(--panel-heading); color:var(--title);
+    display:flex; gap:10px; justify-content:space-between;
+}
+.mod-catalog h3 span { color:var(--muted); font:var(--caption); align-self:center; }
+.mod-rows { max-height:54vh; overflow:auto; background:var(--track); padding:4px; }
+.mod-rows h4 { color:var(--title); background:#333132; margin:0; padding:8px 12px; }
+.mod-entry { display:flex; gap:8px; align-items:center; padding-left:10px; background:var(--panel); box-shadow:var(--bevel); }
+.mod-entry.chosen { background:#574938; color:var(--gold); box-shadow:inset 3px 0 var(--gold),var(--bevel); }
+.mod-entry:hover { background:#63513b; }
+.mod-entry input { flex:none; cursor:pointer; }
+.mod-entry input:disabled { cursor:default; }
+.mod-pick b, .mod-identity div, .join-name, .join-panel strong, .mod-info li { overflow-wrap:anywhere; min-width:0; }
+.mod-entry .mod-pick > img, .mod-identity > img { filter:none; }
+.mod-entry .mod-pick {
+    display:grid; align-items:center; gap:10px; flex:1; grid-template-columns:24px minmax(0,1fr) 84px 72px;
+    color:inherit; text-align:left; font:inherit; background:transparent; border:0; min-width:0; cursor:pointer;
+    padding:10px 6px;
+}
+.mod-pick img, .mod-identity img { width:24px; height:24px; object-fit:contain; }
+.mod-pick span { color:var(--muted); font:var(--caption); }
+.mod-pick span.active { color:var(--green); }
+.mod-info { max-height:calc(54vh + 43px); overflow:auto; }
+.mod-info .mod-identity, .mod-info label, .mod-info p:not(:empty), .mod-rows p { margin:14px; }
+.mod-info .mod-identity { flex-wrap:nowrap; }
+.mod-info strong { color:var(--gold); font:700 22px var(--display); }
+.mod-info p:empty { display:none; }
+.mod-info li { font:var(--caption); }
+.live .pack-alert { color:var(--gold); background:#32291e; padding:10px 14px; max-height:30vh; overflow:auto; }
+.pack-alert button { margin:8px 8px 0 0; }
+@media(max-width:760px) {
+    .mod-grid { grid-template-columns:minmax(0,1fr); }
+    .mod-rows { max-height:38vh; }
+    .mod-entry .mod-pick { grid-template-columns:24px minmax(0,1fr) 56px; gap:6px; }
+    .mod-pick span:first-of-type { display:none; }
+    .join-name { border:0; padding-left:0; }
+    .pack-tools select { flex-basis:100%; }
+    .pack-editor .action, .join-panel .action { padding-inline:10px; }
+}

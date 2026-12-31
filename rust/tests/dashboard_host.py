@@ -12,7 +12,7 @@ from fixtures import SECRET, generate, write_json
 
 
 class HostedGame:
-    def stage_host(self, selection="Load Latest", reports=False):
+    def stage_host(self, selection="Load Latest", reports=False, content=None):
         from worlds import archive, pack
         source, lab = self.root / "source", self.root / "lab"
         generate(source)
@@ -26,6 +26,8 @@ class HostedGame:
         write_json(source / paths["version_dir"] / "data/server-settings.example.json", {})
         archive(source / paths["saves_dir"] / "Selected.zip")
         pack(source / paths["mods_dir"], False)
+        if content:
+            content(source / paths["version_dir"], source / paths["mods_dir"])
         if reports:
             from telemetry import publish
             publish(source / paths["mods_dir"], 600, 228)

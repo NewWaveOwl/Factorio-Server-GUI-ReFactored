@@ -1,5 +1,6 @@
 //! One private host per state directory. Only stage reads the imported lab.
 //! Reopening never recopies a world or falls back to another server.
+mod content;
 mod saved;
 mod servers;
 pub(crate) use servers::Job;
@@ -147,6 +148,7 @@ pub struct Host {
     address: String,
     children: Mutex<BTreeMap<String, servers::Slot>>,
     generator: Mutex<worlds::Generator>,
+    content: Mutex<Option<Arc<crate::workshop::installed::Installed>>>,
     fleet: Fleet,
     root: PathBuf,
     activity: Mutex<Activity>,
@@ -298,6 +300,7 @@ impl Host {
                 .into(),
             children: Mutex::default(),
             generator: Mutex::default(),
+            content: Mutex::default(),
             fleet,
             root,
             reports: reports.then(|| saved::Reports::new(memory)),

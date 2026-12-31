@@ -90,6 +90,10 @@ impl Host {
         let server = &mut snapshot["server"];
         server["import_selection"] = server["selected"].take();
         server["selected"] = selected.into();
+        // The rehearsal bind and HTTP listener are never game destinations.
+        if self.activated {
+            server["join_address"] = self.address.clone().into();
+        }
         let mut errors = Vec::new();
         for (key, path) in [("saves", "game/saves"), ("backups", "backups")] {
             let listing = files::directory(&self.root, path)
@@ -157,6 +161,9 @@ impl Host {
             return Err(Error::invalid(INVALID));
         }
         if op == "switch" {
+            if data.get("pack").is_some() || data["vanilla"] == true || data["new_server"] == true {
+                return Err(Error::DENIED);
+            }
             if data["previous"] != self.activity.lock().unwrap().selected {
                 return Err(Error(409, "Selection changed"));
             }
@@ -172,29 +179,12 @@ impl Host {
         let tmp = tempfile::Builder::new()
             .prefix(".map-job-")
             .tempdir_in(&self.root)?;
-        let mods = if vanilla {
-            let path = tmp.path().join("base-pack");
-            fs::create_dir(&path)?;
-            fs::write(
-                path.join("mod-list.json"),
-                br#"{"mods":[{"name":"base","enabled":true}]}"#,
-            )?;
-            path
-        } else {
-            files::directory(&self.root, "game/mods")?
-        };
+        let (mods, key) = self.job_mods(data, tmp.path(), &receipt)?;
         let fingerprint = Fingerprint {
             data: game_data(&self.root)?,
-            mods: if vanilla {
-                Tree::read(&mods)?.key()
-            } else {
-                receipt["inputs"]["mods"]
-                    .as_str()
-                    .ok_or(Error::invalid(INVALID))?
-                    .to_owned()
-            },
+            mods: key,
         };
-        let generation = json!([receipt["inputs"], fingerprint]);
+        let generation = json!([receipt["inputs"], fingerprint, data["pack"]]);
         let install = files::directory(&self.root, "install")?;
         let run = tmp.path().join("run");
         let memory = receipt["memory"]

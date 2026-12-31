@@ -1,6 +1,7 @@
 mod directory;
 use super::navigation::Page;
 pub mod generator;
+pub mod pack;
 mod trend;
 use crate::services::backend;
 use gloo_timers::future::TimeoutFuture;
@@ -63,6 +64,7 @@ pub struct LiveVm {
     pub status: RwSignal<Value>,
     pub trend: RwSignal<Trend>,
     pub map_catalog: RwSignal<Value>,
+    pub pack: RwSignal<Value>,
     pub panel: RwSignal<Value>,
     pub screen: RwSignal<Screen>,
     pub notice: RwSignal<String>,
@@ -91,6 +93,7 @@ impl LiveVm {
             status: RwSignal::new(Value::Null),
             trend: RwSignal::new(Trend::default()),
             map_catalog: RwSignal::new(Value::Null),
+            pack: RwSignal::new(Value::Null),
             panel: RwSignal::new(Value::Null),
             screen: RwSignal::new(Screen::Dashboard),
             notice: RwSignal::new(String::new()),
@@ -145,6 +148,7 @@ impl LiveVm {
         self.notice.set(String::new());
         self.panel.set(Value::Null);
         self.map_catalog.set(Value::Null);
+        self.pack.set(Value::Null);
         self.screen.set(screen);
     }
 
@@ -416,6 +420,11 @@ impl LiveVm {
     }
 
     pub fn world(self, operation: &str, mut input: Value) {
+        if self.screen.get_untracked() == Screen::NewServer
+            && self.pack.with_untracked(Value::is_object)
+        {
+            input["pack"] = self.pack.get_untracked();
+        }
         input["operation"] = operation.into();
         input["new_server"] = (self.screen.get_untracked() == Screen::NewServer).into();
         input["session_id"] = self.snapshot.with_untracked(|s| s["session_id"].clone());
@@ -424,6 +433,10 @@ impl LiveVm {
     }
 
     pub fn design(self, new_server: bool) {
+        self.design_with(new_server, Value::Null);
+    }
+
+    pub fn design_with(self, new_server: bool, pack: Value) {
         if self.busy.get_untracked() {
             return;
         }
@@ -432,6 +445,7 @@ impl LiveVm {
         } else {
             Screen::MapDesigner
         });
+        self.pack.set(pack);
         self.world("discover", json!({}));
     }
 

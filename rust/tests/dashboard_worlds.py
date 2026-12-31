@@ -332,9 +332,9 @@ class ManagedWorlds:
         self.assertEqual(creations, [False, True] if width == 1360 else [False])
         self.assertFalse(errors, errors)
 
-    def child_request(self, admin, name="Another"):
-        self.world(admin, "discover", new_server=True)
-        req = dict(**self.draft(name), new_server=True)
+    def child_request(self, admin, name="Another", **options):
+        self.world(admin, "discover", new_server=True, **options)
+        req = dict(**self.draft(name), new_server=True, **options)
         preview = self.world(admin, "preview", **req)
         info = self.post(admin, "snapshot")["worlds"]
         req.update(preview=preview["preview"], username="second", password=SECRET,

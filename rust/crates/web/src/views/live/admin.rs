@@ -4,25 +4,11 @@ use leptos::prelude::*;
 use serde_json::Value;
 
 fn share_link(label: &'static str, url: String) -> impl IntoView {
-    let message = RwSignal::new("");
-    let copy = url.clone();
-    let click = move |_| {
-        let promise = window().navigator().clipboard().write_text(&copy);
-        leptos::task::spawn_local_scoped_with_cancellation(async move {
-            message.set(
-                if wasm_bindgen_futures::JsFuture::from(promise).await.is_ok() {
-                    "Copied"
-                } else {
-                    "Select the link and copy it manually."
-                },
-            );
-        });
-    };
+    let copy = super::connection::copy_button(format!("Copy {label}"), url.clone());
     view! {
         <div class="share-link">
             <input aria-label=label readonly value=url on:click=move |e|{event_target::<web_sys::HtmlInputElement>(&e).select()}/>
-            <button type="button" class="action" on:click=click>{format!("Copy {label}")}</button>
-            <small role="status">{move ||message.get()}</small>
+            {copy}
         </div>
     }
 }

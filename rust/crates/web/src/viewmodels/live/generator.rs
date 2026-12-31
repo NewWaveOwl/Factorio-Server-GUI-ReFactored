@@ -5,6 +5,8 @@ pub struct Generator {
     pub vm: LiveVm,
     pub input: RwSignal<Value>,
     pub vanilla: RwSignal<bool>,
+    pub editing: RwSignal<bool>,
+    queued: RwSignal<bool>,
     pub auto: RwSignal<bool>,
     pub visible: RwSignal<bool>,
     pub preset: Memo<String>,
@@ -28,11 +30,14 @@ impl Generator {
     pub fn new(vm: LiveVm) -> Self {
         let input = RwSignal::new(Value::Null);
         let requested = RwSignal::new(Value::Null);
+        let queued = RwSignal::new(false);
         let this = Self {
             vm,
             input,
             requested,
             vanilla: RwSignal::new(false),
+            editing: RwSignal::new(false),
+            queued,
             auto: RwSignal::new(true),
             visible: RwSignal::new(true),
             preset: Memo::new(move |_| {
@@ -43,6 +48,7 @@ impl Generator {
             }),
             fresh: Memo::new(move |_| {
                 !vm.busy.get()
+                    && !queued.get()
                     && vm.panel.with(|v| v["preview"].is_string())
                     && input.with(|v| requested.with(|r| v == r))
             }),
@@ -67,10 +73,26 @@ impl Generator {
                 input.set(value);
             }
         });
+        // A new pack can be chosen while the engine is busy. Only the latest
+        // choice starts another discovery, after the previous job releases its slot.
+        Effect::new(move |_| {
+            if queued.get() && !vm.busy.get() {
+                queued.set(false);
+                vm.map_catalog.set(Value::Null);
+                vm.panel.set(Value::Null);
+                input.set(Value::Null);
+                vm.world("discover", json!({"vanilla":this.vanilla.get_untracked()}));
+            }
+        });
         // One engine job per host. Coalesce slider drags, including edits that
         // arrive while the engine is still rendering the preceding draft.
         Effect::new(move |_| {
-            if !this.auto.get() || vm.busy.get() || vm.map_catalog.with(Value::is_null) {
+            if !this.auto.get()
+                || this.editing.get()
+                || queued.get()
+                || vm.busy.get()
+                || vm.map_catalog.with(Value::is_null)
+            {
                 return;
             }
             let draft = input.get();
@@ -86,7 +108,11 @@ impl Generator {
     }
 
     pub fn preview(self) {
-        if self.vm.busy.get_untracked() || self.vm.map_catalog.with_untracked(Value::is_null) {
+        if self.editing.get_untracked()
+            || self.queued.get_untracked()
+            || self.vm.busy.get_untracked()
+            || self.vm.map_catalog.with_untracked(Value::is_null)
+        {
             return;
         }
         let data = self.input.get_untracked();
@@ -106,11 +132,13 @@ impl Generator {
         self.vm.world("preview", data);
     }
 
-    pub fn discover(self, vanilla: bool) {
+    pub fn choose(self, vanilla: bool, pack: Value) {
+        self.editing.set(false);
+        self.vm.pack.set(pack);
         self.vanilla.set(vanilla);
         self.vm.map_catalog.set(Value::Null);
         self.vm.panel.set(Value::Null);
-        self.vm.world("discover", json!({"vanilla":vanilla}));
+        self.queued.set(true);
     }
 
     pub fn randomize(self) {

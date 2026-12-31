@@ -2,6 +2,14 @@
 
 Use a disposable copy and private state directory. This opt-in build runs the Leptos UI, HTTP API and WebSocket service from one executable. The only persistent writes during use are to its own manager state. It cannot send game commands. The [static sample](crates/web/README.md) remains available separately.
 
+## Joining a hosted game
+
+On an activated host, select the server and open **Overview**. The **Server address · UDP** panel above the metrics shows the selected game's IP and port to viewers and administrators. Use **Copy IP** and paste it into Factorio under **Multiplayer → Connect to address**. Rehearsals and preview catalogs omit this panel.
+
+**Copy invitation** includes the game address, server name, Factorio version, available network and mod count, and a viewer link when HTTP sharing is enabled for this server. Share the game password separately. On HTTP the buttons try copying the selected text directly. If the browser refuses, select and copy the text displayed under the button.
+
+See [Create a server](WORLDS.md#create-a-server) to select installed mods and DLC for a new game.
+
 ## Build and start
 
 From `rust/` with the pinned toolchain, build the browser assets before the manager. Rebuild both after changing web sources.

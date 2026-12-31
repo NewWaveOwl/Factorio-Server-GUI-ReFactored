@@ -3,6 +3,8 @@ mod apply;
 mod archive;
 mod commands;
 mod http;
+#[cfg(feature = "dashboard")]
+pub(crate) mod installed;
 mod inventory;
 mod plan;
 mod portal;
