@@ -84,6 +84,7 @@ pub(super) fn panel(data: &Value) -> Option<impl IntoView + use<>> {
             <Icon name="NetworkWired"/>
             <div><small>"Server address · UDP"</small><strong>{address.clone()}</strong></div>
             <div class="join-name"><b>{name}</b><small>{if network.is_empty(){format!("Factorio {version}")}else{format!("Factorio {version} · {network}")}}</small></div>
+            <div class="join-world"><small>"Active world"</small><b>{text(server,"selected")}</b></div>
             <div class="copy-tools">
                 {copy_button("Copy IP".into(),address)}
                 {copy_button("Copy invitation".into(),lines.join("\n"))}

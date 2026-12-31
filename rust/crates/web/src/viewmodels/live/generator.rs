@@ -6,6 +6,9 @@ pub struct Generator {
     pub input: RwSignal<Value>,
     pub vanilla: RwSignal<bool>,
     pub editing: RwSignal<bool>,
+    pub dirty: RwSignal<bool>,
+    pub step: RwSignal<usize>,
+    pub scenario: RwSignal<String>,
     queued: RwSignal<bool>,
     pub auto: RwSignal<bool>,
     pub visible: RwSignal<bool>,
@@ -37,6 +40,13 @@ impl Generator {
             requested,
             vanilla: RwSignal::new(false),
             editing: RwSignal::new(false),
+            dirty: RwSignal::new(false),
+            step: RwSignal::new(if vm.screen.get_untracked() == Screen::NewServer {
+                0
+            } else {
+                2
+            }),
+            scenario: RwSignal::new(String::new()),
             queued,
             auto: RwSignal::new(true),
             visible: RwSignal::new(true),
@@ -69,6 +79,21 @@ impl Generator {
                 {
                     value = initial(&planet, seed(), this.vanilla.get_untracked());
                 }
+                let id = this.scenario.get_untracked();
+                if !id.is_empty() {
+                    if vm.map_catalog.with_untracked(|v| {
+                        v["scenarios"].as_array().is_some_and(|rows| {
+                            rows.iter()
+                                .any(|r| r["id"] == id && r["multiplayer"] == true)
+                        })
+                    }) {
+                        value["scenario"] = id.into();
+                    } else {
+                        vm.notice.set("Selected scenario unavailable with this pack. Choose a game type again.".into());
+                        this.scenario.set(String::new());
+                        this.step.set(0);
+                    }
+                }
                 requested.set(Value::Null);
                 input.set(value);
             }
@@ -87,7 +112,8 @@ impl Generator {
         // One engine job per host. Coalesce slider drags, including edits that
         // arrive while the engine is still rendering the preceding draft.
         Effect::new(move |_| {
-            if !this.auto.get()
+            if this.step.get() != 2
+                || !this.auto.get()
                 || this.editing.get()
                 || queued.get()
                 || vm.busy.get()
@@ -134,6 +160,10 @@ impl Generator {
 
     pub fn choose(self, vanilla: bool, pack: Value) {
         self.editing.set(false);
+        self.dirty.set(false);
+        if self.vm.pack.get_untracked() != pack {
+            self.vm.startup.set(Value::Null)
+        }
         self.vm.pack.set(pack);
         self.vanilla.set(vanilla);
         self.vm.map_catalog.set(Value::Null);

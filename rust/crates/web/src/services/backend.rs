@@ -42,7 +42,7 @@ pub async fn call(instance: &str, action: &str, input: &Value) -> Response {
     futures::pin_mut!(fetch);
     futures::select! {
         response=fetch.fuse()=>response,
-        _=TimeoutFuture::new(if action=="world"{360000}else{15000}).fuse()=>Err(0),
+        _=TimeoutFuture::new(match action{"world"=>360000,"portal"=>660000,_=>15000}).fuse()=>Err(0),
     }
 }
 

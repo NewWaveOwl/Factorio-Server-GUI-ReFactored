@@ -15,6 +15,9 @@ use trend::Trend;
 // Runtime player totals share the report's lifetime. A separate process
 // feed may supply its own count even when the game exporter is unavailable.
 fn clear_telemetry(status: &mut Value) {
+    if status["ups_source"] == "telemetry" {
+        status["ups"] = Value::Null;
+    }
     status["telemetry"] = Value::Null;
     if status["players_source"] == "telemetry" {
         status["players"] = Value::Null;
@@ -65,6 +68,7 @@ pub struct LiveVm {
     pub trend: RwSignal<Trend>,
     pub map_catalog: RwSignal<Value>,
     pub pack: RwSignal<Value>,
+    pub startup: RwSignal<Value>,
     pub panel: RwSignal<Value>,
     pub screen: RwSignal<Screen>,
     pub notice: RwSignal<String>,
@@ -94,6 +98,7 @@ impl LiveVm {
             trend: RwSignal::new(Trend::default()),
             map_catalog: RwSignal::new(Value::Null),
             pack: RwSignal::new(Value::Null),
+            startup: RwSignal::new(Value::Null),
             panel: RwSignal::new(Value::Null),
             screen: RwSignal::new(Screen::Dashboard),
             notice: RwSignal::new(String::new()),
@@ -149,6 +154,7 @@ impl LiveVm {
         self.panel.set(Value::Null);
         self.map_catalog.set(Value::Null);
         self.pack.set(Value::Null);
+        self.startup.set(Value::Null);
         self.screen.set(screen);
     }
 
@@ -282,6 +288,17 @@ impl LiveVm {
             self.trend.set(Trend::default());
             self.status.update(|status| {
                 status["state"] = json!("stale");
+                if status["source"] == "host" {
+                    for k in [
+                        "cpu_percent",
+                        "memory_mib",
+                        "players",
+                        "uptime_seconds",
+                        "ups",
+                    ] {
+                        status[k] = Value::Null;
+                    }
+                }
                 status["saved_report"] = Value::Null;
                 clear_telemetry(status);
             });
@@ -424,6 +441,12 @@ impl LiveVm {
             && self.pack.with_untracked(Value::is_object)
         {
             input["pack"] = self.pack.get_untracked();
+            if self
+                .startup
+                .with_untracked(|v| v.as_object().is_some_and(|m| !m.is_empty()))
+            {
+                input["startup"] = self.startup.get_untracked();
+            }
         }
         input["operation"] = operation.into();
         input["new_server"] = (self.screen.get_untracked() == Screen::NewServer).into();
@@ -457,7 +480,10 @@ impl LiveVm {
             self.just_created.set(true);
             return;
         }
-        if value["catalog"].is_object() {
+        if value["exchange"].is_string() {
+            self.panel
+                .update(|p| p["exported"] = value["exchange"].clone());
+        } else if value["catalog"].is_object() {
             self.map_catalog.set(value["catalog"].clone());
         } else if value["preview"].is_string() {
             self.panel.set(value);
@@ -516,7 +542,10 @@ impl LiveVm {
             // Finishing a world job rotates the revision. The next automatic
             // preview must not reuse the revision from the preceding job.
             if action == "world"
-                && matches!(data["operation"].as_str(), Some("preview" | "discover"))
+                && matches!(
+                    data["operation"].as_str(),
+                    Some("preview" | "discover" | "export")
+                )
             {
                 let sampled = client_ms();
                 let snapshot = backend::call(&id, "snapshot", &json!({})).await;
@@ -572,7 +601,7 @@ impl LiveVm {
                     let settings_error = status == 400
                         && data["operation"] == "create"
                         && data["new_server"] == true;
-                    if data["operation"] != "switch" && !settings_error {
+                    if data["operation"] != "switch" && data["operation"]!="export" && !settings_error {
                         self.panel.set(Value::Null);
                     }
                     if status == 409 && data["operation"] != "switch" {

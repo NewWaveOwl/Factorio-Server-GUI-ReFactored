@@ -1,7 +1,10 @@
 //! One private host per state directory. Only stage reads the imported lab.
 //! Reopening never recopies a world or falls back to another server.
 mod content;
+mod exchange;
+mod monitor;
 mod saved;
+mod scenarios;
 mod servers;
 pub(crate) use servers::Job;
 mod worlds;
@@ -146,10 +149,13 @@ pub struct Host {
     pub activated: bool,
     pub primary: bool,
     address: String,
+    game_name: Option<String>,
     children: Mutex<BTreeMap<String, servers::Slot>>,
     generator: Mutex<worlds::Generator>,
     content: Mutex<Option<Arc<crate::workshop::installed::Installed>>>,
     fleet: Fleet,
+    monitor: monitor::Monitor,
+    portal_gate: tokio::sync::Mutex<()>,
     root: PathBuf,
     activity: Mutex<Activity>,
     reports: Option<saved::Reports>,
@@ -282,6 +288,12 @@ impl Host {
             memory,
             endpoint,
         )?;
+        let settings: Value = files::json(&root, "game/server-settings.json", INVALID)?;
+        let game_name = settings["name"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && *s != "Isolated lab")
+            .map(str::to_owned);
         let selected = worlds::selection(&root)?;
         let mut fleet = Fleet::default();
         fleet.register(
@@ -293,6 +305,7 @@ impl Host {
         Ok(Arc::new(Self {
             id,
             activated: endpoint.is_some(),
+            game_name,
             primary,
             address: receipt["endpoint"]
                 .as_str()
@@ -302,6 +315,8 @@ impl Host {
             generator: Mutex::default(),
             content: Mutex::default(),
             fleet,
+            monitor: monitor::Monitor::new(memory),
+            portal_gate: Default::default(),
             root,
             reports: reports.then(|| saved::Reports::new(memory)),
             activity: Mutex::new(Activity {

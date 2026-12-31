@@ -10,7 +10,7 @@ use std::{
     ptr::{null, null_mut},
 };
 use windows_sys::Win32::{
-    Foundation::{HANDLE, INVALID_HANDLE_VALUE},
+    Foundation::{FILETIME, HANDLE, INVALID_HANDLE_VALUE},
     System::{Diagnostics::ToolHelp::*, JobObjects::*, ProcessStatus::*, Threading::*},
 };
 
@@ -147,6 +147,15 @@ pub(super) fn sample(process: &Process) -> io::Result<Resources> {
     // SAFETY: GetProcessMemoryInfo accepts the extended layout when cb is its full size.
     check(unsafe { GetProcessMemoryInfo(handle, (&raw mut info).cast(), info.cb) })?;
     Ok(Resources {
+        cpu_nanos: {
+            let [mut created, mut exit, mut kernel, mut user] = [FILETIME::default(); 4];
+            // SAFETY: the child owns a live process handle and four distinct writable FILETIMEs.
+            let ok =
+                unsafe { GetProcessTimes(handle, &mut created, &mut exit, &mut kernel, &mut user) };
+            let units =
+                |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
+            (ok != 0).then(|| (units(kernel) + units(user)) * 100)
+        },
         pid: process.child.id(),
         cap_mib: process
             .job

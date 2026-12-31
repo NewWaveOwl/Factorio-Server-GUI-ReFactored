@@ -1,5 +1,6 @@
 """Installed packages, new-server drafts and per-instance game invitations."""
 import json
+import time
 import zipfile
 
 from playwright.sync_api import expect, sync_playwright
@@ -28,7 +29,86 @@ def installed(game, mods):
     (mods / "mod-settings.dat").write_bytes(b"startup")
 
 
+def configured(game, mods):
+    installed(game, mods)
+    (mods / "mod-settings.dat").unlink()
+    write_json(mods / "settings.json", {"bool-setting": {
+        "lab-toggle": dict(type="bool-setting", name="lab-toggle", setting_type="startup", default_value=True)
+    }})
+    for name, multi in [("versus", True), ("solo", False)]:
+        path = game / "data/base/scenarios" / name
+        write_json(path / "description.json", {"multiplayer-compatible": multi})
+        (path / "control.lua").touch()
+
+
 class Content:
+    def test_scenario_and_settings(self):
+        self.stage_host(content=configured)
+        admin = self.launch_host()
+        config = dict(pack={"base": "2.1.28"}, new_server=True)
+        catalog = self.world(admin, "discover", **config)["catalog"]
+        self.assertEqual({row["id"] for row in catalog["scenarios"]}, {"base/solo", "base/versus"})
+        self.assertTrue(catalog["startup"][0]["value"])
+        for name in ["base/solo", "../versus", "base/nope"]:
+            self.world(admin, "preview", 400, scenario=name, **self.draft(), **config)
+        for invalid in [{"unknown": 1}, {"lab-toggle": "false"}]:
+            self.world(admin, "discover", 400, startup=invalid, **config)
+        startup = {"lab-toggle": False}
+        options = dict(pack=config["pack"], scenario="base/versus", startup=startup)
+        req = self.child_request(admin, **options)
+        self.world(admin, "create", 409, **dict(req, scenario=""))
+        instance = self.world(admin, "create", **req)["instance"]
+        folder = self.state / "servers" / instance / "game/mods"
+        self.assertIn(b"lab-toggle", (folder / "mod-settings.dat").read_bytes())
+        self.assertFalse((self.state / "game/mods/mod-settings.dat").exists())
+
+    def test_host_monitor(self):
+        import telemetry
+        self.stage_host()
+        admin = self.launch_host()
+        self.host_control(admin, "start", "running")
+        try:
+            folder = self.state / "game/script-output"
+            folder.mkdir(exist_ok=True)
+            for tick in [600, 1200]:
+                telemetry.publish(folder, tick, tick)
+                for _ in range(55):
+                    status = self.post(admin, "snapshot")["status"]
+                    if status.get("telemetry", {}).get("tick") == tick:
+                        break
+                    time.sleep(.1)
+                else:
+                    self.fail("no fresh host telemetry")
+            self.assertEqual(status["players"], 0)
+            self.assertGreater(status["memory_mib"], 0)
+            self.assertGreaterEqual(status["cpu_percent"], 0)
+            self.assertGreater(status["uptime_seconds"], 0)
+            self.assertGreater(status["ups"], 0)
+            time.sleep(6.1)
+            status = self.post(admin, "snapshot")["status"]
+            self.assertNotIn("ups", status)
+            self.assertEqual(status["players"], 0)
+        finally:
+            self.host_control(admin, "stop", "stopped")
+        self.assertNotIn("cpu_percent", self.post(admin, "snapshot")["status"])
+
+    def test_staged_portal_version(self):
+        self.stage_host(content=installed)
+        cache = self.state / "portal-cache"
+        cache.mkdir()
+        with zipfile.ZipFile(cache / "library_2.10.0.zip", "w") as out:
+            out.writestr("library_2.10.0/info.json", json.dumps(dict(name="library", version="2.10.0")))
+        admin = self.launch_host()
+        guest = self.client()
+        self.post(guest, "view")
+        self.post(guest, "portal", 403, operation="updates",
+                  session_id=self.post(guest, "snapshot")["session_id"])
+        self.post(admin, "portal", 403, operation="download", name="library", version="2.10.0",
+                  session_id=self.post(admin, "snapshot")["session_id"])
+        pins = dict(base="2.1.28", library="2.10.0")
+        child = self.world(admin, "create", **self.child_request(admin, pack=pins))["instance"]
+        self.assertTrue((self.state / "servers" / child / "game/mods/library_2.10.0.zip").is_file())
+        self.assertFalse((self.state / "game/mods/library_2.10.0.zip").exists())
     def test_pack_plan(self):
         self.stage_host(content=installed)
         admin = self.launch_host()
@@ -89,7 +169,7 @@ class Content:
         self.assertEqual(server["mods"], pins)
 
     def test_content_browser(self):
-        self.stage_host(content=installed)
+        self.stage_host(content=configured)
         self.host.extend(["--activate", "127.0.0.1:34197"])
         self.launch_host()
         with sync_playwright() as p:
@@ -132,6 +212,15 @@ class Content:
         button(page, "Sign out").click()
         sign_in(page)
         page.get_by_role("link", name="Mods", exact=True).click()
+        page.get_by_text("Mod Portal · Explore & updates", exact=True).click()
+        page.route("**/portal", lambda route: route.fulfill(json={"results": [
+            dict(name="library", version="3.0.0", title="Shared library", summary="Updated library")
+        ]}))
+        button(page, "Check updates").click()
+        button(page, "Stage release").click()
+        expect(page.get_by_label("Portal token")).to_be_visible()
+        button(page, "Dismiss").click()
+        page.get_by_text("Mod Portal · Explore & updates", exact=True).click()
         def toggle(name):
             return page.get_by_label("Enable " + name, exact=True)
         expect(toggle("base")).to_be_disabled()
@@ -161,6 +250,21 @@ class Content:
         search.fill("Pilot")
         expect(page.locator(".mod-entry")).to_have_count(1)
         start.click()
+        page.get_by_label("Server name", exact=True).fill("Custom Rail")
+        expect(button(page, "solo")).to_be_disabled()
+        button(page, "versus").click()
+        button(page, "Continue").click()
+        page.get_by_text("Startup settings", exact=True).click()
+        page.get_by_label("lab-toggle").uncheck()
+        expect(button(page, "Next")).to_be_disabled()
+        button(page, "Apply startup settings").click()
+        button(page, "Next").click()
+        page.get_by_text("Scenario save verified").wait_for()
+        expect(page.get_by_role("img", name="Generated terrain preview")).to_be_hidden()
+        button(page, "Back").click()
+        button(page, "Back").click()
+        button(page, "Freeplay").click()
+        button(page, "Continue").click()
         expect(page.locator(".pack-list")).to_contain_text("frontier")
         expect(page.get_by_label("Mod pack")).to_have_value("custom")
         button(page, "Manage mods & DLC").click()
@@ -173,4 +277,24 @@ class Content:
                                  and req.post_data_json.get("pack") == {"base": "2.1.28"}):
             button(page, "Confirm selection").click()
         expect(page.locator(".pack-list")).to_have_text("base")
+        page.get_by_text("Mod packs", exact=True).click()
+        page.get_by_label("Pack name").fill("Core")
+        button(page, "Save pack").click()
+        button(page, "Export pack").click()
+        manifest = page.get_by_label("Pack manifest").input_value()
+        self.assertEqual(json.loads(manifest)["pack"], {"base": "2.1.28"})
+        page.get_by_label("Pack manifest").fill(json.dumps(dict(json.loads(manifest),
+                                                         pack={"base": "2.1.28", "orbits": "2.1.28"})))
+        button(page, "Import pack").click()
+        expect(page.locator(".pack-list")).to_contain_text("orbits")
+        button(page, "Load").click()
+        expect(page.locator(".pack-list")).to_have_text("base")
+        button(page, "Next").click()
+        page.get_by_role("img", name="Generated terrain preview").wait_for()
+        page.get_by_text("Map exchange string", exact=True).click()
+        button(page, "Export preview string").click()
+        button(page, "Copy exchange string").wait_for()
+        page.get_by_label("Map exchange string").fill(">>>Zml4dHVyZQ==<<<")
+        button(page, "Import string").click()
+        expect(button(page, "Next")).to_be_enabled(timeout=12000)
         self.assertEqual(errors, [])

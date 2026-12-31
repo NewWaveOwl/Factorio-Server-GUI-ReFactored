@@ -7,9 +7,9 @@ mod http;
 pub(crate) mod installed;
 mod inventory;
 mod plan;
-mod portal;
+pub(crate) mod portal;
 mod saves;
-mod settings;
+pub(crate) mod settings;
 mod versions;
 
 use crate::{

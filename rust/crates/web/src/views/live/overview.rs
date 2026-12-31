@@ -79,6 +79,15 @@ pub(super) fn page(vm: LiveVm, data: &Value, status: &Value) -> impl IntoView + 
             <Metric label="Memory" icon="Memory" value=metric(status,"memory_mib") unit="MiB"/>
             <Metric label="Save size" icon="HardDrive1" value=mib unit="MiB" note=save.map(|s|if s["name"]==server["selected"]{"Selected".to_owned()}else{"Latest".into()})/>
         </div>
+        { (status["source"]=="host" && status["state"]=="running").then(||view!{
+            <div class="monitor-line">
+                {status["uptime_seconds"].as_u64().map(|s|format!("Uptime {}h {:02}m {:02}s",s/3600,s/60%60,s%60))}
+                <span>{status["memory_limit_mib"].as_u64().filter(|v|*v!=0).map_or("No memory cap".into(),|m|format!("Limit {m} MiB"))}</span>
+                <span>{if status["players"].is_number(){"RCON online"}else{"Waiting for player count"}}</span>
+                <span>{if status["ups"].is_number(){"UPS from live game ticks"}else{"UPS needs two fresh telemetry readings"}}</span>
+                {status["cpu_percent"].is_null().then_some("Waiting for process samples")}
+            </div>
+        })}
         <div class="overview">
             <div class="stack">
                 {usage(vm)}

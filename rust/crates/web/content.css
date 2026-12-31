@@ -65,3 +65,33 @@
     .pack-tools select { flex-basis:100%; }
     .pack-editor .action, .join-panel .action { padding-inline:10px; }
 }
+
+/* New server configuration shares the same bevels and spacing as the map generator. */
+.wizard-track,.monitor-line { display:flex; flex-wrap:wrap; gap:4px; background:var(--track); padding:5px; }
+.monitor-line { grid-column:1/-1; gap:16px; color:var(--muted); padding:10px 14px; }
+.wizard-track span { flex:auto; text-align:center; padding:8px; background:var(--panel); color:var(--muted); font:var(--heading); }
+.wizard-track .current,.mode-select button.chosen { color:#211909; background:var(--gold); }
+.mode-select { display:grid; grid-template-columns:minmax(200px,1fr) 2fr; gap:10px; margin-top:6px; }
+.mode-select aside, .mode-select section,.setup-card { background:var(--panel); box-shadow:var(--bevel); min-width:0; overflow-wrap:anywhere; }
+.mode-select section { display:flex; flex-direction:column; gap:16px; padding:20px; }
+.mode-select aside h3,.mode-select button { display:block; width:100%; text-align:left; padding:10px; }
+.mode-select button { cursor:pointer; background:var(--track); color:inherit; border:0; box-shadow:var(--bevel); font:inherit; }
+.mode-select button:hover:enabled { background:#eda337; color:#211909; }
+.mode-select button:disabled { color:#aaa; cursor:default; }
+.mode-select section p { white-space:pre-line; }
+.generator .mode-select section h2 { font-size:24px; }
+.live .setup-card { display:grid; gap:10px; padding:12px; margin-block:6px; }
+.setup-card summary { cursor:pointer; color:var(--title); font:var(--heading); }
+.setup-card summary ~ * { margin-top:10px; }
+.setup-card textarea { min-height:64px; width:100%; background:var(--track); color:inherit; padding:8px; }
+.setup-card label { display:grid; grid-template-columns:1fr minmax(90px,40%); align-items:center; gap:10px; }
+.setup-card button { margin-right:6px; max-width:100%; }
+.review img { width:min(100%,420px); justify-self:center; image-rendering:pixelated; }
+.portal-results { max-height:38vh; overflow:auto; }
+.portal-results > div { background:var(--track); padding:12px; border-bottom:1px solid var(--divider); }
+.generator .workspace > div { min-width:0; }
+@media(max-width:760px) {
+    .mode-select { grid-template-columns:minmax(0,1fr); }
+    .wizard-track span { font-size:14px; padding:4px; }
+    .generator .setup-card button { white-space:normal; height:auto; min-height:34px; }
+}

@@ -14,12 +14,14 @@ pub struct Pack {
     pub query: RwSignal<String>,
     pub filter: RwSignal<String>,
     pub primary: bool,
+    pub portal: RwSignal<Value>,
 }
 
 impl Pack {
     pub fn new(vm: LiveVm, vanilla: bool) -> Self {
         let this = Self {
             vm,
+            portal: RwSignal::new(Value::Null),
             items: RwSignal::new(BTreeMap::new()),
             draft: RwSignal::new(Value::Null),
             pending: RwSignal::new(Value::Null),
@@ -64,7 +66,7 @@ impl Pack {
             "pack":self.draft.with_untracked(|d|d["pack"].clone())}));
     }
 
-    fn send(self, mut data: Value) {
+    pub fn send(self, mut data: Value) {
         if self.loading.get_untracked() || !self.vm.selected_server() {
             return;
         }
@@ -97,6 +99,33 @@ impl Pack {
                 }
                 Err(401|403)=>self.vm.denied(),
                 _=>self.error.set("Cannot read or validate this mod selection. Check installed packages and retry.".into()),
+            }
+        });
+    }
+
+    pub fn portal_request(self, mut data: Value) {
+        if self.blocked() {
+            return;
+        }
+        let vm = self.vm;
+        let epoch = vm.epoch.get_untracked();
+        let id = vm.instance.get_untracked();
+        data["session_id"] = vm.snapshot.with_untracked(|s| s["session_id"].clone());
+        self.portal
+            .set(json!({"message":"Contacting the Factorio Mod Portal…"}));
+        self.loading.set(true);
+        spawn_local_scoped_with_cancellation(async move {
+            let result = backend::call(&id, "portal", &data).await;
+            if !vm.current(epoch) || self.loading.try_set(false).is_some() {
+                return;
+            }
+            match result {
+                Ok(v) if v["downloaded"].is_string()=>{
+                    self.portal.set(json!({"message":"Download verified. Select the package or version in the draft below."}));
+                    self.send(json!({"operation":"inspect","inventory":true,"pack":self.draft.with_untracked(|v|v["pack"].clone())}));
+                }
+                Ok(v)=>self.portal.set(v),
+                Err(_)=>self.portal.set(json!({"message":"Portal request failed. Check the mod ID, account, version and server connectivity."}))
             }
         });
     }

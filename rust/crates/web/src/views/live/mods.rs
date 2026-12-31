@@ -1,3 +1,4 @@
+mod portal;
 use super::*;
 use crate::viewmodels::live::{
     generator::Generator,
@@ -143,6 +144,7 @@ pub(super) fn manager(vm: LiveVm, editor: Option<Generator>) -> impl IntoView {
     view! {
         <section class="pack-editor">
             <div class="heading"><h1>"Mod manager"</h1><strong>{format!("Factorio {version}")}</strong></div>
+            {portal::panel(vm,p)}
             <div class="pack-tools">
                 <input type="search" aria-label="Search installed mods" placeholder="Search installed mods" on:input=move |ev|p.query.set(event_target_value(&ev).to_lowercase())/>
                 <select aria-label="Filter mods" on:change=move |ev|p.filter.set(event_target_value(&ev))>

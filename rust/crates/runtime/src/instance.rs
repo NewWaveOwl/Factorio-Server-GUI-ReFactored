@@ -229,6 +229,39 @@ impl Instance {
         )
     }
 
+    /// Convert a selected package scenario offline. The scenario owns terrain.
+    pub fn convert_scenario(&self, id: &str) -> io::Result<()> {
+        if id.split('/').count() != 2
+            || id.split('/').any(|s| {
+                s.is_empty()
+                    || s.starts_with('-')
+                    || !s
+                        .chars()
+                        .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | ' '))
+            })
+        {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        self.run_generator(
+            Lease::reserve(self, "scenario")?,
+            self.command().arg("--scenario2map").arg(id),
+        )?;
+        let output = self.root.join("saves").join(format!("{id}.zip"));
+        crate::publication::regular(&output)?;
+        save_archive::validate_publication(&output).map_err(io::Error::other)?;
+        fs::rename(output, self.world())
+    }
+
+    pub fn generate_exchange(&self, code: &str, preview: Option<&str>) -> io::Result<()> {
+        let mut cmd = self.map_command(None, preview, None)?;
+        cmd.arg("--exchange-string").arg(code);
+        self.run_generator(Lease::reserve(self, "exchange")?, &mut cmd)?;
+        if preview.is_none() {
+            save_archive::validate_publication(&self.world()).map_err(io::Error::other)?;
+        }
+        Ok(())
+    }
+
     /// Load an isolated save offline. The report mod samples on initialization,
     /// before the benchmark advances the first tick. Never open a game port.
     pub fn sample_save(&self) -> io::Result<()> {

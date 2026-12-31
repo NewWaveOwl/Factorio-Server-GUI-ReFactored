@@ -48,7 +48,7 @@ pub(super) fn pane(g: Generator) -> impl IntoView {
                 }}
             </div>
             <div class="spawn-view" node_ref=viewport class:zoomed=move ||zoom.get()>
-                {move ||vm.panel.with(|v|v["image"].as_str().map(|src|view!{
+                {move ||vm.panel.with(|v|v["image"].as_str().filter(|_|g.fresh.get()).map(|src|view!{
                     <button class="zoom-map" type="button" aria-label="Toggle map zoom" aria-pressed=move ||zoom.get().to_string()
                         on:click=toggle>
                         <img class="map-image" alt="Generated terrain preview" src=src.to_owned()/>

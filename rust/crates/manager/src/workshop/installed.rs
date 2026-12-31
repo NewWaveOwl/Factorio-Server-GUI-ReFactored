@@ -7,6 +7,7 @@ pub(crate) struct Installed {
     state: State,
     defaults: Manifest,
     rows: Vec<Value>,
+    staged: Map<PathBuf>,
 }
 
 impl Installed {
@@ -14,10 +15,29 @@ impl Installed {
         install: &Path,
         directory: &Path,
         pinned: &str,
+        cache: Option<&Path>,
         thumbnail: Option<fn(PathBuf) -> Option<String>>,
     ) -> Check<Self> {
-        let packages = mods::packages(install, directory)?;
+        let mut packages = mods::packages(install, directory)?;
         let enabled = mods::selected(&packages, directory, pinned)?;
+        let mut staged = Map::new();
+        if let Some(dir) = cache {
+            for (file, path) in inventory::entries(dir)? {
+                if !file.ends_with(".zip") {
+                    continue;
+                }
+                let info = mods::info_zip(&path)?;
+                if file != format!("{}_{}.zip", info.name, info.version) {
+                    return Err(BAD);
+                }
+                staged.insert(format!("{}@{}", info.name, info.version), path.clone());
+                packages.push(mods::Package {
+                    path,
+                    info,
+                    bundled: false,
+                });
+            }
+        }
         let mut state = State::default();
         let mut game = Game {
             directory: String::new(),
@@ -95,6 +115,7 @@ impl Installed {
             state,
             defaults,
             rows,
+            staged,
         })
     }
 
@@ -194,6 +215,40 @@ impl Installed {
             result["version"] = json!(m.version);
         }
         Ok(result)
+    }
+
+    pub(crate) fn copy_staged(&self, pins: &Value, to: &Path) -> Check<()> {
+        for (id, v) in pins.as_object().ok_or(BAD)? {
+            if let Some(file) = self.staged.get(&format!("{id}@{}", v.as_str().ok_or(BAD)?)) {
+                let target = to.join(file.file_name().ok_or(BAD)?);
+                let mut output = fs::File::create_new(&target).map_err(|_| IO)?;
+                io::copy(&mut fs::File::open(file).map_err(|_| IO)?, &mut output)
+                    .map_err(|_| IO)?;
+                if digest(file)? != digest(&target)? {
+                    return Err(BAD);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn contains(&self, name: &str, v: &str) -> bool {
+        self.state.versions[&self.defaults.version]
+            .bundled
+            .contains_key(name)
+            || self.state.library.contains_key(&format!("{name}@{v}"))
+    }
+    pub(crate) fn community(&self) -> Map<String> {
+        self.defaults
+            .mods
+            .iter()
+            .filter(|(name, _)| {
+                !self.state.versions[&self.defaults.version]
+                    .bundled
+                    .contains_key(*name)
+            })
+            .map(|(name, pin)| (name.clone(), pin.version.clone()))
+            .collect()
     }
 
     pub(crate) fn list(&self, pins: &Value, original: Value) -> Check<Value> {
