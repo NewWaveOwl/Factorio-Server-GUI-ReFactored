@@ -29,6 +29,58 @@ fn seed() -> u32 {
     (web_sys::js_sys::Math::random() * 4294967296.) as u32
 }
 
+// Rediscovery invalidates the preview token. Keep the operator's draft when
+// its controls are still supported, even if the selected package list changed.
+fn reconcile(input: &mut Value, catalog: &Value, vanilla: bool) -> bool {
+    let Some(planets) = catalog["planets"].as_object() else {
+        return false;
+    };
+    let Some(fallback) = planets
+        .keys()
+        .find(|k| *k == "nauvis")
+        .or_else(|| planets.keys().next())
+    else {
+        return false;
+    };
+    if input.is_null() {
+        *input = initial(fallback, seed(), vanilla);
+        return false;
+    }
+    input["vanilla"] = vanilla.into();
+    let mut changed = false;
+    if input["draft"]["planet"]
+        .as_str()
+        .is_none_or(|p| !planets.contains_key(p))
+    {
+        input["draft"]["planet"] = fallback.clone().into();
+        changed = true;
+    }
+    if input["preset"]
+        .as_str()
+        .is_some_and(|p| catalog["presets"][p].is_null())
+    {
+        input.as_object_mut().unwrap().remove("preset");
+        changed = true;
+    }
+    let controls = &planets[input["draft"]["planet"].as_str().unwrap()];
+    if let Some(entries) = input["draft"]["settings"]["autoplace_controls"].as_object_mut() {
+        entries.retain(|name, control| {
+            if controls[name].is_null() {
+                changed = true;
+                return false;
+            }
+            if controls[name] == false
+                && let Some(fields) = control.as_object_mut()
+            {
+                changed |= fields.remove("richness").is_some();
+                return !fields.is_empty();
+            }
+            true
+        });
+    }
+    changed
+}
+
 impl Generator {
     pub fn new(vm: LiveVm) -> Self {
         let input = RwSignal::new(Value::Null);
@@ -64,20 +116,13 @@ impl Generator {
             }),
         };
         Effect::new(move |_| {
-            let planet = vm.map_catalog.with(|c| {
-                let list = c["planets"].as_object()?;
-                if list.contains_key("nauvis") {
-                    Some("nauvis".to_owned())
-                } else {
-                    list.keys().next().cloned()
-                }
-            });
-            if let Some(planet) = planet {
+            if vm.map_catalog.with(|c| c["planets"].is_object()) {
                 let mut value = input.get_untracked();
-                if value["draft"]["planet"] != planet
-                    || value["vanilla"] != this.vanilla.get_untracked()
+                if vm
+                    .map_catalog
+                    .with_untracked(|c| reconcile(&mut value, c, this.vanilla.get_untracked()))
                 {
-                    value = initial(&planet, seed(), this.vanilla.get_untracked());
+                    vm.notice.set("Some terrain options are unavailable with this pack. Review the updated settings.".into());
                 }
                 let id = this.scenario.get_untracked();
                 if !id.is_empty() {
@@ -91,6 +136,7 @@ impl Generator {
                     } else {
                         vm.notice.set("Selected scenario unavailable with this pack. Choose a game type again.".into());
                         this.scenario.set(String::new());
+                        value.as_object_mut().unwrap().remove("scenario");
                         this.step.set(0);
                     }
                 }
@@ -105,7 +151,6 @@ impl Generator {
                 queued.set(false);
                 vm.map_catalog.set(Value::Null);
                 vm.panel.set(Value::Null);
-                input.set(Value::Null);
                 vm.world("discover", json!({"vanilla":this.vanilla.get_untracked()}));
             }
         });
@@ -206,4 +251,28 @@ impl Generator {
         }
         self.input.set(data);
     }
+}
+
+#[test]
+fn rediscovery_preserves_compatible_draft_settings() {
+    let mut draft = initial("nauvis", 321987, false);
+    draft["draft"]["settings"]["width"] = 512.into();
+    draft["draft"]["settings"]["autoplace_controls"] = json!({"coal":{"richness":2,"size":3}});
+    draft["preset"] = "rail".into();
+    draft["exchange"] = "custom".into();
+    let catalog = json!({"planets":{"nauvis":{"coal":true}},"presets":{"rail":{}}});
+    let original = draft.clone();
+    assert!(!reconcile(&mut draft, &catalog, false));
+    assert_eq!(draft, original);
+    assert!(reconcile(
+        &mut draft,
+        &json!({"planets":{"nauvis":{"coal":false}}}),
+        false
+    ));
+    assert_eq!(
+        draft["draft"]["settings"]["autoplace_controls"],
+        json!({"coal":{"size":3}})
+    );
+    assert_eq!(draft["draft"]["settings"]["seed"], 321987);
+    assert!(draft.get("preset").is_none());
 }

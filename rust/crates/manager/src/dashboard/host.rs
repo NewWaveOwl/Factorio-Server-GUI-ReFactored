@@ -162,8 +162,26 @@ pub struct Host {
     interval: Duration,
     autostart: bool,
 }
+struct HostOptions {
+    interval: u32,
+    reports: bool,
+    autostart: bool,
+    primary: bool,
+    history: monitor::SharedHistory,
+}
+
 impl Host {
-    pub fn open(
+    fn child_options(&self) -> HostOptions {
+        HostOptions {
+            interval: self.interval.as_secs() as u32,
+            reports: self.reports.is_some(),
+            autostart: false,
+            primary: false,
+            history: self.monitor.history.clone(),
+        }
+    }
+
+    pub async fn open(
         root: &Path,
         store: &store::Store,
         interval: u32,
@@ -211,10 +229,13 @@ impl Host {
             root.clone(),
             &receipt,
             endpoint,
-            interval,
-            reports,
-            autostart,
-            true,
+            HostOptions {
+                interval,
+                reports,
+                autostart,
+                primary: true,
+                history: monitor::history(&root).await?,
+            },
         )?;
         let mut ports = BTreeMap::new();
         for port in store
@@ -266,11 +287,15 @@ impl Host {
         root: PathBuf,
         receipt: &Value,
         endpoint: Option<SocketAddrV4>,
-        interval: u32,
-        reports: bool,
-        autostart: bool,
-        primary: bool,
+        options: HostOptions,
     ) -> Result<Arc<Self>> {
+        let HostOptions {
+            interval,
+            reports,
+            autostart,
+            primary,
+            history,
+        } = options;
         let id = receipt["instance"]
             .as_str()
             .ok_or(Error::invalid(INVALID))?
@@ -315,7 +340,7 @@ impl Host {
             generator: Mutex::default(),
             content: Mutex::default(),
             fleet,
-            monitor: monitor::Monitor::new(memory),
+            monitor: monitor::Monitor::new(memory, history),
             portal_gate: Default::default(),
             root,
             reports: reports.then(|| saved::Reports::new(memory)),

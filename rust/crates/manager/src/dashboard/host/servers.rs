@@ -50,10 +50,7 @@ impl Host {
             root,
             &child,
             self.activated.then_some(address),
-            self.interval.as_secs() as u32,
-            self.reports.is_some(),
-            false,
-            false,
+            self.child_options(),
         )
     }
 
@@ -92,8 +89,11 @@ impl Host {
         let address = self.child_address(port)?;
         {
             let children = self.children.lock().unwrap();
-            if children.len() >= 32 || children.values().any(|slot| slot.port == port) {
-                return Err(Error(409, "Server limit or port already in use"));
+            if children.len() >= 32 {
+                return Err(Error(409, "Server limit reached"));
+            }
+            if children.values().any(|slot| slot.port == port) {
+                return Err(Error::PORT_BUSY);
             }
         }
         let cap = data["memory"]
@@ -200,10 +200,7 @@ impl Host {
             root,
             &receipt,
             self.activated.then_some(address),
-            self.interval.as_secs() as u32,
-            self.reports.is_some(),
-            false,
-            false,
+            self.child_options(),
         )?;
         let instance = catalog::Instance {
             summary: catalog::Summary::child(name, version.into(), port, active),

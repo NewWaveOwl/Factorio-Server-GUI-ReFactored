@@ -113,6 +113,10 @@ The integration suite needs the debug binaries and examples built above. It cove
 
 ## Hosted monitoring and acceptance
 
+Hosted games use the same production history collector as runtime bindings. Rates appear after two comparable statistics readings for that server and launch. Each new process starts a separate series. A heartbeat written by the previous game during shutdown cannot supply player positions or counters for the new game.
+
+Process readings expire six seconds after sampling, including network delay. If running status also expires, the browser shows **Stale** until it receives a fresh update.
+
 An active host polls each supervised game once every two seconds, independently of connected browsers. Overview reports resident memory, the configured cap, uptime and game CPU as a share of available logical CPUs. CPU requires two samples. The player count comes from the authenticated loopback RCON query. UPS is an estimate from consecutive fresh game tick readings and requires the [optional exporter](TELEMETRY.md). Saved terrain alone cannot provide UPS. Process readings and telemetry expire independently. Preview and rehearsal servers never supply an invented public game address.
 
 For the opt-in M9 rehearsal, build the dashboard and lab engine as for the browser suite. From `rust/`, run `python tests/m9_game.py --trust-game PATH_TO_HEADLESS_COPY` with a disposable, trusted Factorio 2.1.28 headless installation. The test copies game data, adds a synthetic startup setting, checks an exchange-string round trip, converts PvP and starts, measures, saves and stops a loopback-only multiplayer server. It does not connect an external player. The scripted tests in `tests/dashboard_content.py` cover desktop Chromium, phone-sized WebKit, manifests, staged updates and telemetry expiry without a Portal account.

@@ -1,27 +1,36 @@
 //! One poll per hosted game, regardless of the number of dashboard clients.
 use super::*;
+use sqlx::ConnectOptions;
 use std::time::{Instant, SystemTime};
-use telemetry::{FRESH, Source};
+use telemetry::{FRESH, History, Source};
+
+pub(super) type SharedHistory = Arc<tokio::sync::Mutex<History>>;
+
+pub(super) async fn history(root: &Path) -> Result<SharedHistory> {
+    let db = store::options(root).connect().await?;
+    Ok(Arc::new(tokio::sync::Mutex::new(History::open(db).await?)))
+}
 
 #[derive(Default)]
 struct Sample {
-    generation: u64,
+    epoch: u64,
     observed: Option<Instant>,
     cpu: Option<u64>,
     metrics: Value,
     frame: Option<(SystemTime, Value)>,
     ups: Option<f64>,
-    since: Option<SystemTime>,
 }
 
 pub(super) struct Monitor {
+    pub(super) history: SharedHistory,
     cap: u32,
     sample: Mutex<Sample>,
 }
 
 impl Monitor {
-    pub fn new(cap: u32) -> Self {
+    pub fn new(cap: u32, history: SharedHistory) -> Self {
         Self {
+            history,
             cap,
             sample: Mutex::default(),
         }
@@ -29,19 +38,18 @@ impl Monitor {
     pub fn reset(&self) {
         let mut s = self.sample.lock().unwrap();
         *s = Sample {
-            generation: s.generation + 1,
-            since: Some(SystemTime::now()),
+            epoch: s.epoch + 1,
             ..Default::default()
         };
     }
     pub fn attach(&self, status: &mut Value) {
         let s = self.sample.lock().unwrap();
         status["memory_limit_mib"] = self.cap.into();
-        if s.observed.is_none_or(|at| at.elapsed() >= FRESH) {
-            return;
-        }
-        for (k, v) in s.metrics.as_object().into_iter().flatten() {
-            status[k] = v.clone()
+        if let Some(remaining) = s.observed.and_then(|at| FRESH.checked_sub(at.elapsed())) {
+            status["process_remaining_ms"] = json!(remaining.as_millis());
+            for (k, v) in s.metrics.as_object().into_iter().flatten() {
+                status[k] = v.clone()
+            }
         }
         if let Some((time, report)) = &s.frame
             && let Ok(age) = time.elapsed()
@@ -77,12 +85,7 @@ impl Sample {
         self.observed = Some(at);
         self.cpu = current.cpu_nanos;
     }
-    fn update_frame(&mut self, mut frame: Value, time: SystemTime) {
-        if self.since.is_none_or(|start| time <= start)
-            || self.frame.as_ref().is_some_and(|(at, _)| time <= *at)
-        {
-            return;
-        }
+    fn update_frame(&mut self, frame: Value, time: SystemTime) {
         self.ups = self.frame.as_ref().and_then(|(at, last)| {
             let elapsed = time.duration_since(*at).ok()?;
             if elapsed > FRESH || last["world"] != frame["world"] {
@@ -93,18 +96,19 @@ impl Sample {
                 .checked_sub(last["tick"].as_u64()?)?;
             Some((ticks as f64 * 10. / elapsed.as_secs_f64()).round() / 10.)
         });
-        frame["generation"] = self.generation.into();
         self.frame = Some((time, frame));
     }
 }
 
 pub(super) fn start(host: &Arc<Host>) {
     let weak = Arc::downgrade(host);
+    let runtime = tokio::runtime::Handle::current();
     std::thread::spawn(move || {
+        let mut launch = None;
         loop {
             std::thread::sleep(Duration::from_secs(2));
             let Some(host) = weak.upgrade() else { break };
-            let (probe, generation) = {
+            let (probe, epoch) = {
                 let activity = host.activity.lock().unwrap();
                 if matches!(
                     activity.pending.as_deref(),
@@ -115,20 +119,49 @@ pub(super) fn start(host: &Arc<Host>) {
                 let Ok(probe) = host.fleet.probe(&host.id) else {
                     continue;
                 };
-                (probe, host.monitor.sample.lock().unwrap().generation)
+                (probe, host.monitor.sample.lock().unwrap().epoch)
             };
             let at = Instant::now();
             let players = probe.online();
-            let frame = files::directory(&host.root, "game/script-output")
+            let last = {
+                let mut s = host.monitor.sample.lock().unwrap();
+                if s.epoch != epoch {
+                    continue;
+                }
+                s.record(&probe, at, players);
+                s.frame.as_ref().map(|(time, _)| *time)
+            };
+            let Some((frame, modified)) = files::directory(&host.root, "game/script-output")
                 .ok()
-                .and_then(|dir| Source::open(&dir).ok()?.read());
-            let mut s = host.monitor.sample.lock().unwrap();
-            if s.generation != generation {
+                .and_then(|dir| Source::open(&dir).ok()?.read())
+            else {
+                continue;
+            };
+            if modified <= probe.launched || last.is_some_and(|at| modified <= at) {
                 continue;
             }
-            s.record(&probe, at, players);
-            if let Some((frame, modified)) = frame
-                && let Ok(report) = serde_json::to_value(frame)
+            // Only a real process lease starts a history generation. A failed
+            // restart may leave the original process running. Never hold the
+            // snapshot or lifecycle locks during SQLite work.
+            let report = runtime.block_on(async {
+                let mut history = host.monitor.history.lock().await;
+                let generation = match &launch {
+                    Some((id, generation)) if id == &probe.launch => *generation,
+                    _ => {
+                        let id = history.generation(&host.id, &probe.launch).await.ok()?;
+                        launch = Some((probe.launch, id));
+                        id
+                    }
+                };
+                history
+                    .ingest(&host.id, generation, frame)
+                    .await
+                    .ok()
+                    .flatten()
+            });
+            let mut s = host.monitor.sample.lock().unwrap();
+            if s.epoch == epoch
+                && let Some(report) = report
             {
                 s.update_frame(report, modified);
             }

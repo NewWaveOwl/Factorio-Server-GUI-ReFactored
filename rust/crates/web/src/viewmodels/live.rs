@@ -25,6 +25,18 @@ fn clear_telemetry(status: &mut Value) {
     }
 }
 
+fn clear_process(status: &mut Value) {
+    for k in [
+        "cpu_percent",
+        "memory_mib",
+        "players",
+        "players_source",
+        "uptime_seconds",
+    ] {
+        status[k] = Value::Null;
+    }
+}
+
 fn client_ms() -> u64 {
     window().performance().expect("Performance API").now() as u64
 }
@@ -220,8 +232,54 @@ impl LiveVm {
                 clear_telemetry(&mut status);
             }
         }
+        if status["source"] == "host"
+            && status["state"] == "running"
+            && let (Some(at), Some(offset)) = (sampled, self.clock_offset.get_untracked())
+        {
+            let now = client_ms().saturating_add(offset);
+            // Process metrics can predate the status heartbeat, which also
+            // has a deadline in case a delayed socket keeps delivering old data.
+            let metrics = lifetime(
+                at,
+                status["process_remaining_ms"].as_u64().unwrap_or(0),
+                now,
+            );
+            let heartbeat = lifetime(at, 6000, now);
+            if metrics == 0 {
+                clear_process(&mut status);
+            } else if metrics < heartbeat {
+                self.expire_host(at, metrics, false);
+            }
+            if heartbeat == 0 {
+                status["state"] = "stale".into();
+            } else {
+                self.expire_host(at, heartbeat, true);
+            }
+        }
         self.trend.update(|trend| trend.record(&status));
         self.status.set(status);
+    }
+
+    fn expire_host(self, sampled: u64, ms: u32, heartbeat: bool) {
+        let epoch = self.epoch.get_untracked();
+        spawn_local(async move {
+            TimeoutFuture::new(ms).await;
+            if self.current(epoch)
+                && self.status.with_untracked(|s| {
+                    s["sampled_ms"] == sampled && s["state"] == "running" && s["source"] == "host"
+                })
+            {
+                self.status.update(|s| {
+                    clear_process(s);
+                    if heartbeat {
+                        s["state"] = "stale".into();
+                    }
+                });
+                if heartbeat {
+                    self.trend.set(Trend::default());
+                }
+            }
+        });
     }
 
     // Only the first delivery can arm a timer. Old sessions and heartbeats
@@ -289,15 +347,8 @@ impl LiveVm {
             self.status.update(|status| {
                 status["state"] = json!("stale");
                 if status["source"] == "host" {
-                    for k in [
-                        "cpu_percent",
-                        "memory_mib",
-                        "players",
-                        "uptime_seconds",
-                        "ups",
-                    ] {
-                        status[k] = Value::Null;
-                    }
+                    clear_process(status);
+                    status["ups"] = Value::Null;
                 }
                 status["saved_report"] = Value::Null;
                 clear_telemetry(status);
@@ -473,6 +524,10 @@ impl LiveVm {
     }
 
     fn world_result(self, value: Value) {
+        if value["retry_port"] == true {
+            self.notice.set("Game port already in use. Go back and choose another port. Your preview is still available.".into());
+            return;
+        }
         if value["created_server"] == true {
             self.select(value["instance"].as_str().unwrap_or_default().to_owned());
             // Creation succeeded even if the new private server is absent
@@ -542,10 +597,11 @@ impl LiveVm {
             // Finishing a world job rotates the revision. The next automatic
             // preview must not reuse the revision from the preceding job.
             if action == "world"
-                && matches!(
-                    data["operation"].as_str(),
-                    Some("preview" | "discover" | "export")
-                )
+                && (response.as_ref().is_ok_and(|v| v["retry_port"] == true)
+                    || matches!(
+                        data["operation"].as_str(),
+                        Some("preview" | "discover" | "export")
+                    ))
             {
                 let sampled = client_ms();
                 let snapshot = backend::call(&id, "snapshot", &json!({})).await;

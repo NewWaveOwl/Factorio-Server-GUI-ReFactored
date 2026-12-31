@@ -28,10 +28,11 @@ pub const HELP: &str = "Dashboard commands (build with --features dashboard):
   dashboard recover STATE   (JSON on stdin, dashboard stopped)
   dashboard serve STATE PORT [--feed DIRECTORY] [--telemetry INSTANCE GENERATION SCRIPT_OUTPUT | --runtime INSTANCE M3_ROOT]... [--https IP:PORT CERT KEY] [--viewer-http IP:PORT | --trusted-vpn-http IP:PORT]";
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Error(u16, &'static str);
 type Result<T> = std::result::Result<T, Error>;
 impl Error {
+    const PORT_BUSY: Self = Self(409, "Game port already in use");
     const INTERNAL: Self = Self(500, "Dashboard storage or configuration unavailable");
     const DENIED: Self = Self(403, "Access denied");
     fn invalid(message: &'static str) -> Self {
@@ -121,7 +122,7 @@ async fn command(args: &[OsString]) -> Result<Value> {
                 })
                 .unwrap_or(tail.len());
             let (args, listener) = tail.split_at(start);
-            let host = host::Host::open(path, &store, interval, args)?;
+            let host = host::Host::open(path, &store, interval, args).await?;
             http::serve(store, path, port, listener, Some(host)).await
         }
         [cmd, path] if cmd == "check" => release::check(Path::new(path)).await,

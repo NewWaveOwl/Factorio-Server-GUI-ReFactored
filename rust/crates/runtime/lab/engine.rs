@@ -79,6 +79,11 @@ fn serve(mut s: TcpStream) -> io::Result<bool> {
         } else if cmd == "/seed" {
             respond(&mut s, id, 0, &argument("--rcon-password"))?;
         } else if cmd == "/quit" {
+            // Simulate an exporter heartbeat from the outgoing process after
+            // restart was requested, before the next process acquires its lease.
+            if let Ok(frame) = fs::read("final-heartbeat") {
+                fs::write("script-output/fsm-telemetry.json", frame)?;
+            }
             fs::write("quit", [])?;
             return Ok(true);
         } else if let Some(name) = cmd.strip_prefix("/server-save ") {

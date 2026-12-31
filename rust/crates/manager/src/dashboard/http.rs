@@ -43,11 +43,11 @@ struct Shared {
 
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
-        (
-            StatusCode::from_u16(self.0).unwrap(),
-            Json(json!({"error":self.1})),
-        )
-            .into_response()
+        let mut body = json!({"error":self.1});
+        if self == Error::PORT_BUSY {
+            body["retry_port"] = true.into();
+        }
+        (StatusCode::from_u16(self.0).unwrap(), Json(body)).into_response()
     }
 }
 

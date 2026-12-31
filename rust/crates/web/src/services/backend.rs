@@ -34,6 +34,16 @@ pub async fn call(instance: &str, action: &str, input: &Value) -> Response {
     .map_err(|_| 0u16)?;
     let fetch = async {
         let response = request.send().await.map_err(|_| 0u16)?;
+        // A rejected port leaves the reviewed preview valid. Keep other
+        // conflicts on the normal invalidation path.
+        if response.status() == 409 && action == "world" && input["operation"] == "create" {
+            let body = response.json::<Value>().await.map_err(|_| 409u16)?;
+            return if body["retry_port"] == true {
+                Ok(json!({"retry_port":true}))
+            } else {
+                Err(409)
+            };
+        }
         if !response.ok() {
             return Err(response.status());
         }

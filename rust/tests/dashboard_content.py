@@ -84,6 +84,9 @@ class Content:
             self.assertGreaterEqual(status["cpu_percent"], 0)
             self.assertGreater(status["uptime_seconds"], 0)
             self.assertGreater(status["ups"], 0)
+            self.assertEqual(status["telemetry"]["ticks"], [600, 1200])
+            flow = status["telemetry"]["areas"][0]["flows"][0]
+            self.assertEqual(flow["rates"], [[3600, 0]])
             time.sleep(6.1)
             status = self.post(admin, "snapshot")["status"]
             self.assertNotIn("ups", status)
@@ -91,6 +94,139 @@ class Content:
         finally:
             self.host_control(admin, "stop", "stopped")
         self.assertNotIn("cpu_percent", self.post(admin, "snapshot")["status"])
+
+    def test_host_restart_excludes_final_heartbeat(self):
+        import telemetry
+        self.stage_host()
+        admin = self.launch_host()
+        game = self.state / "game"
+        folder = game / "script-output"
+        folder.mkdir(exist_ok=True)
+        telemetry.publish(game, 1200, 20)
+        (game / "fsm-telemetry.json").rename(game / "final-heartbeat")
+
+        def wait_for(field):
+            for _ in range(60):
+                status = self.post(admin, "snapshot")["status"]
+                if field in status:
+                    return status
+                time.sleep(.1)
+            self.fail(f"No {field} reading")
+
+        self.host_control(admin, "start", "running")
+        try:
+            telemetry.publish(folder, 600, 10)
+            old = wait_for("telemetry")["telemetry"]
+            self.host_control(admin, "restart", "running")
+            self.assertEqual(json.loads((folder / "fsm-telemetry.json").read_bytes())["tick"], 1200)
+            self.assertNotIn("telemetry", wait_for("players"))
+            telemetry.publish(folder, 600, 4)
+            new = wait_for("telemetry")["telemetry"]
+            self.assertGreater(new["generation"], old["generation"])
+            self.assertEqual(new["ticks"], [600])
+            self.assertEqual(new["areas"][0]["flows"][0]["rates"], [])
+        finally:
+            self.host_control(admin, "stop", "stopped")
+
+    def test_host_delayed_process_readings_expire(self):
+        self.stage_host()
+        admin = self.launch_host()
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page()
+            page.add_init_script("""
+                window.WebSocket = class extends WebSocket {
+                    constructor(url) {
+                        super(url);
+                        this.addEventListener("message", e => {
+                            if (!e.isTrusted) return;
+                            if (window.held) return e.stopImmediatePropagation();
+                            if (JSON.parse(e.data).status?.cpu_percent == null) return;
+                            window.held = performance.now();
+                            e.stopImmediatePropagation();
+                            setTimeout(() => this.dispatchEvent(
+                                new MessageEvent("message", {data:e.data})), 3900);
+                        });
+                    }
+                };
+            """)
+            self.host_control(admin, "start", "running")
+            try:
+                page.goto(self.base + "/play")
+                button(page, "Open viewer").click()
+                for _ in range(120):
+                    if page.evaluate("window.held"):
+                        break
+                    page.wait_for_timeout(100)
+                self.assertTrue(page.evaluate("window.held"))
+            finally:
+                self.host_control(admin, "stop", "stopped")
+            # The delayed message resets the socket timeout at 3.9 s. The
+            # original status must expire before the socket reconnects at 10.4 s.
+            page.wait_for_timeout(max(0, 7300 - page.evaluate("performance.now() - window.held")))
+            self.assertNotIn("Running", page.locator(".toolbar .status").inner_text())
+            self.assertEqual(page.locator(".monitor-line").count(), 0)
+            self.assertGreaterEqual(page.locator(".metrics").inner_text().count("—"), 4)
+            browser.close()
+
+    def test_wizard_retries_port_without_changing_map(self):
+        self.stage_host(content=configured)
+        admin = self.launch_host()
+        first = self.child_request(admin)
+        self.world(admin, "create", **first)
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page()
+            page.set_default_timeout(12000)
+            page.goto(self.base + "/play#server/" + self.a)
+            sign_in(page)
+
+            def label(name):
+                return page.get_by_label(name, exact=True)
+
+            def click(name):
+                button(page, name).click()
+
+            label("Server").select_option("create-server")
+            label("Server name").fill("Second Rail")
+            click("Continue")
+            click("Manage mods & DLC")
+            click("Confirm selection")
+            click("Next")
+            label("Seed").fill("321987")
+            image = page.get_by_role("img", name="Generated terrain preview")
+            image.wait_for()
+            click("Back")
+            click("Manage mods & DLC")
+            click("Confirm selection")
+            click("Next")
+            image.wait_for()
+            expect(label("Seed")).to_have_value("321987")
+            click("Next")
+            label("Game port").fill(str(first["port"]))
+            label("Owner username").fill("railowner")
+            label("Game password").fill("rail-player-secret")
+            label("New password").fill(SECRET)
+            label("Confirm password").fill(SECRET)
+            click("Review")
+            tokens = []
+
+            def capture(request):
+                if request.url.endswith("/world") and request.post_data_json["operation"] == "create":
+                    tokens.append(request.post_data_json["preview"])
+
+            page.on("request", capture)
+            click("Create server")
+            page.get_by_text("Game port already in use", exact=False).wait_for()
+            click("Back")
+            label("Game port").fill(str(first["port"] + 1))
+            click("Review")
+            expect(page.locator(".review")).to_contain_text("321987")
+            click("Create server")
+            page.get_by_text("Server created.", exact=False).wait_for()
+            self.assertEqual(len(tokens), 2)
+            self.assertEqual(tokens[0], tokens[1])
+            browser.close()
 
     def test_staged_portal_version(self):
         self.stage_host(content=installed)
