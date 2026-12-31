@@ -30,13 +30,39 @@ pub(super) async fn servers(
 ) -> Json<Value> {
     let peer = site.peer(remote);
     let store = site.shared.store.lock().await;
-    let servers:Vec<_>=store.order.iter().enumerate().filter_map(|(index,id)|{
-            let server=store.instances.get(id).filter(|s|s.profile.policy.allows(&peer))?;
-            let profile=&server.profile;
-            Some(json!({"id":id,"label":format!("Server {}",index+1),"setup":peer.local()&&profile.setup.is_some(),
-                "viewer_password":profile.policy.viewer.is_some(),"viewer":peer.local()||profile.policy.mode=="everyone",
-                "two_factor":profile.policy.two_factor}))
-        }).collect();
+    let servers: Vec<_> = store
+        .order
+        .iter()
+        .enumerate()
+        .filter_map(|(index, id)| {
+            let server = store.instances.get(id)?;
+            let label = format!("Server {}", index + 1);
+            let profile = &server.profile;
+            if site.viewer_only() {
+                if !viewer::allowed(server, &peer) {
+                    return None;
+                }
+                let listeners = site.shared.listeners;
+                let trusted = listeners
+                    .trusted_link(id)
+                    .filter(|_| viewer::offers_http_admin(server, &site.shared));
+                return Some(json!({"id":id,"label":label,
+                    "trusted_link":trusted,"admin_link":listeners.admin_link(id)}));
+            }
+            if !profile.policy.allows(&peer) {
+                return None;
+            }
+            let viewer = !peer.http_admin
+                && (peer.local()
+                    || profile.policy.mode == "everyone"
+                    || profile.policy.shares_viewer());
+            Some(
+                json!({"id":id,"label":label,"setup":peer.local()&&profile.setup.is_some(),
+                "viewer_password":profile.policy.viewer.is_some(),"viewer":viewer,
+                "two_factor":profile.policy.two_factor}),
+            )
+        })
+        .collect();
     let mode = match &site.shared.host {
         Some(host) if host.activated => "production",
         Some(_) => "rehearsal",
@@ -46,7 +72,32 @@ pub(super) async fn servers(
 }
 
 impl Shared {
-    async fn limit(&self, peer: &Peer, action: &str) -> Result<()> {
+    pub(super) async fn snapshot(
+        &self,
+        id: &str,
+        server: &super::super::catalog::Instance,
+        peer: &Peer,
+        actor: super::super::access::Actor,
+    ) -> Value {
+        let mut snapshot = json!({"schema":1,"instance":id,"server":server.summary,
+            "session_id":actor.session_id,"role":actor.role,"user":actor.name,"status":self.status(id).await,
+            "languages":server.profile.languages(),"network":server.profile.policy.adapter});
+        if let Some(host) = self.host.as_ref().and_then(|h| h.find(id)) {
+            host.project(
+                &mut snapshot,
+                matches!(actor.role.as_str(), "admin" | "owner"),
+            );
+        }
+        if peer.local() && !server.icons.ids.is_empty() {
+            snapshot["icons"] = json!(server.icons.ids);
+        }
+        if peer.local() && matches!(actor.role.as_str(), "admin" | "owner") {
+            snapshot["interfaces"] = crate::dashboard::network::interfaces();
+        }
+        snapshot
+    }
+
+    pub(super) async fn limit(&self, peer: &Peer, action: &str) -> Result<()> {
         let (group, max) = match action {
             "request" => ("submit", 6),
             "verify" => ("verify", 15),
@@ -145,7 +196,7 @@ async fn perform(
         .get(&id)
         .filter(|s| s.profile.policy.allows(&peer))
         .ok_or(Error::DENIED)?;
-    let session = session(&headers);
+    let session = session(&headers, &peer);
     let mut ctx = Context {
         id: &id,
         key: &store.key,
@@ -154,7 +205,7 @@ async fn perform(
         now: now(),
         data: &data,
         cookie: None,
-        tls: shared.tls,
+        listeners: shared.listeners,
     };
     let actor = server.profile.actor(&ctx);
     if action == "language" {
@@ -163,7 +214,7 @@ async fn perform(
     }
     if matches!(action.as_str(), "control" | "world") {
         let actor = actor?;
-        // Remote admission already checked this instance's HTTPS adapter and CIDR.
+        // Remote admission already checked this instance's transport, adapter and CIDR.
         // Sharing grants visibility only. Every operation still needs a live admin session.
         if !matches!(actor.role.as_str(), "owner" | "admin")
             || actor.session_id != ctx.text("session_id")
@@ -239,21 +290,7 @@ async fn perform(
     }
     if action == "snapshot" {
         let actor = actor?;
-        let mut snapshot = json!({"schema":1,"instance":id,"server":server.summary,
-            "session_id":actor.session_id,"role":actor.role,"user":actor.name,"status":shared.status(&id).await,
-            "languages":server.profile.languages(),"network":server.profile.policy.adapter});
-        if let Some(host) = shared.host.as_ref().and_then(|h| h.find(&id)) {
-            host.project(
-                &mut snapshot,
-                matches!(actor.role.as_str(), "admin" | "owner"),
-            );
-        }
-        if peer.local() && !server.icons.ids.is_empty() {
-            snapshot["icons"] = json!(server.icons.ids);
-        }
-        if peer.local() && matches!(actor.role.as_str(), "admin" | "owner") {
-            snapshot["interfaces"] = crate::dashboard::network::interfaces();
-        }
+        let snapshot = shared.snapshot(&id, server, &peer, actor).await;
         return Ok(Json(snapshot).into_response());
     }
     let actor = actor.map(|actor| actor.name).unwrap_or_default();
@@ -283,9 +320,18 @@ async fn perform(
     let mut response = Json(result?).into_response();
     if let Some(cookie) = cookie {
         let age = if cookie.is_empty() { 0 } else { 3600 };
-        let secure = if peer.local() { "" } else { "; Secure" };
+        let secure = if peer.local() || peer.http_admin {
+            ""
+        } else {
+            "; Secure"
+        };
+        let (name, base) = if peer.http_admin {
+            ("refactored_vpn", "/admin")
+        } else {
+            ("refactored", "")
+        };
         let cookie = format!(
-            "refactored={cookie}; Path=/api/v1/{id}/; Max-Age={age}; HttpOnly; SameSite=Strict{secure}"
+            "{name}={cookie}; Path={base}/api/v1/{id}/; Max-Age={age}; HttpOnly; SameSite=Strict{secure}"
         );
         response.headers_mut().insert(
             header::SET_COOKIE,
@@ -315,12 +361,12 @@ pub(super) async fn icon(
     server.profile.actor(&Context {
         id: &id,
         key: &store.key,
-        session: &session(&headers),
+        session: &session(&headers, &peer),
         peer: &peer,
         now: now(),
         data: &Value::Null,
         cookie: None,
-        tls: site.shared.tls,
+        listeners: site.shared.listeners,
     })?;
     let bytes = server
         .icons

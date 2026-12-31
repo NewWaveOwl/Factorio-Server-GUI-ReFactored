@@ -35,6 +35,14 @@ impl Page {
         }
     }
 
+    pub fn server_href(self, id: &str) -> String {
+        if self == Self::Overview {
+            format!("#server/{id}")
+        } else {
+            format!("#server/{id}/{}", &self.href()[1..])
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Overview => "Overview",
@@ -55,11 +63,19 @@ pub struct Route {
 }
 
 impl Route {
-    fn parse(hash: &str) -> Self {
-        let (base, player) = hash.split_once('/').unwrap_or((hash, ""));
+    pub fn server(hash: &str) -> Option<&str> {
+        hash.strip_prefix("#server/")?.split('/').next()
+    }
+
+    pub(super) fn parse(hash: &str) -> Self {
+        let tab = match hash.strip_prefix("#server/") {
+            Some(path) => path.split_once('/').map_or("", |(_, tab)| tab),
+            None => hash.strip_prefix('#').unwrap_or_default(),
+        };
+        let (base, player) = tab.split_once('/').unwrap_or((tab, ""));
         let page = Page::ALL
             .into_iter()
-            .find(|page| page.href() == base)
+            .find(|page| &page.href()[1..] == base)
             .unwrap_or(Page::Overview);
         let player = (page == Page::Map && !player.is_empty()).then(|| player.to_owned());
         Self { page, player }
@@ -101,7 +117,12 @@ mod tests {
     fn every_tab_has_a_distinct_round_trip_link() {
         for page in Page::ALL {
             assert_eq!(Route::parse(page.href()), Route { page, player: None });
+            let link = page.server_href("beta");
+            assert_eq!(Route::server(&link), Some("beta"));
+            assert_eq!(Route::parse(&link).page, page);
         }
+        assert_eq!(Route::server("#map/Atlas"), None);
+        assert_eq!(Route::server("#server/"), Some(""));
     }
 
     #[test]

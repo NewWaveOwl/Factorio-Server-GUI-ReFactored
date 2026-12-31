@@ -9,28 +9,32 @@ use std::time::Duration;
 struct Subscription {
     shared: Arc<Shared>,
     peer: Peer,
-    session: String,
+    session: Option<String>,
     id: String,
 }
 impl Subscription {
-    async fn check(&self) -> Result<String> {
+    async fn check(&self) -> Result<(String, Option<bool>)> {
         let store = self.shared.store.lock().await;
-        let server = store
-            .instances
-            .get(&self.id)
-            .filter(|s| s.profile.policy.allows(&self.peer))
-            .ok_or(Error::DENIED)?;
+        let server = store.instances.get(&self.id).ok_or(Error::DENIED)?;
+        let Some(session) = &self.session else {
+            let viewer = viewer::identity(server, &self.peer)?;
+            let trusted = viewer::offers_http_admin(server, &self.shared);
+            return Ok((viewer.session_id, Some(trusted)));
+        };
+        if !server.profile.policy.allows(&self.peer) {
+            return Err(Error::DENIED);
+        }
         let actor = server.profile.actor(&Context {
             id: &self.id,
             key: &store.key,
-            session: &self.session,
+            session,
             peer: &self.peer,
             now: now(),
             data: &Value::Null,
             cookie: None,
-            tls: self.shared.tls,
+            listeners: self.shared.listeners,
         })?;
-        Ok(actor.session_id)
+        Ok((actor.session_id, None))
     }
 
     async fn stream(self, mut socket: WebSocket) {
@@ -47,13 +51,16 @@ impl Subscription {
                     _=>break,
                 }
             }
-            let Ok(session_id) = self.check().await else {
+            let Ok((session_id, trusted)) = self.check().await else {
                 let _ = socket.send(Message::Close(None)).await;
                 break;
             };
             sequence += 1;
-            let event = json!({"schema":1,"instance":self.id,"session_id":session_id,"sequence":sequence,
+            let mut event = json!({"schema":1,"instance":self.id,"session_id":session_id,"sequence":sequence,
                 "status":self.shared.status(&self.id).await});
+            if let Some(allowed) = trusted {
+                event["trusted_admin"] = allowed.into();
+            }
             let sent = tokio::time::timeout(
                 Duration::from_secs(2),
                 socket.send(Message::Text(event.to_string().into())),
@@ -73,9 +80,10 @@ pub(super) async fn subscribe(
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Result<Response> {
+    let peer = site.peer(remote);
     let sub = Subscription {
-        peer: site.peer(remote),
-        session: session(&headers),
+        session: (!site.viewer_only()).then(|| session(&headers, &peer)),
+        peer,
         id,
         shared: site.shared,
     };

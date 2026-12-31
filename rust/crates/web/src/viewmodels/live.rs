@@ -1,3 +1,5 @@
+mod directory;
+use super::navigation::Page;
 pub mod generator;
 mod trend;
 use crate::services::backend;
@@ -54,6 +56,7 @@ pub enum Refresh {
 
 #[derive(Clone, Copy)]
 pub struct LiveVm {
+    pub viewer_only: bool,
     pub list: RwSignal<Value>,
     pub instance: RwSignal<String>,
     pub snapshot: RwSignal<Value>,
@@ -66,6 +69,7 @@ pub struct LiveVm {
     pub refresh: RwSignal<Refresh>,
     pub busy: RwSignal<bool>,
     pub creating_world: RwSignal<bool>,
+    pub just_created: RwSignal<bool>,
     pub challenge: RwSignal<Value>,
     pub language: RwSignal<String>,
     pub monitor: RwSignal<String>,
@@ -78,6 +82,9 @@ pub struct LiveVm {
 impl LiveVm {
     pub fn new() -> Self {
         let vm = Self {
+            viewer_only: document()
+                .document_element()
+                .is_some_and(|root| root.has_attribute("data-vpn-viewer")),
             list: RwSignal::new(Value::Null),
             instance: RwSignal::new(String::new()),
             snapshot: RwSignal::new(Value::Null),
@@ -90,6 +97,7 @@ impl LiveVm {
             refresh: RwSignal::new(Refresh::Idle),
             busy: RwSignal::new(false),
             creating_world: RwSignal::new(false),
+            just_created: RwSignal::new(false),
             challenge: RwSignal::new(Value::Null),
             language: RwSignal::new("en".into()),
             monitor: RwSignal::new(String::new()),
@@ -105,47 +113,8 @@ impl LiveVm {
                 );
             }
         });
-        vm.directory();
+        vm.observe_server();
         vm
-    }
-
-    pub fn directory(self) {
-        let epoch = self.epoch.get_untracked();
-        spawn_local(async move {
-            loop {
-                let response = backend::call("", "servers", &Value::Null).await;
-                if !self.current(epoch) {
-                    return;
-                }
-                if let Ok(data) = response
-                    && data["schema"] == 1
-                    && data["servers"].is_array()
-                {
-                    if self
-                        .notice
-                        .get_untracked()
-                        .starts_with("Server list unavailable")
-                    {
-                        self.notice.set(String::new())
-                    }
-                    let selected = self.instance.get_untracked();
-                    let servers = data["servers"].as_array().cloned().unwrap_or_default();
-                    let next = servers
-                        .iter()
-                        .find(|s| s["id"] == selected)
-                        .or(servers.first())
-                        .and_then(|s| s["id"].as_str())
-                        .unwrap_or_default()
-                        .to_owned();
-                    self.list.set(data);
-                    self.instance.set(next);
-                    break;
-                }
-                self.notice
-                    .set("Server list unavailable. Retrying in five seconds.".into());
-                TimeoutFuture::new(5000).await;
-            }
-        });
     }
 
     fn current(self, epoch: u64) -> bool {
@@ -179,21 +148,13 @@ impl LiveVm {
         self.screen.set(screen);
     }
 
-    pub fn select(self, id: String) {
-        let previous = self.instance.get_untracked();
-        self.clear();
-        self.instance.set(id);
-        spawn_local(async move {
-            let _ = backend::call(&previous, "logout", &json!({})).await;
-        });
-    }
-
     fn accept(self, id: &str, mut value: Value, started: u64) -> bool {
         if value["schema"] != 1
             || value["instance"] != id
             || value["session_id"].as_str().is_none_or(str::is_empty)
             || !value["user"].is_string()
             || !matches!(value["role"].as_str(), Some("admin" | "owner" | "viewer"))
+            || (self.viewer_only && value["role"] != "viewer")
             || !value["server"].is_object()
             || !value["status"].is_object()
         {
@@ -286,7 +247,7 @@ impl LiveVm {
 
     async fn listen(self, id: String, epoch: u64) {
         while self.current(epoch) {
-            backend::stream(&id, |session_id, status| {
+            backend::stream(&id, |session_id, status, trusted| {
                 if !self.current(epoch) {
                     return false;
                 }
@@ -298,6 +259,13 @@ impl LiveVm {
                 {
                     self.clear();
                     self.refresh_now();
+                    return false;
+                }
+                // A viewer may retain read access when HTTP admin is disabled.
+                // Reuse reconnect recovery to refresh both links and snapshot.
+                if self.viewer_only
+                    && trusted.is_some_and(|allowed| allowed != self.trusted_link(&id))
+                {
                     return false;
                 }
                 self.publish_status(status);
@@ -325,6 +293,9 @@ impl LiveVm {
     }
 
     pub fn refresh_now(self) {
+        if !self.selected_server() {
+            return;
+        }
         let epoch = self.epoch.get_untracked();
         let id = self.instance.get_untracked();
         spawn_local(async move { self.reload(&id, epoch).await });
@@ -337,6 +308,14 @@ impl LiveVm {
         }
         self.refresh.set(Refresh::Fetching);
         while self.current(epoch) {
+            // Initial viewer admission already checked the directory. Manual
+            // refresh and stream recovery must revalidate the sharing links.
+            if self.viewer_only
+                && !self.snapshot.with_untracked(Value::is_null)
+                && !self.read_directory(epoch).await
+            {
+                return;
+            }
             let started = client_ms();
             let result = backend::call(id, "snapshot", &json!({})).await;
             if !self.current(epoch) {
@@ -388,6 +367,16 @@ impl LiveVm {
 
     fn denied(self) {
         self.clear();
+        if backend::trusted_vpn() {
+            self.list.set(Value::Null);
+        }
+        if self.viewer_only {
+            self.list.set(Value::Null);
+            self.notice
+                .set("Viewer access ended. Checking network permissions…".into());
+            self.directory();
+            return;
+        }
         self.notice.set("Access ended. Sign in again.".into());
         self.directory();
     }
@@ -449,9 +438,9 @@ impl LiveVm {
     fn world_result(self, value: Value) {
         if value["created_server"] == true {
             self.select(value["instance"].as_str().unwrap_or_default().to_owned());
-            self.directory();
-            self.notice
-                .set("Server created. Sign in with its new owner account to start it.".into());
+            // Creation succeeded even if the new private server is absent
+            // from this peer's directory. Wait for admission before offering login.
+            self.just_created.set(true);
             return;
         }
         if value["catalog"].is_object() {
@@ -460,7 +449,9 @@ impl LiveVm {
             self.panel.set(value);
         } else {
             self.show(Screen::Dashboard);
-            let _ = window().location().set_hash("#saves");
+            let _ = window()
+                .location()
+                .set_hash(&Page::Saves.server_href(&self.instance.get_untracked()));
             let message = if let Some(name) = value["created"].as_str() {
                 format!("Created {name}. Select it to switch worlds.")
             } else {
@@ -472,7 +463,7 @@ impl LiveVm {
     }
 
     pub fn submit(self, action: &'static str, mut data: Value) {
-        if self.busy.get_untracked() {
+        if self.viewer_only || self.busy.get_untracked() || !self.selected_server() {
             return;
         }
         let id = self.instance.get_untracked();
@@ -604,6 +595,7 @@ impl LiveVm {
                 Err(status) => self.notice.set(
                     match status {
                         403 => "Access denied. Check your credentials, verification code and role.",
+                        400 if action=="policy" => "Check the VPN interface, allowed range and confirmations. HTTP viewing requires removing the viewer password.",
                         400 => "Check your inputs, password confirmation and server policy.",
                         429 => "Too many attempts. Try again in a minute.",
                         _ => "Request failed. Refresh before retrying.",

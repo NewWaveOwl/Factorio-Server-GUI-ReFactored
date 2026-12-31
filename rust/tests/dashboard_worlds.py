@@ -325,6 +325,10 @@ class ManagedWorlds:
             button("Sign in").click()
             page.locator("footer").filter(has_text="Northern Rail").wait_for()
             button("Start").wait_for()
+            page.goto(f"{self.base}/play#server/{self.a}")
+            expect(label("Server")).to_have_value(self.a)
+            expect(page.get_by_role("group", name="Game controls")).to_have_count(0)
+            expect(button("Sign in")).to_be_visible()
         self.assertEqual(creations, [False, True] if width == 1360 else [False])
         self.assertFalse(errors, errors)
 

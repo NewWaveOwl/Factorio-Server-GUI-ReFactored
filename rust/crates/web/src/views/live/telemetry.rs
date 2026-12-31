@@ -7,7 +7,8 @@ fn title(area: &Value) -> String {
     format!("{} · {}", text(area, "surface"), text(area, "force"))
 }
 
-pub(super) fn preview(status: &Value) -> AnyView {
+pub(super) fn preview(status: &Value, id: &str) -> AnyView {
+    let href = Page::Map.server_href(id);
     let live = &status["telemetry"];
     let saved = live["schema"] != 1;
     let report = if saved { &status["saved_report"] } else { live };
@@ -19,17 +20,18 @@ pub(super) fn preview(status: &Value) -> AnyView {
             .find(|a| p["surface"] == a["surface"] && p["force"] == a["force"])
     });
     if let Some(area) = focus.or_else(|| areas.first()) {
-        return map(area, players, saved, true).into_any();
+        return map(area, players, saved, Some(href)).into_any();
     }
     view!{
-        <section class="panel map-panel"><h2><Icon name="Map"/>"Player map"<a class="open-map" href="#map">"Open map"</a></h2>
+        <section class="panel map-panel"><h2><Icon name="Map"/>"Player map"<a class="open-map" href=href>"Open map"</a></h2>
             <div class="empty-map">"Terrain unavailable"</div>
         </section>
         <section class="panel"><h2><Icon name="Users1"/>"Online players"</h2><p>"Player details unavailable"</p></section>
     }.into_any()
 }
 
-fn map(area: &Value, players: &Value, saved: bool, preview: bool) -> impl IntoView + use<> {
+fn map(area: &Value, players: &Value, saved: bool, link: Option<String>) -> impl IntoView + use<> {
+    let preview = link.is_some();
     let Map {
         land,
         water,
@@ -54,7 +56,7 @@ fn map(area: &Value, players: &Value, saved: bool, preview: bool) -> impl IntoVi
         <div class="telemetry map-layout" class:preview=preview>
             <section class="panel map-panel"><h2><Icon name="Map"/>{heading}
                 {saved.then(||view!{<small>"Saved terrain"</small>})}
-                {preview.then(||view!{<a class="open-map" href="#map">"Open map"</a>})}
+                {link.map(|href|view!{<a class="open-map" href=href>"Open map"</a>})}
             </h2>
             {(!players.is_empty() || terrain).then(||view!{
                 <div class="scope-map">
@@ -275,7 +277,7 @@ pub(super) fn report(page: Page, data: &Value, snapshot: &Value, age: Option<u64
             .into_any(),
         Page::Map => rows(&data["areas"])
             .iter()
-            .map(|area| map(area, &data["players"], age.is_some(), false))
+            .map(|area| map(area, &data["players"], age.is_some(), None))
             .collect_view()
             .into_any(),
         Page::Production if age.is_some() => rows(&data["areas"])

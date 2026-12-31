@@ -19,7 +19,7 @@ pub(super) fn Form(
                 "current_password","decision","role","operation","mode","adapter","range"]{
                 if let Some(value)=data.get(field).as_string(){input[field]=Value::String(value)}
             }
-            for field in ["identity_confirmed","confirm_sharing","clear_viewer","two_factor"]{
+            for field in ["identity_confirmed","confirm_sharing","confirm_http_admin","clear_viewer","two_factor"]{
                 if data.has(field) || (action=="policy" && field=="two_factor"){
                     input[field]=Value::Bool(data.has(field))
                 }
@@ -76,6 +76,9 @@ pub(super) fn login(vm: LiveVm) -> impl IntoView {
     view!{
         <section class="panel">
             <h2>"Manager sign in"</h2>
+            {crate::services::backend::trusted_vpn().then(||view!{
+                <p class="vpn-warning">"Trusted VPN · HTTP. Your password and session rely on the VPN for protection. Check the server address and your VPN connection before signing in."</p>
+            })}
             <Form vm=vm action="login" label="Sign in">
                 {username()}{password("password","Password")}
                 {enroll.map(|key| view!{<p>"Add this key to your authenticator, then sign in again with its code."</p><code>{key}</code>})}

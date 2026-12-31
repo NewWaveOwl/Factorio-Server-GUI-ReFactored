@@ -301,6 +301,17 @@ class Dashboard(dashboard_worlds.ManagedWorlds, dashboard_host.HostedGame, unitt
                           [(reviewer, "approve"), (other, "decline")])
                 self.assertIn(self.post(guest, "track")["status"], ["approved", "declined"])
 
+    def test_server_navigation(self):
+        self.imported()
+        with sync_playwright() as runtime:
+            for engine in (runtime.chromium, runtime.webkit):
+                with self.subTest(engine=engine.name):
+                    browser = engine.launch()
+                    try:
+                        dashboard_recovery.server_navigation(self, browser)
+                    finally:
+                        browser.close()
+
     def test_browser_shared_session(self):
         self.imported()
         self.post(self.admin(), "member", username="alternate", role="admin", operation="create",
@@ -602,6 +613,7 @@ class Dashboard(dashboard_worlds.ManagedWorlds, dashboard_host.HostedGame, unitt
         with page.expect_response(f"**/{self.b}/snapshot") as snapshot:
             button("Open viewer").click()
         session_id = snapshot.value.json()["session_id"]
+        self.assertEqual(page.url, f"{self.base}/play#server/{self.b}/saves")
         page.locator("li").filter(has_text="B.zip").wait_for()
         page.get_by_role("link", name="Overview").click()
         frame = dict(schema=1, instance=self.b, generation=width, sequence=1, source="go-preview",

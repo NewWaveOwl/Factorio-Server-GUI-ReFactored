@@ -60,12 +60,40 @@ fn label(vm: LiveVm, data: &Value, key: &str, fallback: &str) -> String {
         .to_owned()
 }
 
+pub(super) fn viewer_header(vm: LiveVm) -> impl IntoView {
+    let link = move || {
+        if vm.refresh.get() != Refresh::Idle || vm.snapshot.with(Value::is_null) {
+            return None;
+        }
+        let id = vm.instance.get();
+        vm.list.with(|list| {
+            let row = list["servers"].as_array()?.iter().find(|s| s["id"]==id)?;
+            let trusted = row["trusted_link"].is_string();
+            let secure = row["admin_link"].as_str().filter(|s|s.starts_with("https://")).map(String::from);
+            Some(view!{
+                {trusted.then(||view!{
+                    <a class="action" href=format!("/admin#server/{id}") rel="noreferrer">
+                        <Icon name="ShieldHalved"/>"Admin sign in (HTTP)"
+                    </a>
+                })}
+                {secure.map(|href|view!{
+                    <a class="action" href=href rel="noreferrer" title="Verify the server certificate before signing in.">
+                        <Icon name="ShieldHalved"/>"Admin sign in (HTTPS)"
+                    </a>
+                })}
+            })
+        })
+    };
+    view! { <div class="account"><span>"VPN viewer · Read only"</span>{link}</div> }
+}
+
 pub(super) fn account(vm: LiveVm, data: &Value, elevated: bool) -> impl IntoView + use<> {
     let guest = text(data, "user").is_empty();
     let interfaces = data["interfaces"].as_array().cloned().unwrap_or_default();
     let label = |key: &str, fallback: &str| label(vm, data, key, fallback);
     view! {
         <div class="account">
+            {crate::services::backend::trusted_vpn().then(||view!{<span class="vpn-warning">"Trusted VPN · HTTP"</span>})}
             {(!interfaces.is_empty()).then(||view!{
                 <div class="monitor"><Icon name="NetworkWired"/><select aria-label="Monitor interface locally" on:change=move |ev|vm.monitor.set(event_target_value(&ev))>
                     <option value="">"VPN monitor"</option>
@@ -123,6 +151,7 @@ pub(super) fn toolbar(
                             vm.design(true)
                         }else{vm.select(id)}
                     }>
+                    {move ||vm.unavailable().then(||view!{<option disabled selected value="">"Choose a server"</option>})}
                     {move ||vm.list.get()["servers"].as_array().into_iter().flatten().map(|s|{
                         let id=text(s,"id");
                         view!{<option value=id.clone() selected=vm.instance.get()==id>{text(s,"label")}</option>}
@@ -139,7 +168,7 @@ pub(super) fn toolbar(
                     {move ||vm.status.with(|s|text(s,"state"))}
                 </span>
                 {move ||if vm.screen.get()==Screen::Dashboard {
-                    navigation(route).into_any()
+                    navigation(route, Some(vm.instance.get_untracked())).into_any()
                 }else{
                     view!{<button class="action" disabled=move ||vm.busy.get() on:click=move |_|vm.show(Screen::Dashboard)>
                         {move ||vm.snapshot.with(|d|label(vm,d,"dashboard","Dashboard"))}

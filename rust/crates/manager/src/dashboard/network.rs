@@ -2,14 +2,51 @@ use super::{Error, Result, access::Context, crypto};
 use ipnet::IpNet;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
+
+#[derive(Clone, Copy)]
+pub struct Listeners {
+    pub https: Option<SocketAddr>,
+    pub viewer: Option<SocketAddr>,
+    pub trusted: bool,
+}
+
+impl Listeners {
+    pub fn admin_link(self, id: &str) -> Option<String> {
+        self.https
+            .map(|addr| format!("https://{addr}/play#server/{id}"))
+    }
+
+    pub fn viewer_link(self, id: &str) -> Option<String> {
+        self.viewer
+            .map(|addr| format!("http://{addr}/play#server/{id}"))
+    }
+
+    pub fn trusted_link(self, id: &str) -> Option<String> {
+        self.viewer
+            .filter(|_| self.trusted)
+            .map(|addr| format!("http://{addr}/admin#server/{id}"))
+    }
+}
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Peer {
     pub source: IpAddr,
     pub destination: IpAddr,
+    pub http_admin: bool,
 }
 impl Peer {
+    // Cookies are scoped by host and path, not port. Keep even manually
+    // forwarded tokens separate from HTTPS sessions, including on logout.
+    pub fn session_key(&self, token: &str) -> String {
+        let digest = crypto::digest(token);
+        if self.http_admin {
+            format!("vpn-http:{digest}")
+        } else {
+            digest
+        }
+    }
+
     pub fn local(&self) -> bool {
         self.source.is_loopback() && self.destination.is_loopback()
     }
@@ -65,11 +102,16 @@ fn adapter_up(name: &str, destination: IpAddr) -> bool {
 }
 
 impl Policy {
+    pub fn shares_viewer(&self) -> bool {
+        matches!(self.mode.as_str(), "vpn-viewer" | "trusted-vpn")
+    }
+
     pub fn allows(&self, peer: &Peer) -> bool {
         peer.local() || (self.admits(peer) && adapter_up(&self.adapter, peer.destination))
     }
     fn admits(&self, peer: &Peer) -> bool {
-        matches!(self.mode.as_str(), "everyone" | "admins")
+        (self.shares_viewer() || matches!(self.mode.as_str(), "everyone" | "admins"))
+            && (!peer.http_admin || self.mode == "trusted-vpn")
             && !peer.source.is_loopback()
             && !peer.destination.is_loopback()
             && self
@@ -101,10 +143,21 @@ impl Policy {
                     next.range.clear();
                     next.adapter.clear();
                 }
-                Some("everyone" | "admins") => {
-                    let listener = ctx
-                        .tls
-                        .ok_or(Error::invalid("Configure a VPN HTTPS listener first"))?;
+                Some("everyone" | "admins" | "vpn-viewer" | "trusted-vpn") => {
+                    if mode == "trusted-vpn"
+                        && (!ctx.listeners.trusted || ctx.data["confirm_http_admin"] != true)
+                    {
+                        return Err(Error::invalid(
+                            "Trusted VPN requires explicit HTTP admin confirmation",
+                        ));
+                    }
+                    let listener = if mode == "vpn-viewer" || mode == "trusted-vpn" {
+                        ctx.listeners.viewer
+                    } else {
+                        ctx.listeners.https
+                    }
+                    .ok_or(Error::invalid("Configure the selected VPN listener first"))?
+                    .ip();
                     let range = ctx
                         .text("range")
                         .parse::<IpNet>()
@@ -117,7 +170,7 @@ impl Policy {
                         || ctx.data["confirm_sharing"] != true
                     {
                         return Err(Error::invalid(
-                            "Confirm the range and choose the active HTTPS interface",
+                            "Confirm the range and choose the active VPN interface",
                         ));
                     }
                     next.mode = ctx.text("mode").into();
@@ -126,6 +179,9 @@ impl Policy {
                 }
                 _ => return Err(Error::DENIED),
             }
+        }
+        if next.shares_viewer() && next.viewer.is_some() {
+            return Err(Error::invalid("Password-protected viewing requires HTTPS"));
         }
         Ok(next)
     }
@@ -137,6 +193,7 @@ mod tests {
     #[test]
     fn private_wrong_network_and_wrong_destination_fail_closed() {
         let mut peer = Peer {
+            http_admin: false,
             source: "10.0.0.8".parse().unwrap(),
             destination: "10.0.0.1".parse().unwrap(),
         };

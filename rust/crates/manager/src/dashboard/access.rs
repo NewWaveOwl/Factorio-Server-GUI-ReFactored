@@ -75,7 +75,7 @@ pub struct Context<'a> {
     pub now: u64,
     pub data: &'a Value,
     pub cookie: Option<String>,
-    pub tls: Option<std::net::IpAddr>,
+    pub listeners: super::network::Listeners,
 }
 
 impl Context<'_> {
@@ -171,7 +171,7 @@ impl Profile {
         self.sessions.remove(ctx.session);
         let token = crypto::token();
         self.sessions.insert(
-            crypto::digest(&token),
+            ctx.peer.session_key(&token),
             Session {
                 public_id: crypto::token(),
                 peer: ctx.peer.clone(),
@@ -205,7 +205,10 @@ impl Profile {
             "login" => return self.login(ctx),
             "view" => {
                 if self.setup.is_some()
-                    || (!ctx.peer.local() && self.policy.mode != "everyone")
+                    || ctx.peer.http_admin
+                    || (!ctx.peer.local()
+                        && self.policy.mode != "everyone"
+                        && !self.policy.shares_viewer())
                     || self
                         .policy
                         .viewer
@@ -285,7 +288,10 @@ impl Profile {
         if !crypto::matches(&account.hash, ctx.text("password")) {
             return Err(Error::DENIED);
         }
-        if !ctx.peer.local() && self.policy.mode == "admins" && account.role == "viewer" {
+        if !ctx.peer.local()
+            && (ctx.peer.http_admin || self.policy.mode == "admins")
+            && account.role == "viewer"
+        {
             return Err(Error::DENIED);
         }
         let replacement = if account.temporary {
