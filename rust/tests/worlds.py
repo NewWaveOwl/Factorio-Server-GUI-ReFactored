@@ -43,7 +43,13 @@ def pack(path, modded):
             "ice": {"map_gen_settings": {"autoplace_controls": {"snow": {}}}},
             "scripted": {},
         },
-        "autoplace-control": {resource: {"richness": True}, "snow": {"richness": False}},
+        "autoplace-control": {resource: {"richness": True, "category": "resource"},
+                              "snow": {"richness": False, "category": "terrain"}},
+        "map-settings": {"map-settings": {"difficulty_settings": {"technology_price_multiplier": 1}}},
+        "map-gen-presets": {"default": {"trial": {
+            "basic_settings": {"starting_area": 1 / 6, "autoplace_controls": {
+                resource: {"frequency": "very-low", "size": "big", "richness": "very-good"}}},
+            "advanced_settings": {"difficulty_settings": {"technology_price_multiplier": 3}}}}},
     })
     (path / "lab-fixture").touch()
     (path / "preview.png").write_bytes(preview_png())

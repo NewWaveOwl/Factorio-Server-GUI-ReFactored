@@ -157,8 +157,17 @@ impl Instance {
 
     /// Fresh, disposable generation jobs use the same capped launcher as the game.
     pub fn generate_map(&self, settings: Option<&[u8]>, preview: Option<&str>) -> io::Result<()> {
+        self.generate_configured(settings, preview, None)
+    }
+
+    pub fn generate_configured(
+        &self,
+        settings: Option<&[u8]>,
+        preview: Option<&str>,
+        rules: Option<&[u8]>,
+    ) -> io::Result<()> {
         let lease = Lease::reserve(self, "generate")?;
-        let result = self.map_command(settings, preview);
+        let result = self.map_command(settings, preview, rules);
         let mut cmd = match result {
             Ok(cmd) => cmd,
             Err(e) => {
@@ -173,7 +182,12 @@ impl Instance {
         Ok(())
     }
 
-    fn map_command(&self, settings: Option<&[u8]>, preview: Option<&str>) -> io::Result<Command> {
+    fn map_command(
+        &self,
+        settings: Option<&[u8]>,
+        preview: Option<&str>,
+        rules: Option<&[u8]>,
+    ) -> io::Result<Command> {
         let output = if preview.is_some() {
             self.root.join("preview.png")
         } else {
@@ -185,6 +199,11 @@ impl Instance {
             Err(e) => return Err(e),
         }
         let mut cmd = self.command();
+        if let Some(data) = rules {
+            let path = self.root.join("map-settings.json");
+            File::create_new(&path)?.write_all(data)?;
+            cmd.arg("--map-settings").arg(path);
+        }
         if let Some(data) = settings {
             let path = self.root.join("map-gen-settings.json");
             File::create_new(&path)?.write_all(data)?;
