@@ -7,8 +7,8 @@ In a staged Windows **dashboard host**, sign in as an owner or administrator usi
 ### Create a map
 
 1. Open **Saves & Backups → + New map**. The host discovers the installed planets and their available controls in a temporary working directory.
-2. Enter a name using letters, numbers, spaces, hyphens or underscores. The filename will be `Map-<name>.zip`. Choose a planet and seed, adjust dimensions or starting area, and choose peaceful mode if desired. Blank resource rows keep the game defaults.
-3. Choose **Preview map**. Factorio renders a 512 × 512 preview. The preview expires after 15 minutes. Changes to the map settings require a new preview. If installed game data changes, choose **Discover settings** and preview again. Another administrator’s discovery or preview on the same server also replaces the pending preview.
+2. Factorio automatically renders a 512 x 512 spawn preview before naming. The ring marks the map origin. Scripted spawns may differ. Click the image to zoom. Choose a preset and seed, then adjust **Resources**, **Terrain**, **Enemies** or **Advanced**. Controls depend on the installed prototypes. Selecting another preset or planet resets overrides and keeps the seed.
+3. **Auto-update** waits for edits to settle before running another job. For slow packs, turn it off and use the refresh button. Closing the image hides it. A preview expires after 15 minutes. Only matching settings can be created. A different administrator's discovery or preview can replace the outstanding preview. After changing game data, discover settings again. Enter a name using letters, numbers, spaces, hyphens or underscores. The filename will be `Map-<name>.zip`.
 4. Choose **Create map**. The generator validates the new ZIP and publishes it under an unused name. The active world stays selected. Factorio supports previewing other planets, but the creation command here supports only Nauvis.
 
 ### Switch the active world
@@ -21,7 +21,7 @@ If a launch fails, **Failed** allows a switch back to the previous world once th
 
 ### Create a server
 
-From the primary server, use **+ Create server** in the server selector or **Saves & Backups**. Choose the current pack or vanilla, preview the new world, then supply a separate UDP port, player limit, memory cap, game password and dashboard owner credentials. The new server uses the same pinned Factorio installation version and inherits the primary bind address. Rehearsal stays on loopback. For an activated host, choose an unused UDP port accessible to your players on that interface. No firewall or VPN settings are changed.
+From the primary server, use **+ Create server** in the server selector or **Saves & Backups**. Choose the current pack or vanilla in **Freeplay**. Select **Continue** to customize the map while the preview loads, then **Next** to supply a separate UDP port, player limit, memory cap, game password and dashboard owner credentials. The new server uses the same pinned Factorio installation version and inherits the primary bind address. Rehearsal stays on loopback. For an activated host, choose an unused UDP port accessible to your players on that interface. No firewall or VPN settings are changed.
 
 Choose **Create server**, sign into the new instance with its owner account and press **Start**. Each child has its own private account policy, copied installation, mod directory, settings, ownership marker, saves and backups. It starts stopped after a manager restart. The primary host alone honors the boot task’s autostart flag. Children use the same backup interval and save-report setting as the primary. Keep space for installation and mod copies. The primary supports up to 32 additional servers.
 

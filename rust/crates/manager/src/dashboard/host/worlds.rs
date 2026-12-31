@@ -7,10 +7,20 @@ use crate::{
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::time::Instant;
 
+mod options;
+
+struct Preview {
+    token: String,
+    binding: Value,
+    name: Option<String>,
+    issued: Instant,
+}
+
 #[derive(Default)]
 pub(super) struct Generator {
     catalog: Option<(Catalog, bool, Value)>,
-    preview: Option<(String, Value, Instant)>,
+    options: options::Options,
+    preview: Option<Preview>,
 }
 
 // The vanilla job uses its own base-only directory, not the primary mod pack.
@@ -201,16 +211,21 @@ impl Host {
             engine
                 .dump_prototypes()
                 .map_err(|_| Error::invalid("Discovery failed"))?;
-            let catalog = Catalog::read(&run)?;
-            let result = json!({"catalog":catalog});
+            let raw = Catalog::dump(&run)?;
+            let catalog = Catalog::from_dump(&raw)?;
+            let mut result = json!({"catalog":catalog});
+            generator.options = options::Options::discover(&raw, &mut result["catalog"]);
             generator.catalog = Some((catalog, vanilla, generation));
             return Ok(Job::Done(result));
         }
         let draft: Draft = serde_json::from_value(data["draft"].clone())?;
-        let name = data["name"]
-            .as_str()
-            .filter(|s| valid_name(s))
-            .ok_or(Error::invalid("Invalid name"))?;
+        // Terrain can be preloaded before the operator names the world.
+        // Named previews keep their original, stricter confirmation contract.
+        let name = match data.get("name") {
+            None if op == "preview" => None,
+            Some(Value::String(s)) if valid_name(s) => Some(s.as_str()),
+            _ => return Err(Error::invalid("Invalid name")),
+        };
         let (catalog, base, identity) = generator
             .catalog
             .as_ref()
@@ -220,16 +235,33 @@ impl Host {
             return Err(Error(409, "Game inputs changed. Discover settings again"));
         }
         catalog.validate(&draft)?;
-        let file = format!("Map-{name}.zip");
-        if !server && files::resolve(&self.root, &format!("game/saves/{file}"))?.is_some() {
+        let file = format!("Map-{}.zip", name.unwrap_or_default());
+        if name.is_some()
+            && !server
+            && files::resolve(&self.root, &format!("game/saves/{file}"))?.is_some()
+        {
             return Err(Error(409, "World already exists"));
         }
-        let binding = json!([data["session_id"], name, server, vanilla, draft, generation]);
-        let settings = serde_json::to_vec(&draft.settings)?;
+        let config = generator.options.resolve(data, &draft)?;
+        let binding = json!([
+            data["session_id"],
+            server,
+            vanilla,
+            draft,
+            generation,
+            data["preset"],
+            data["rules"],
+            data["custom"]
+        ]);
         if op == "preview" {
             generator.preview = None;
             engine
-                .generate_map(Some(&settings), Some(&draft.planet))
+                .generate_configured(
+                    Some(&config.settings),
+                    Some(&draft.planet),
+                    config.preset,
+                    config.rules.as_deref(),
+                )
                 .map_err(|_| Error::invalid("Preview failed"))?;
             let png = map::image(&run)?;
             if game_data(&self.root)? != fingerprint.data {
@@ -237,7 +269,12 @@ impl Host {
                 return Err(Error(409, "Game data changed during preview"));
             }
             let token = crypto::token();
-            generator.preview = Some((token.clone(), binding, Instant::now()));
+            generator.preview = Some(Preview {
+                token: token.clone(),
+                binding,
+                name: name.map(str::to_owned),
+                issued: Instant::now(),
+            });
             return Ok(Job::Done(
                 json!({"preview":token,"image":format!("data:image/png;base64,{}",STANDARD.encode(png)),"creatable":draft.creatable()}),
             ));
@@ -245,8 +282,11 @@ impl Host {
         if op != "create" || !draft.creatable() {
             return Err(Error::invalid("Planet is preview only"));
         }
-        if !generator.preview.as_ref().is_some_and(|(key, b, at)| {
-            data["preview"] == *key && b == &binding && at.elapsed() < Duration::from_secs(900)
+        if !generator.preview.as_ref().is_some_and(|p| {
+            data["preview"] == p.token
+                && p.binding == binding
+                && p.name.as_deref().is_none_or(|n| Some(n) == name)
+                && p.issued.elapsed() < Duration::from_secs(900)
         }) {
             return Err(Error(409, "Preview is stale"));
         }
@@ -254,7 +294,12 @@ impl Host {
         generator.preview = None;
         drop(generator);
         engine
-            .generate_map(Some(&settings), None)
+            .generate_configured(
+                Some(&config.settings),
+                None,
+                config.preset,
+                config.rules.as_deref(),
+            )
             .map_err(|_| Error::invalid("World creation failed"))?;
         if inputs(&self.root)? != receipt["inputs"] {
             return Err(Error(409, "Game inputs changed during generation"));

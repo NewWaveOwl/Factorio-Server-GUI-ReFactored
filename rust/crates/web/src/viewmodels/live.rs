@@ -1,3 +1,4 @@
+pub mod generator;
 mod trend;
 use crate::services::backend;
 use gloo_timers::future::TimeoutFuture;
@@ -501,6 +502,26 @@ impl LiveVm {
             }
             if !self.current(epoch) {
                 return;
+            }
+            // Finishing a world job rotates the revision. The next automatic
+            // preview must not reuse the revision from the preceding job.
+            if action == "world"
+                && matches!(data["operation"].as_str(), Some("preview" | "discover"))
+            {
+                let sampled = client_ms();
+                let snapshot = backend::call(&id, "snapshot", &json!({})).await;
+                if !self.current(epoch) {
+                    return;
+                }
+                if let Ok(snapshot) = snapshot
+                    && !self.accept(&id, snapshot, sampled)
+                {
+                    self.denied();
+                    return;
+                }
+                if !self.current(epoch) {
+                    return;
+                }
             }
             self.busy.set(false);
             // The session epoch scopes requests to an identity. Within that

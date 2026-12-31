@@ -1,0 +1,68 @@
+use super::*;
+
+pub(super) fn pane(g: Generator) -> impl IntoView {
+    let vm = g.vm;
+    let zoom = RwSignal::new(false);
+    let viewport = NodeRef::<leptos::html::Div>::new();
+    let toggle = move |_| {
+        let enlarged = !zoom.get_untracked();
+        zoom.set(enlarged);
+        if enlarged {
+            request_animation_frame(move || {
+                if let Some(el) = viewport.get_untracked() {
+                    el.set_scroll_left((el.scroll_width() - el.client_width()) / 2);
+                    el.set_scroll_top((el.scroll_height() - el.client_height()) / 2);
+                }
+            });
+        }
+    };
+    let missing = move || vm.map_catalog.with(Value::is_null);
+    let status = move || {
+        if vm.busy.get() {
+            if missing() {
+                "Reading game data…"
+            } else if vm.status.with(|s| s["pending"] == "create") {
+                "Creating world…"
+            } else {
+                "Generating spawn preview…"
+            }
+        } else if missing() {
+            "Discover map settings to continue."
+        } else if g.fresh.get() {
+            ""
+        } else if g.auto.get() && vm.notice.with(String::is_empty) {
+            "Waiting for changes…"
+        } else {
+            "Preview out of date"
+        }
+    };
+    view! {
+        <section class="spawn" class:collapsed=move ||!g.visible.get()>
+            <div class="preview-tools">
+                <strong>"Spawn preview"</strong>
+                <label><input type="checkbox" prop:checked=move ||g.auto.get() on:change=move |e|g.auto.set(event_target_checked(&e))/>"Auto-update"</label>
+                {move ||if missing(){
+                    view!{<button type="button" class="plate" disabled=move ||vm.busy.get() on:click=move |_|g.discover(g.vanilla.get_untracked())>"Discover settings"</button>}.into_any()
+                }else{
+                    view!{<button type="button" class="plate" aria-label="Preview map" title="Refresh preview" disabled=move ||vm.busy.get() on:click=move |_|g.preview()>"⟳"</button>}.into_any()
+                }}
+            </div>
+            <div class="spawn-view" node_ref=viewport class:zoomed=move ||zoom.get()>
+                {move ||vm.panel.with(|v|v["image"].as_str().map(|src|view!{
+                    <button class="zoom-map" type="button" aria-label="Toggle map zoom" aria-pressed=move ||zoom.get().to_string()
+                        on:click=toggle>
+                        <img class="map-image" alt="Generated terrain preview" src=src.to_owned()/>
+                        <i class="origin" title="Map origin (0, 0)"></i>
+                    </button>
+                }))}
+            </div>
+            <div class="render-state" role="status" hidden=move ||status().is_empty()>
+                <span class:working=move ||vm.busy.get()>{status}</span>
+            </div>
+            <div class="map-caption">
+                {move ||vm.panel.with(|v|if v["creatable"]==false && g.fresh.get(){"This planet supports preview only."}else{"Map origin · 0, 0"})}
+                <span>{move ||if zoom.get(){"2×"}else{"1×"}}</span>
+            </div>
+        </section>
+    }
+}

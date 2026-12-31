@@ -51,11 +51,18 @@ impl Draft {
 
 impl Catalog {
     pub(crate) fn read(dir: &Path) -> Check<Self> {
+        Self::from_dump(&Self::dump(dir)?)
+    }
+
+    pub(crate) fn dump(dir: &Path) -> Check<Value> {
         let file = files::file(dir, "script-output/data-raw-dump.json", MISSING)?;
         if file.metadata().disk()?.len() > 256 * 1024 * 1024 {
             return Err("prototype dump too large");
         }
-        let raw: Value = serde_json::from_slice(&fs::read(file).disk()?).disk()?;
+        serde_json::from_slice(&fs::read(file).disk()?).disk()
+    }
+
+    pub(crate) fn from_dump(raw: &Value) -> Check<Self> {
         let mut planets = Table::new();
         for (planet, definition) in raw["planet"]
             .as_object()
