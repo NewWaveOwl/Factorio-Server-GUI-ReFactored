@@ -13,6 +13,23 @@
 .generator .gen-title,.generator .gen-actions,.generator .preview-tools,.generator .map-caption {
     display:flex; align-items:center; gap:10px;
 }
+.generator .discovery {
+    background:#262425; padding:9px 12px; box-shadow:var(--recess); color:#ddd9d2; font-size:14px;
+}
+.generator .discovery > div:first-child { display:flex; justify-content:space-between; gap:8px; color:#ffcd7b; }
+.generator .discovery time { font-variant-numeric:tabular-nums; }
+.generator .discovery-track {
+    background:#141314; padding:2px; margin:6px 0; box-shadow:var(--recess); overflow:hidden;
+}
+.generator .discovery-track::before {
+    content:""; display:block; height:9px; width:34%; box-shadow:var(--bevel);
+    background:repeating-linear-gradient(115deg,#ffad29 0 10px,#e78618 10px 16px);
+    animation:discovery-scan 1.6s ease-in-out infinite alternate;
+}
+@keyframes discovery-scan { to { transform:translateX(194%); } }
+@media (prefers-reduced-motion:reduce) {
+    .generator .discovery-track::before { animation:none; width:100%; }
+}
 .generator .ribs {
     flex:1; height:25px;
     background:repeating-linear-gradient(90deg,#2d2b2b 0 2px,#464344 2px 4px);

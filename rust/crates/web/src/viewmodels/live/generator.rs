@@ -10,7 +10,7 @@ pub struct Generator {
     pub dirty: RwSignal<bool>,
     pub step: RwSignal<usize>,
     pub scenario: RwSignal<String>,
-    queued: RwSignal<bool>,
+    pub queued: RwSignal<bool>,
     pub auto: RwSignal<bool>,
     pub visible: RwSignal<bool>,
     pub preset: Memo<String>,
@@ -86,7 +86,7 @@ impl Generator {
     pub fn new(vm: LiveVm) -> Self {
         let input = RwSignal::new(Value::Null);
         let requested = RwSignal::new(Value::Null);
-        let queued = RwSignal::new(false);
+        let queued = RwSignal::new(true);
         let this = Self {
             vm,
             input,
@@ -117,7 +117,7 @@ impl Generator {
             }),
         };
         Effect::new(move |_| {
-            if vm.map_catalog.with(|c| c["planets"].is_object()) {
+            if vm.map_catalog.with(|c| c["planets"].is_object()) && !queued.get_untracked() {
                 let mut value = input.get_untracked();
                 if vm
                     .map_catalog
@@ -148,7 +148,7 @@ impl Generator {
         // A new pack can be chosen while the engine is busy. Only the latest
         // choice starts another discovery, after the previous job releases its slot.
         Effect::new(move |_| {
-            if queued.get() && !vm.busy.get() {
+            if queued.get() && !vm.busy.get() && vm.status.with(|s| s["pending"].is_null()) {
                 queued.set(false);
                 vm.map_catalog.set(Value::Null);
                 vm.panel.set(Value::Null);
@@ -177,6 +177,47 @@ impl Generator {
             });
         });
         this
+    }
+
+    pub fn discovering(self) -> bool {
+        self.queued.get()
+            || self.vm.discovery.get().is_some()
+            || self.vm.status.with(|s| s["pending"] == "discover")
+    }
+
+    pub fn discovery_label(self) -> String {
+        if self.queued.get() {
+            return "Waiting to check your latest selection".into();
+        }
+        self.vm.status.with(|s| {
+            s["discovery"]["stage"]
+                .as_str()
+                .unwrap_or("Preparing map settings")
+                .to_owned()
+        })
+    }
+
+    pub fn elapsed(self) -> RwSignal<String> {
+        let elapsed = RwSignal::new(String::new());
+        Effect::new(move |_| {
+            if !self.discovering() {
+                return;
+            }
+            let start = self.vm.discovery.get().unwrap_or_else(client_ms);
+            spawn_local_scoped_with_cancellation(async move {
+                loop {
+                    let local = client_ms().saturating_sub(start) / 1000;
+                    let seconds = self
+                        .vm
+                        .status
+                        .with_untracked(|s| s["discovery"]["seconds"].as_u64().unwrap_or_default())
+                        .max(local);
+                    elapsed.set(format!("{:02}:{:02}", seconds / 60, seconds % 60));
+                    TimeoutFuture::new(1000).await;
+                }
+            });
+        });
+        elapsed
     }
 
     pub fn preview(self) {

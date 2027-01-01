@@ -186,8 +186,11 @@ pub(super) fn settings(g: Generator) -> impl IntoView {
         {move||g.dirty.get().then_some("Apply startup settings to continue. Selecting another pack discards unapplied changes.")}
         {packs::collections(g)}
         {move||startup_review(g)}
-        {move||(!vm.busy.get()&&vm.map_catalog.with(Value::is_null)&&!vm.panel.with(|v|v["incompatible_startup"].is_array())).then(||view!{
-            <button type="button" class="plate" on:click=move |_|{if confirm_reset(vm){vm.startup.set(Value::Null);g.choose(g.vanilla.get_untracked(),vm.pack.get_untracked())}}>"Retry without startup overrides"</button>
+        {move||(!g.discovering()&&!vm.busy.get()&&vm.map_catalog.with(Value::is_null)&&!vm.panel.with(|v|v["incompatible_startup"].is_array())).then(||view!{
+            <button type="button" class="plate" on:click=move |_|g.choose(g.vanilla.get_untracked(),vm.pack.get_untracked())>"Retry discovery"</button>
+            {vm.startup.with(|s|s.as_object().is_some_and(|v|!v.is_empty())).then(||view!{
+                <button type="button" class="plate" on:click=move |_|{if confirm_reset(vm){vm.startup.set(Value::Null);g.choose(g.vanilla.get_untracked(),vm.pack.get_untracked())}}>"Retry without startup overrides"</button>
+            })}
         })}
     }
 }

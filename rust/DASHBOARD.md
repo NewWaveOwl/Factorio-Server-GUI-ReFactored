@@ -67,6 +67,8 @@ By default only loopback listens. Both `dashboard serve` and `dashboard host` ac
 
 Choose one HTTP flag. If using HTTPS as well, use the same VPN IP and a different port. HTTPS clients need a trusted certificate with the VPN IP in its subject alternative names. Keep private keys outside dashboard state. Distribute only public trust material through a verified channel and renew before expiry. The host binds every listener before game autostart. Restrict inbound TCP to this program, VPN adapter, local address, ports and intended peers in the firewall. Reverse proxies and forwarded identity headers are unsupported.
 
+While creating a server or map, the wizard checks the selected game installation and mods. The animated bar shows the current stage and elapsed time. If you change packs during a check, the wizard waits for the server and checks only your latest selection. **Next** becomes available once the settings load. If a check fails, **Retry discovery** keeps your applied settings. **Retry without startup overrides** removes those edits from the draft.
+
 Host sharing permits signed-in owners and admins of that instance to control the game and manage worlds. Viewers remain read-only. Sharing policy changes still require loopback. New child servers start stopped and private. If you create one over the VPN, the dashboard confirms creation. On the server PC, open the local dashboard, select the new server, sign in as its owner and enable sharing under **Users & access** before connecting remotely. The preview service never controls games.
 
 1. As a local admin, inspect the interface in the header. This monitor only changes the local display. An up adapter alone cannot establish peer reachability or group membership.

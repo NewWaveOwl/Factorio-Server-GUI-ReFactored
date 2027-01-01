@@ -196,6 +196,7 @@ impl Host {
             .prefix(".map-job-")
             .tempdir_in(&self.root)?;
         let version = receipt["version"].as_str().ok_or(Error::invalid(INVALID))?;
+        self.discovery_stage("Preparing mods and DLC");
         let install = self.job_install(data)?;
         let (mods, mut key) = self.job_mods(data, &install, tmp.path(), &receipt)?;
         let mut generator = self.generator.lock().unwrap();
@@ -225,6 +226,7 @@ impl Host {
             crate::workshop::settings::startup(&mods, version, &declared, &data["startup"])?;
             key = Tree::read(&mods)?.key();
         }
+        self.discovery_stage("Checking installed game files");
         let fingerprint = Fingerprint {
             data: game_data(&install)?,
             mods: key,
@@ -235,6 +237,7 @@ impl Host {
             data["pack"],
             data["startup"]
         ]);
+        self.discovery_stage("Preparing isolated game files");
         let run = tmp.path().join("run");
         let engine = fingerprint.instance(&install, &mods, &run, memory)?;
         if Tree::read(&files::directory(&run, "mods")?)?.key() != fingerprint.mods {
@@ -242,6 +245,7 @@ impl Host {
         }
         if op == "discover" {
             *generator = Generator::default();
+            self.discovery_stage("Reading Factorio map settings");
             engine
                 .dump_prototypes()
                 .map_err(|_| Error::invalid("Discovery failed"))?;

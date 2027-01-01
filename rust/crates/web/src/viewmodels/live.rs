@@ -1,4 +1,5 @@
 mod directory;
+mod discovery;
 use super::navigation::Page;
 pub mod generator;
 pub mod pack;
@@ -86,6 +87,7 @@ pub struct LiveVm {
     pub notice: RwSignal<String>,
     pub refresh: RwSignal<Refresh>,
     pub busy: RwSignal<bool>,
+    pub discovery: RwSignal<Option<u64>>,
     pub creating_world: RwSignal<bool>,
     pub just_created: RwSignal<bool>,
     pub challenge: RwSignal<Value>,
@@ -116,6 +118,7 @@ impl LiveVm {
             notice: RwSignal::new(String::new()),
             refresh: RwSignal::new(Refresh::Idle),
             busy: RwSignal::new(false),
+            discovery: RwSignal::new(None),
             creating_world: RwSignal::new(false),
             just_created: RwSignal::new(false),
             challenge: RwSignal::new(Value::Null),
@@ -154,6 +157,7 @@ impl LiveVm {
         self.monitor.set(String::new());
         self.language.set("en".into());
         self.creating_world.set(false);
+        self.discovery.set(None);
         self.busy.set(false);
         self.show(Screen::Dashboard);
     }
@@ -523,7 +527,6 @@ impl LiveVm {
             Screen::MapDesigner
         });
         self.pack.set(pack);
-        self.world("discover", json!({}));
     }
 
     fn world_result(self, value: Value) {
@@ -578,10 +581,18 @@ impl LiveVm {
         self.creating_world
             .set(action == "world" && data["operation"] == "create");
         self.busy.set(true);
+        let discover = action == "world" && data["operation"] == "discover";
+        if discover {
+            self.discovery.set(Some(client_ms()));
+        }
         self.notice.set(String::new());
         spawn_local(async move {
             let mut started = client_ms();
-            let mut response = backend::call(&id, action, &data).await;
+            let mut response = if discover {
+                self.discover(&id, epoch, &mut data).await
+            } else {
+                backend::call(&id, action, &data).await
+            };
             if !self.current(epoch) {
                 return;
             }
@@ -627,6 +638,7 @@ impl LiveVm {
                 }
             }
             self.creating_world.set(false);
+            self.discovery.set(None);
             self.busy.set(false);
             // The session epoch scopes requests to an identity. Within that
             // identity, only the initiating screen owns its panel response.
@@ -672,6 +684,9 @@ impl LiveVm {
                         self.map_catalog.set(Value::Null);
                     }
                     self.notice.set(match status{
+                        409 if discover=>"The game or mod selection changed. Retry discovery with your current selection.",
+                        400 if discover=>"Factorio could not load these settings. Check the selected mods, DLC and startup settings.",
+                        0 if discover=>"Lost contact while reading map settings. Wait for the server to finish, then retry.",
                         409=>"Game or selection changed, name or port already in use, or preview expired. Check the selection and rediscover map settings.",
                         403=>"Only administrators can manage worlds. Check your session.",
                         400=>"Check the world settings, memory limit, name, passwords and game installation.",

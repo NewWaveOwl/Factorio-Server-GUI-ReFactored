@@ -141,6 +141,7 @@ pub(super) fn designer(vm: LiveVm) -> impl IntoView {
     let server = vm.screen.get_untracked() == Screen::NewServer;
     let g = Generator::new(vm);
     let step = g.step;
+    let elapsed = g.elapsed();
     let form = NodeRef::<leptos::html::Form>::new();
     let review = RwSignal::new(Value::Null);
     let ready = move || g.fresh.get() && vm.panel.with(|v| v["creatable"] == true);
@@ -209,6 +210,11 @@ pub(super) fn designer(vm: LiveVm) -> impl IntoView {
                 </div>
                 <div hidden=move||!map()||!g.visible.get()>{preview::pane(g)}</div>
             </fieldset>
+            <div class="discovery" hidden=move||!g.discovering()||g.editing.get().is_some()>
+                <div><strong role="status">{move||g.discovery_label()}</strong><time>{elapsed}</time></div>
+                <div class="discovery-track" role="progressbar" aria-label="Preparing map settings"></div>
+                {move||(step.get()==1).then_some("Next will unlock when the map settings are ready.")}
+            </div>
             <fieldset hidden=move||g.editing.get().is_some() class="gen-actions" disabled=move||vm.creating_world.get()>
                 <button type="button" class="plate" disabled=move||vm.busy.get() on:click=move |_|vm.show(Screen::Dashboard)>"Cancel"</button>
                 {server.then(||view!{<button type="button" class="plate back" hidden=move||step.get()==0 on:click=move |_|step.update(|s|*s=s.saturating_sub(1))>"Back"</button>})}
@@ -217,7 +223,7 @@ pub(super) fn designer(vm: LiveVm) -> impl IntoView {
                     {move||if g.visible.get(){"Close preview"}else{"Show preview"}}
                 </button>
                 {move||if server&&step.get()!=4{
-                    view!{<button type="button" class="plate next" disabled=move||match step.get(){1=>g.dirty.get()||vm.busy.get()||vm.map_catalog.with(Value::is_null),2|3=>!ready(),_=>false} on:click=advance>
+                    view!{<button type="button" class="plate next" disabled=move||match step.get(){1=>g.dirty.get()||g.discovering()||vm.busy.get()||vm.map_catalog.with(Value::is_null),2|3=>!ready(),_=>false} on:click=advance>
                         {move||match step.get(){0=>"Continue",3=>"Review",_=>"Next"}}
                     </button>}.into_any()
                 }else{

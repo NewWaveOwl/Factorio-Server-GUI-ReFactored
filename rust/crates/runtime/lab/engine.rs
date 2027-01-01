@@ -143,6 +143,26 @@ fn main() -> io::Result<()> {
         println!("Version: 2.1.28 (scripted engine)");
         return Ok(());
     }
+    // Vanilla jobs intentionally create a clean mod directory. Their test
+    // data lives with the installation, just as the base game's data does.
+    if !Path::new("mods/lab-fixture").is_file() && Path::new("mods/mod-list.json").is_file() {
+        let exe = env::current_exe()?;
+        let base = exe.ancestors().nth(3).unwrap().join("data/lab-vanilla");
+        if base.join("lab-fixture").is_file() {
+            if env::args().any(|a| a == "--dump-data") {
+                fs::create_dir("script-output")?;
+                fs::copy(
+                    base.join("catalog.json"),
+                    "script-output/data-raw-dump.json",
+                )?;
+                return Ok(());
+            }
+            if env::args().any(|a| a == "--generate-map-preview") {
+                fs::copy(base.join("preview.png"), argument("--generate-map-preview"))?;
+                return Ok(());
+            }
+        }
+    }
     if Path::new("mods/lab-fixture").is_file() {
         if env::args().any(|a| a == "--scenario2map") {
             let id = argument("--scenario2map");

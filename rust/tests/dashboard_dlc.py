@@ -1,6 +1,7 @@
 """DLC drafts with a base-only primary and an optional trusted second install."""
 import json
 import shutil
+import time
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -26,6 +27,11 @@ class Expansion:
                             expansion_required=True, dependencies=["base", *deps]))
         self.host.extend(["--expansion", install])
         return install
+
+    def stage_vanilla(self):
+        from worlds import pack
+        self.stage_expansion()
+        pack(self.state / "install/data/lab-vanilla", False)
 
     def test_dlc_install_validation(self):
         install = self.stage_expansion()
@@ -144,6 +150,100 @@ class Expansion:
         self.assertEqual(snapshot["server"]["mods"], both)
         self.assertEqual(snapshot["status"]["state"], "stopped")
 
+    def test_background_discovery_is_scoped(self):
+        self.stage_vanilla()
+        admin = self.launch_host()
+        other = self.admin()
+        initial = self.post(admin, "snapshot")
+        job = self.world(admin, "discover", 202, background=True, new_server=True,
+                         pack={"base": VERSION, "elevated-rails": VERSION})["job"]
+        self.world(other, "discovery_result", 409, job=job)
+        for _ in range(100):
+            result = self.world(admin, "discovery_result", job=job)
+            if "progress" not in result:
+                break
+            self.assertIn("stage", result["progress"])
+            time.sleep(.1)
+        self.assertIn("catalog", result)
+        self.assertEqual(result, self.world(admin, "discovery_result", job=job))
+        after = self.post(admin, "snapshot")["status"]
+        self.assertIsNone(after["pending"])
+        self.assertNotEqual(initial["status"]["revision"], after["revision"])
+        self.world(admin, "discover", new_server=True, vanilla=True)
+        self.world(admin, "discovery_result", 409, job=job)
+
+    def test_discovery_queue(self):
+        self.stage_vanilla()
+        self.launch_host()
+        with sync_playwright() as p, p.chromium.launch() as browser:
+            page = browser.new_page()
+            launches = []
+            polls = []
+
+            def delay(route):
+                data = route.request.post_data_json
+                if data["operation"] == "discover":
+                    launches.append(data)
+                if data["operation"] == "discovery_result":
+                    polls.append(data)
+                    if len(polls) == 1:
+                        return route.abort()
+                    if len(polls) == 2:
+                        return route.fulfill(json={"progress": {"stage": "Checking mods"}})
+                route.continue_()
+
+            page.route("**/world", delay)
+            open_content(page, self.base)
+            progress = page.get_by_role("progressbar", name="Preparing map settings")
+            expect(progress).to_be_visible()
+            expect(page.locator(".discovery time")).to_have_text("00:01")
+            expect(button(page, "Retry discovery")).to_have_count(0)
+            expect(button(page, "Next")).to_be_disabled()
+            pack = page.get_by_label("Mod pack", exact=True)
+            for value in ["vanilla", "current", "vanilla"]:
+                pack.select_option(value)
+            expect(page.locator(".discovery")).to_contain_text("latest selection")
+            expect(button(page, "Next")).to_be_enabled(timeout=15000)
+            expect(progress).to_be_hidden()
+            self.assertEqual([x["vanilla"] for x in launches], [False, True])
+            self.assertEqual(polls[0]["job"], polls[2]["job"])
+            expect(page.locator(".pack-list div")).to_have_text(["base"])
+            button(page, "Next").click()
+            expect(page.locator("img.map-image")).to_be_visible()
+
+    def test_discovery_conflict_and_retry(self):
+        self.stage_expansion()
+        self.launch_host()
+        with sync_playwright() as p, p.chromium.launch() as browser:
+            page = browser.new_page()
+            starts = []
+            failed = []
+
+            def conflict(route):
+                data = route.request.post_data_json
+                if data["operation"] == "discover":
+                    starts.append(data)
+                    if len(starts) == 1:
+                        return route.fulfill(status=409, json={})
+                if data["operation"] == "discovery_result" and not failed:
+                    response = route.fetch()
+                    if "catalog" in response.json():
+                        failed.append(data)
+                        return route.fulfill(status=400, json={})
+                    return route.fulfill(response=response)
+                route.continue_()
+
+            page.route("**/world", conflict)
+            open_content(page, self.base)
+            retry = button(page, "Retry discovery")
+            expect(retry).to_be_visible(timeout=12000)
+            expect(button(page, "Next")).to_be_disabled()
+            self.assertEqual(len(starts), 2)
+            retry.click()
+            expect(button(page, "Next")).to_be_enabled(timeout=12000)
+            expect(retry).not_to_be_visible()
+            expect(page.get_by_label("Server name")).to_have_value("Rail yard")
+
     def test_dlc_wizard(self):
         self.stage_expansion()
         self.launch_host()
@@ -238,7 +338,10 @@ def check_overrides(page):
     page.get_by_label("Enable elevated-rails").click()
     with discover() as response:
         button(page, "Confirm selection").click()
-    assert response.value.json()["catalog"]["startup"][0]["value"] is False
+    assert response.value.status == 202
+    expect(button(page, "Next")).to_be_enabled()
+    page.get_by_text("Startup settings", exact=True).click()
+    expect(page.get_by_label("lab-toggle")).not_to_be_checked()
     page.get_by_text("Mod packs", exact=True).click()
     button(page, "Export pack").click()
     field = page.get_by_label("Pack manifest")

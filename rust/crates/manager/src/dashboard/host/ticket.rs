@@ -109,6 +109,11 @@ impl Host {
         let mut status = json!({"source":"host","state":format!("{state:?}").to_lowercase(),
             "revision":activity.revision,"pending":activity.pending,"result":activity.last,
             "selected":activity.selected,"last_backup":activity.backup});
+        if activity.pending.as_deref() == Some("discover")
+            && let Some(job) = &activity.discovery
+        {
+            status["discovery"] = job.progress();
+        }
         if state == State::Running {
             self.monitor.attach(&mut status);
         }
@@ -158,6 +163,7 @@ impl Host {
         if !allowed {
             return Err(Error(409, "Stop the game before switching worlds"));
         }
+        activity.discovery = None;
         activity.pending = Some(op.into());
         Ok(Ticket {
             host: self.clone(),

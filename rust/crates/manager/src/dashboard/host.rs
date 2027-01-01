@@ -1,6 +1,7 @@
 //! One private host per state directory. Only stage reads the imported lab.
 //! Reopening never recopies a world or falls back to another server.
 mod content;
+mod discovery;
 mod edition;
 mod exchange;
 mod monitor;
@@ -142,6 +143,7 @@ struct Activity {
     selected: String,
     revision: String,
     pending: Option<String>,
+    discovery: Option<discovery::Discovery>,
     last: String,
     backup: Option<u64>,
 }
@@ -362,6 +364,7 @@ impl Host {
                 selected,
                 revision: crypto::token(),
                 pending: None,
+                discovery: None,
                 last: String::new(),
                 backup: None,
             }),

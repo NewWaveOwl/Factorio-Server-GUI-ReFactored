@@ -258,6 +258,14 @@ async fn perform(
             return Ok(Json(value).into_response());
         }
         if action == "world" {
+            if operation == "discovery_result" {
+                drop(store);
+                let value = host.discovery_result(
+                    &actor.session_id,
+                    data["job"].as_str().unwrap_or_default(),
+                )?;
+                return Ok(Json(value).into_response());
+            }
             use crate::dashboard::host::Job;
             if !matches!(
                 operation.as_str(),
@@ -278,6 +286,10 @@ async fn perform(
                 )
                 .await?;
             drop(store);
+            if operation == "discover" && data["background"] == true {
+                let job = host.start_discovery(ticket, actor.session_id, data);
+                return Ok((StatusCode::ACCEPTED, Json(json!({"job":job}))).into_response());
+            }
             let worker = host.clone();
             // A disconnected request must not release the slot while Factorio is still working.
             let (job, ticket) = tokio::task::spawn_blocking(move || {
