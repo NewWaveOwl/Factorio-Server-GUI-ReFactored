@@ -16,8 +16,19 @@ mod platform {
         notification: isize,
     }
 
+    // Windows blocks moving a directory while a handle is open inside it.
+    // Watch the installation itself for both subtrees. The recursive watch
+    // also catches a replacement of bin or data within that installation.
+    fn root(path: &Path) -> &Path {
+        match path.file_name().and_then(|n| n.to_str()) {
+            Some("bin" | "data") => path.parent().unwrap_or(path),
+            _ => path,
+        }
+    }
+
     impl Watch {
         pub fn start(path: &Path) -> Option<Self> {
+            let path = root(path);
             let directory = same_file::Handle::from_path(path).ok()?;
             let name: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
             let changes = FILE_NOTIFY_CHANGE_FILE_NAME
@@ -40,7 +51,7 @@ mod platform {
         pub fn unchanged(&self, path: &Path) -> bool {
             // A watcher follows a renamed directory. Check the current identity
             // too, and discard the baseline permanently on any signal or error.
-            let same = same_file::Handle::from_path(path).is_ok_and(|h| h == self.directory);
+            let same = same_file::Handle::from_path(root(path)).is_ok_and(|h| h == self.directory);
             // SAFETY: the watch owns the notification throughout this poll.
             same && unsafe { WaitForSingleObject(self.notification as _, 0) } == WAIT_TIMEOUT
         }
