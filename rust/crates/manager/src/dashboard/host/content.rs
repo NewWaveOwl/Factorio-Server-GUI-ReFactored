@@ -48,7 +48,7 @@ impl Host {
         Ok(installed)
     }
 
-    fn cache(&self) -> Result<Option<PathBuf>> {
+    pub(super) fn cache(&self) -> Result<Option<PathBuf>> {
         if files::resolve(&self.root, "portal-cache")?.is_none() {
             return Ok(None);
         }
@@ -126,8 +126,8 @@ impl Host {
         let list = if let Some(pins) = custom {
             // Never rewrite the parent. Check the copied inputs before editing
             // only the list, including when the selection has no community mods.
-            let source_tree = Tree::read(&source)?;
-            if source_tree.key() != expected {
+            let (source_tree, key) = self.maps.verified(&source)?;
+            if key != expected {
                 return Err(worlds::MOD_CONFLICT);
             }
             source_tree.copy(&source, &path)?;

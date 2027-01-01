@@ -1,0 +1,167 @@
+//! A catalog and every generated artifact are tied to this source selection.
+//! Only the active custom pack keeps a prepared directory. Factorio always
+//! receives a separate verified copy, never the cache or the live mods.
+use super::*;
+
+pub(super) struct Plan<'a> {
+    pub host: &'a Host,
+    pub data: &'a Value,
+    pub receipt: &'a Value,
+    pub version: &'a str,
+    pub install: PathBuf,
+    pub memory: u32,
+    pub identity: String,
+    pub game: String,
+}
+
+impl<'a> Plan<'a> {
+    pub fn new(host: &'a Host, data: &'a Value, receipt: &'a Value) -> Result<Self> {
+        let vanilla = data["vanilla"] == true;
+        let server = data["new_server"] == true;
+        if (server && !host.primary)
+            || (!server && (vanilla || data.get("pack").is_some()))
+            || (vanilla && data.get("pack").is_some())
+            || (!data["startup"].is_null() && !data["pack"].is_object())
+        {
+            return Err(Error::DENIED);
+        }
+        if data.get("pack").is_some_and(|v| !v.is_object()) {
+            return Err(Error::invalid(INVALID));
+        }
+        let version = receipt["version"].as_str().ok_or(Error::invalid(INVALID))?;
+        let memory = receipt["memory"]
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .ok_or(Error::invalid(INVALID))?;
+        let install = host.job_install(data)?;
+        host.discovery_stage("Checking installed game files");
+        let game = host.checked_game(&install)?;
+        let portal = if data["pack"].is_object() {
+            host.cache()?
+                .map(|path| host.maps.tree(&path))
+                .transpose()?
+        } else {
+            None
+        };
+        let identity = crypto::digest(
+            &json!([
+                host.id,
+                receipt["inputs"],
+                version,
+                install,
+                game,
+                portal,
+                server,
+                vanilla,
+                data["pack"],
+                data["startup"]
+            ])
+            .to_string(),
+        );
+        Ok(Self {
+            host,
+            data,
+            receipt,
+            version,
+            install,
+            memory,
+            identity,
+            game,
+        })
+    }
+
+    pub fn engine(&self, mods: &Path, run: &Path, fingerprint: &Fingerprint) -> Result<Instance> {
+        self.host.discovery_stage("Preparing isolated game files");
+        let engine = fingerprint.instance(&self.install, mods, run, self.memory)?;
+        if Tree::read(&files::directory(run, "mods")?)?.key() != fingerprint.mods {
+            return Err(MOD_CONFLICT);
+        }
+        Ok(engine)
+    }
+
+    pub fn verify(&self) -> Result<()> {
+        if self.host.checked_inputs()? != self.receipt["inputs"]
+            || Self::new(self.host, self.data, self.receipt)?.identity != self.identity
+        {
+            return Err(Error(409, "Game inputs changed while preparing settings"));
+        }
+        Ok(())
+    }
+
+    pub fn prepare(&self, generator: &mut Generator, tmp: &Path) -> Result<Prepared> {
+        let data = self.data;
+        if let Some(dir) = &generator.prepared
+            && let Some((_, _, fingerprint)) = &generator.catalog
+        {
+            let mods = files::directory(dir.path(), "selected-mods")?;
+            // The fresh engine copy is checked against this same hash before execution.
+            return Ok(Prepared::Ready(mods, fingerprint.clone()));
+        }
+        self.host.discovery_stage("Preparing mods and DLC");
+        let dir = if data["pack"].is_object() || data["vanilla"] == true {
+            Some(
+                tempfile::Builder::new()
+                    .prefix("refactored-pack-")
+                    .tempdir()?,
+            )
+        } else {
+            None
+        };
+        let work = dir.as_ref().map_or(tmp, |dir| dir.path());
+        let (mods, mut key) = self
+            .host
+            .job_mods(data, &self.install, work, self.receipt)?;
+        if !data["startup"].is_null() {
+            let discover = data["operation"] == "discover";
+            let declared = if discover {
+                let check = tmp.join("check");
+                Instance::create(&self.install, &mods, &check, self.memory)?.dump_prototypes()?;
+                declarations(&check)?
+            } else {
+                generator.declarations.clone()
+            };
+            if discover && data["review_startup"] == true {
+                let rejected =
+                    crate::workshop::settings::incompatible_startup(&declared, &data["startup"])?;
+                if !rejected.is_empty() {
+                    return Ok(Prepared::Review(json!({"incompatible_startup":rejected})));
+                }
+            }
+            crate::workshop::settings::startup(&mods, self.version, &declared, &data["startup"])?;
+            key = Tree::read(&mods)?.key();
+        }
+        if let Some((_, _, fingerprint)) = &generator.catalog
+            && fingerprint.mods != key
+        {
+            return Err(MOD_CONFLICT);
+        }
+        generator.prepared = dir;
+        Ok(Prepared::Ready(
+            mods,
+            Fingerprint {
+                data: self.game.clone(),
+                mods: key,
+            },
+        ))
+    }
+}
+
+pub(super) enum Prepared {
+    Ready(PathBuf, Fingerprint),
+    Review(Value),
+}
+
+impl Host {
+    pub(super) fn checked_game(&self, install: &Path) -> Result<String> {
+        let bin = self.maps.tree(&files::directory(install, "bin")?)?;
+        let data = self.maps.tree(&files::directory(install, "data")?)?;
+        Ok(format!("{bin}:{data}"))
+    }
+
+    pub(super) fn checked_inputs(&self) -> Result<Value> {
+        let mods = self
+            .maps
+            .tree(&files::directory(&self.root, "game/mods")?)?;
+        inputs_with_mods(&self.root, mods)
+    }
+}

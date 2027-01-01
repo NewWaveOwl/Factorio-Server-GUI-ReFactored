@@ -1,5 +1,6 @@
 use super::*;
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct Preset {
     pub basic: Value,
     pub advanced: Value,

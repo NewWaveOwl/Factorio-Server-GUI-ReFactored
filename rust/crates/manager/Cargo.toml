@@ -5,7 +5,7 @@ edition = "2024"
 publish = false
 
 [features]
-dashboard = ["dep:telemetry", "dep:axum-server", "dep:rustls", "dep:argon2", "dep:rand", "dep:if-addrs", "dep:ipnet", "dep:totp-rs", "dep:hmac", "dep:chacha20poly1305", "dep:data-encoding", "tokio/net", "tokio/time", "tokio/rt-multi-thread"]
+dashboard = ["dep:windows-sys", "dep:telemetry", "dep:axum-server", "dep:rustls", "dep:argon2", "dep:rand", "dep:if-addrs", "dep:ipnet", "dep:totp-rs", "dep:hmac", "dep:chacha20poly1305", "dep:data-encoding", "tokio/net", "tokio/time", "tokio/rt-multi-thread"]
 
 [dependencies]
 telemetry = { path = "../telemetry", optional = true }
@@ -42,3 +42,6 @@ zip = { version = "6", default-features = false, features = ["deflate-flate2-zli
 tar = "0.4"
 lzma-rust2 = { version = "0.15", default-features = false, features = ["std","xz"] }
 tokio-util = { version = "0.7", features = ["io"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", optional = true, features = ["Win32_Storage_FileSystem", "Win32_System_Threading"] }

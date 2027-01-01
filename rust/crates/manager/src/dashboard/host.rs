@@ -4,6 +4,7 @@ mod content;
 mod discovery;
 mod edition;
 mod exchange;
+mod map_cache;
 mod monitor;
 mod saved;
 mod scenarios;
@@ -41,9 +42,15 @@ fn digest(path: &Path) -> Result<String> {
 }
 
 fn inputs(root: &Path) -> Result<Value> {
+    inputs_with_mods(
+        root,
+        Tree::read(&files::directory(root, "game/mods")?)?.key(),
+    )
+}
+
+fn inputs_with_mods(root: &Path, mods: String) -> Result<Value> {
     let binary = format!("install/bin/x64/factorio{}", std::env::consts::EXE_SUFFIX);
-    let mut inputs =
-        json!({"location":root,"mods":Tree::read(&files::directory(root,"game/mods")?)?.key()});
+    let mut inputs = json!({"location":root,"mods":mods});
     for name in [
         "game/config.ini",
         "game/server-settings.json",
@@ -155,6 +162,7 @@ pub struct Host {
     game_name: Option<String>,
     children: Mutex<BTreeMap<String, servers::Slot>>,
     generator: Mutex<worlds::Generator>,
+    maps: map_cache::Cache,
     expansion: edition::Expansion,
     content: Mutex<Option<content::CatalogCache>>,
     fleet: Fleet,
@@ -167,6 +175,7 @@ pub struct Host {
     autostart: bool,
 }
 struct HostOptions {
+    cache_key: crypto::Key,
     expansion: edition::Expansion,
     interval: u32,
     reports: bool,
@@ -178,6 +187,7 @@ struct HostOptions {
 impl Host {
     fn child_options(&self) -> HostOptions {
         HostOptions {
+            cache_key: self.maps.key,
             interval: self.interval.as_secs() as u32,
             reports: self.reports.is_some(),
             autostart: false,
@@ -246,6 +256,7 @@ impl Host {
                 interval,
                 reports,
                 autostart,
+                cache_key: store.key,
                 primary: true,
                 expansion,
                 history: monitor::history(&root).await?,
@@ -304,6 +315,7 @@ impl Host {
         options: HostOptions,
     ) -> Result<Arc<Self>> {
         let HostOptions {
+            cache_key,
             interval,
             reports,
             autostart,
@@ -353,6 +365,7 @@ impl Host {
                 .ok_or(Error::invalid(INVALID))?
                 .into(),
             children: Mutex::default(),
+            maps: map_cache::Cache::new(cache_key),
             generator: Mutex::default(),
             content: Mutex::default(),
             fleet,

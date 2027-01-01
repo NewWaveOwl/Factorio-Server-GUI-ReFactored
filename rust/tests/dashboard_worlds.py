@@ -138,6 +138,80 @@ class ManagedWorlds:
         self.host_control(admin, "start", "running")
         self.host_control(admin, "stop", "stopped")
 
+    def test_map_cache_round_trip(self):
+        self.stage_host()
+        admin = self.launch_host()
+        request = self.draft()
+        cold = self.world(admin, "discover")
+        self.assertFalse(cold.get("cached"))
+        first = self.world(admin, "preview", **request)
+        self.assertFalse(first.get("cached"))
+        self.stop()
+        admin = self.launch_host()
+        warm = self.world(admin, "discover")
+        self.assertTrue(warm["cached"])
+        self.assertEqual(cold["catalog"], warm["catalog"])
+        image = self.world(admin, "preview", **request)
+        self.assertTrue(image["cached"])
+        self.assertEqual(image["image"], first["image"])
+        self.assertNotEqual(image["preview"], first["preview"])
+        other = self.admin()
+        self.world(other, "create", 409, preview=image["preview"], **request)
+        self.world(admin, "create", 409, preview=first["preview"], **request)
+        self.world(admin, "create", 409, preview=image["preview"], **self.draft("Other"))
+        request["draft"]["settings"]["seed"] += 1
+        self.assertFalse(self.world(admin, "preview", **request).get("cached"))
+        for seed in range(17):
+            request["draft"]["settings"]["seed"] = seed
+            self.world(admin, "preview", **request)
+        cache = self.state / ".map-cache-v1"
+        self.assertEqual(len(list(cache.glob("preview-*"))), 16)
+        hit = self.world(admin, "preview", **request)
+        self.assertTrue(hit["cached"])
+        self.world(admin, "create", preview=hit["preview"], **request)
+
+    def test_cache_corruption_and_changes(self):
+        self.stage_host()
+        admin = self.launch_host()
+        source = self.state / "install/data/base/map.lua"
+        source.write_bytes(b"-- one")
+        self.world(admin, "discover")
+        first = self.world(admin, "preview", **self.draft())
+        cache = self.state / ".map-cache-v1"
+        for file in cache.iterdir():
+            blob = file.read_bytes()
+            self.assertNotIn(first["preview"].encode(), blob)
+            file.write_bytes(blob[:-8] + b"bad-data")
+        self.assertFalse(self.world(admin, "discover").get("cached"))
+        rebuilt = self.world(admin, "preview", **self.draft())
+        self.assertFalse(rebuilt.get("cached"))
+        self.assertTrue(self.world(admin, "preview", **self.draft()).get("cached"))
+        stamp = source.stat()
+        source.write_bytes(b"-- two")
+        os.utime(source, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        self.world(admin, "preview", 409, **self.draft())
+        self.assertFalse(self.world(admin, "discover").get("cached"))
+        self.assertFalse(self.world(admin, "preview", **self.draft()).get("cached"))
+        (self.state / "game/mods/mod-settings.dat").write_bytes(b"changed")
+        self.world(admin, "discover", 400)
+
+    def test_cache_scopes_pack_and_settings(self):
+        from dashboard_content import configured
+        self.stage_host(content=configured)
+        admin = self.launch_host()
+        cfg = dict(new_server=True, pack={"base": "2.1.28"})
+        self.world(admin, "discover", **cfg)
+        self.world(admin, "preview", **cfg, **self.draft())
+        overridden = dict(cfg, startup={"lab-toggle": False})
+        self.assertFalse(self.world(admin, "discover", **overridden).get("cached"))
+        self.assertFalse(self.world(admin, "preview", **overridden, **self.draft()).get("cached"))
+        self.assertTrue(self.world(admin, "discover", **cfg)["cached"])
+        self.assertTrue(self.world(admin, "preview", **cfg, **self.draft())["cached"])
+        for _ in range(2):
+            scenario = self.world(admin, "preview", scenario="base/versus", **cfg, **self.draft())
+            self.assertFalse(scenario.get("cached"))
+            self.assertIsNone(scenario["image"])
+
     def test_preview_rejects_changed_game_data(self):
         self.stage_host()
         admin = self.launch_host()

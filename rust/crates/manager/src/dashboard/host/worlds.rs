@@ -8,6 +8,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use std::time::Instant;
 
 mod options;
+mod prepare;
 
 fn declarations(run: &Path) -> Result<Value> {
     let file = "script-output/mod-settings-dump.json";
@@ -25,17 +26,20 @@ struct Preview {
     converted: Option<(tempfile::NamedTempFile, String)>,
 }
 
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Generator {
     scenarios: Vec<Value>,
     declarations: Value,
-    catalog: Option<(Catalog, bool, Value)>,
+    catalog: Option<(Catalog, String, Fingerprint)>,
     options: options::Options,
+    #[serde(skip)]
     preview: Option<Preview>,
+    #[serde(skip)]
+    prepared: Option<tempfile::TempDir>,
 }
 
 // The vanilla job uses its own base-only directory, not the primary mod pack.
-#[derive(serde::Serialize)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(super) struct Fingerprint {
     pub data: String,
     pub mods: String,
@@ -169,7 +173,11 @@ impl Host {
     pub fn world_job(&self, data: &Value) -> Result<Job> {
         let op = data["operation"].as_str().ok_or(Error::DENIED)?;
         let receipt: Value = files::json(&self.root, "host.json", INVALID)?;
-        let current = inputs(&self.root)?;
+        let current = if matches!(op, "discover" | "preview") {
+            self.checked_inputs()?
+        } else {
+            inputs(&self.root)?
+        };
         if op == "create" && current["mods"] != receipt["inputs"]["mods"] {
             return Err(MOD_CONFLICT);
         }
@@ -187,77 +195,19 @@ impl Host {
                 .switch_world(data["name"].as_str().unwrap_or_default())
                 .map(Job::Done);
         }
-        let vanilla = data["vanilla"] == true;
+        let plan = prepare::Plan::new(self, data, &receipt)?;
         let server = data["new_server"] == true;
-        if (server && !self.primary) || (vanilla && !server) {
-            return Err(Error::DENIED);
-        }
-        let tmp = tempfile::Builder::new()
-            .prefix(".map-job-")
-            .tempdir_in(&self.root)?;
-        let version = receipt["version"].as_str().ok_or(Error::invalid(INVALID))?;
-        self.discovery_stage("Preparing mods and DLC");
-        let install = self.job_install(data)?;
-        let (mods, mut key) = self.job_mods(data, &install, tmp.path(), &receipt)?;
         let mut generator = self.generator.lock().unwrap();
-        let memory = receipt["memory"]
-            .as_u64()
-            .and_then(|n| u32::try_from(n).ok())
-            .ok_or(Error::invalid(INVALID))?;
-        if !data["startup"].is_null() {
-            if !server || !data["pack"].is_object() || vanilla {
-                return Err(Error::DENIED);
-            }
-            let declared = if op == "discover" {
-                let check = tmp.path().join("check");
-                Instance::create(&install, &mods, &check, memory)?.dump_prototypes()?;
-                declarations(&check)?
-            } else {
-                generator.declarations.clone()
-            };
-            if op == "discover" && data["review_startup"] == true {
-                let rejected =
-                    crate::workshop::settings::incompatible_startup(&declared, &data["startup"])?;
-                if !rejected.is_empty() {
-                    *generator = Generator::default();
-                    return Ok(Job::Done(json!({"incompatible_startup":rejected})));
-                }
-            }
-            crate::workshop::settings::startup(&mods, version, &declared, &data["startup"])?;
-            key = Tree::read(&mods)?.key();
-        }
-        self.discovery_stage("Checking installed game files");
-        let fingerprint = Fingerprint {
-            data: game_data(&install)?,
-            mods: key,
-        };
-        let generation = json!([
-            receipt["inputs"],
-            fingerprint,
-            data["pack"],
-            data["startup"]
-        ]);
-        self.discovery_stage("Preparing isolated game files");
-        let run = tmp.path().join("run");
-        let engine = fingerprint.instance(&install, &mods, &run, memory)?;
-        if Tree::read(&files::directory(&run, "mods")?)?.key() != fingerprint.mods {
-            return Err(MOD_CONFLICT);
-        }
         if op == "discover" {
+            return generator.discover(&plan);
+        }
+        let (catalog, identity, _) = generator
+            .catalog
+            .as_ref()
+            .ok_or(Error(409, "Discover settings first"))?;
+        if *identity != plan.identity {
             *generator = Generator::default();
-            self.discovery_stage("Reading Factorio map settings");
-            engine
-                .dump_prototypes()
-                .map_err(|_| Error::invalid("Discovery failed"))?;
-            let raw = Catalog::dump(&run)?;
-            let catalog = Catalog::from_dump(&raw)?;
-            let mut result = json!({"catalog":catalog});
-            if server {
-                generator.describe(&install, &mods, version, &run, &mut result)?;
-            }
-            generator.options = options::Options::discover(&raw, &mut result["catalog"]);
-            generator.catalog = Some((catalog, vanilla, generation));
-            return Ok(Job::Done(result));
+            return Err(Error(409, "Game inputs changed. Discover settings again"));
         }
         let draft: Draft = serde_json::from_value(data["draft"].clone())?;
         // Terrain can be preloaded before the operator names the world.
@@ -267,14 +217,6 @@ impl Host {
             Some(Value::String(s)) if valid_name(s) => Some(s.as_str()),
             _ => return Err(Error::invalid("Invalid name")),
         };
-        let (catalog, base, identity) = generator
-            .catalog
-            .as_ref()
-            .ok_or(Error(409, "Discover settings first"))?;
-        if *base != vanilla || *identity != generation {
-            *generator = Generator::default();
-            return Err(Error(409, "Game inputs changed. Discover settings again"));
-        }
         catalog.validate(&draft, data["preset"].as_str().map(|_| &data["custom"]))?;
         let file = format!("Map-{}.zip", name.unwrap_or_default());
         if name.is_some()
@@ -299,51 +241,66 @@ impl Host {
         if let Some(code) = code {
             exchange::validate(code)?
         }
-        let binding = json!([
-            data["session_id"],
-            server,
-            vanilla,
+        // Validate even on hits. The PNG can be shared within the instance,
+        // but every request gets its own session-bound, expiring preview token.
+        let image_key = json!([
+            plan.identity,
             draft,
-            generation,
             data["preset"],
             data["rules"],
             data["custom"],
             scenario,
             code
         ]);
+        let binding = json!([data["session_id"], image_key]);
+        let images = map_cache::Entry::new(self, "preview", &image_key);
         if op == "preview" {
             generator.preview = None;
-            let image = render(&engine, &run, scenario, code, &draft, &config)?;
-            if game_data(&install)? != fingerprint.data {
-                *generator = Generator::default();
-                return Err(Error(409, "Game data changed during preview"));
+            if scenario.is_none()
+                && let Some(image) = images.load::<String>()
+            {
+                let mut hit =
+                    generator.issue(binding, name, &draft, scenario, Value::String(image), None);
+                hit["cached"] = true.into();
+                return Ok(Job::Done(hit));
             }
-            let token = crypto::token();
+        } else {
+            if !matches!(op, "create" | "export") || !draft.creatable() {
+                return Err(Error::invalid("Planet is preview only"));
+            }
+            if !generator.preview.as_ref().is_some_and(|p| {
+                data["preview"] == p.token
+                    && p.binding == binding
+                    && p.name.as_deref().is_none_or(|n| Some(n) == name)
+                    && p.issued.elapsed() < Duration::from_secs(900)
+            }) {
+                return Err(Error(409, "Preview is stale"));
+            }
+        }
+        let tmp = tempfile::Builder::new()
+            .prefix(".map-job-")
+            .tempdir_in(&self.root)?;
+        let (mods, fingerprint) = match plan.prepare(&mut generator, tmp.path())? {
+            prepare::Prepared::Ready(mods, fp) => (mods, fp),
+            prepare::Prepared::Review(_) => return Err(Error::invalid(INVALID)),
+        };
+        let run = tmp.path().join("run");
+        let engine = plan.engine(&mods, &run, &fingerprint)?;
+        if op == "preview" {
+            let image = render(&engine, &run, scenario, code, &draft, &config)?;
+            plan.verify()?;
             let converted = scenario
                 .map(|_| retain_scenario(&engine, &self.root))
                 .transpose()?;
-            generator.preview = Some(Preview {
-                token: token.clone(),
-                binding,
-                name: name.map(str::to_owned),
-                issued: Instant::now(),
-                converted,
-            });
+            if let Some(png) = image.as_str() {
+                images.save(&png);
+            }
             return Ok(Job::Done(
-                json!({"preview":token,"image":image,"scenario":scenario,"creatable":draft.creatable()}),
+                generator.issue(binding, name, &draft, scenario, image, converted),
             ));
         }
-        if !matches!(op, "create" | "export") || !draft.creatable() {
-            return Err(Error::invalid("Planet is preview only"));
-        }
-        if !generator.preview.as_ref().is_some_and(|p| {
-            data["preview"] == p.token
-                && p.binding == binding
-                && p.name.as_deref().is_none_or(|n| Some(n) == name)
-                && p.issued.elapsed() < Duration::from_secs(900)
-        }) {
-            return Err(Error(409, "Preview is stale"));
-        }
+        let install = plan.install;
+        let version = plan.version;
         if op == "export" {
             if scenario.is_some() || code.is_some() {
                 return Err(Error::invalid(INVALID));
@@ -399,6 +356,68 @@ impl Host {
 }
 
 impl Generator {
+    fn discover(&mut self, plan: &prepare::Plan<'_>) -> Result<Job> {
+        let cache = map_cache::Entry::new(plan.host, "catalog", &json!(plan.identity));
+        if let Some((mut restored, mut response)) = cache.load::<(Generator, Value)>() {
+            if self
+                .catalog
+                .as_ref()
+                .is_some_and(|(_, key, _)| *key == plan.identity)
+            {
+                restored.prepared = self.prepared.take();
+            }
+            *self = restored;
+            response["cached"] = true.into();
+            return Ok(Job::Done(response));
+        }
+        *self = Self::default();
+        let tmp = tempfile::Builder::new()
+            .prefix(".map-job-")
+            .tempdir_in(&plan.host.root)?;
+        let (mods, fingerprint) = match plan.prepare(self, tmp.path())? {
+            prepare::Prepared::Ready(mods, fp) => (mods, fp),
+            prepare::Prepared::Review(response) => return Ok(Job::Done(response)),
+        };
+        let run = tmp.path().join("run");
+        let engine = plan.engine(&mods, &run, &fingerprint)?;
+        plan.host.discovery_stage("Reading Factorio map settings");
+        engine
+            .dump_prototypes()
+            .map_err(|_| Error::invalid("Discovery failed"))?;
+        let raw = Catalog::dump(&run)?;
+        let catalog = Catalog::from_dump(&raw)?;
+        let mut result = json!({"catalog":catalog});
+        if plan.data["new_server"] == true {
+            self.describe(&plan.install, &mods, plan.version, &run, &mut result)?;
+        }
+        self.options = options::Options::discover(&raw, &mut result["catalog"]);
+        plan.verify()?;
+        self.catalog = Some((catalog, plan.identity.clone(), fingerprint));
+        cache.save(&(&*self, &result));
+        Ok(Job::Done(result))
+    }
+
+    fn issue(
+        &mut self,
+        binding: Value,
+        name: Option<&str>,
+        draft: &Draft,
+        scenario: Option<&str>,
+        image: Value,
+        converted: Option<(tempfile::NamedTempFile, String)>,
+    ) -> Value {
+        let token = crypto::token();
+        let creatable = draft.creatable();
+        self.preview = Some(Preview {
+            token: token.clone(),
+            binding,
+            name: name.map(str::to_owned),
+            issued: Instant::now(),
+            converted,
+        });
+        json!({"preview":token,"image":image,"scenario":scenario,"creatable":creatable})
+    }
+
     fn describe(
         &mut self,
         install: &Path,

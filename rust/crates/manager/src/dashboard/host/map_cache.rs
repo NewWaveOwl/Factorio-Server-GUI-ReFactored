@@ -1,0 +1,164 @@
+//! Private, disposable generator results. Only content hashes survive restarts
+//! as part of an entry key. The live source trees must be checked again.
+mod watch;
+use super::*;
+use serde::{Serialize, de::DeserializeOwned};
+use std::io::{Read, Write};
+
+struct Baseline {
+    watch: watch::Watch,
+    tree: Arc<Tree>,
+    hash: String,
+}
+
+pub(super) struct Cache {
+    pub key: crypto::Key,
+    trees: Mutex<BTreeMap<PathBuf, Baseline>>,
+}
+
+impl Cache {
+    pub fn new(key: crypto::Key) -> Self {
+        Self {
+            key,
+            trees: Mutex::default(),
+        }
+    }
+
+    // Arm before hashing. A change during the scan, a lost watcher or an
+    // unsupported filesystem must never establish a reusable baseline.
+    pub fn tree(&self, path: &Path) -> Result<String> {
+        Ok(self.verified(path)?.1)
+    }
+
+    pub fn verified(&self, path: &Path) -> Result<(Arc<Tree>, String)> {
+        let mut trees = self.trees.lock().unwrap();
+        if let Some(entry) = trees.get(path)
+            && entry.watch.unchanged(path)
+        {
+            return Ok((entry.tree.clone(), entry.hash.clone()));
+        }
+        trees.remove(path);
+        // Windows can report the previous write just after the next scan starts.
+        // Require matching full reads before accepting a noisy directory.
+        let mut previous = None;
+        loop {
+            let watch = watch::Watch::start(path);
+            let tree = Arc::new(Tree::read(path)?);
+            let hash = tree.key();
+            if let Some(watch) = watch {
+                if !watch.unchanged(path) {
+                    match previous {
+                        None => {
+                            previous = Some(hash);
+                            continue;
+                        }
+                        Some(first) if first == hash => return Ok((tree, hash)),
+                        _ => return Err(Error(409, "Source changed during verification")),
+                    }
+                }
+                trees.insert(
+                    path.to_owned(),
+                    Baseline {
+                        watch,
+                        tree: tree.clone(),
+                        hash: hash.clone(),
+                    },
+                );
+            }
+            return Ok((tree, hash));
+        }
+    }
+}
+
+const DIRECTORY: &str = ".map-cache-v1";
+const LIMIT: u64 = 8 * 1024 * 1024;
+
+pub(super) struct Entry<'a> {
+    host: &'a Host,
+    kind: &'static str,
+    id: String,
+}
+
+impl<'a> Entry<'a> {
+    pub fn new(host: &'a Host, kind: &'static str, input: &Value) -> Self {
+        let rev = option_env!("REFACTORED_REVISION").unwrap_or("development");
+        let id = crypto::digest(&json!(["map-cache-v1", rev, host.id, kind, input]).to_string());
+        Self { host, kind, id }
+    }
+
+    // Fixed slots bound disk usage even with continuously randomized seeds.
+    // Look up by header, then authenticate the contents against that exact key.
+    fn slot(&self, dir: &Path) -> Option<(PathBuf, bool)> {
+        let mut free = None;
+        let mut oldest = None;
+        let count = if self.kind == "catalog" { 8 } else { 16 };
+        for i in 0..count {
+            let name = format!("{}-{i}", self.kind);
+            let Some(path) = files::resolve(dir, &name).ok()? else {
+                free.get_or_insert_with(|| dir.join(name));
+                continue;
+            };
+            if !path.is_file() {
+                return None;
+            }
+            let mut header = vec![0; self.id.len()];
+            if fs::File::open(&path).ok()?.read_exact(&mut header).is_ok()
+                && header == self.id.as_bytes()
+            {
+                return Some((path, true));
+            }
+            let time = path.metadata().ok()?.modified().ok()?;
+            if oldest.as_ref().is_none_or(|(last, _)| time < *last) {
+                oldest = Some((time, path));
+            }
+        }
+        Some((free.or_else(|| oldest.map(|(_, p)| p))?, false))
+    }
+
+    pub fn load<T: DeserializeOwned>(&self) -> Option<T> {
+        let dir = files::directory(&self.host.root, DIRECTORY).ok()?;
+        let (path, true) = self.slot(&dir)? else {
+            return None;
+        };
+        let mut bytes = Vec::new();
+        fs::File::open(path)
+            .ok()?
+            .take(LIMIT + 1)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        if bytes.len() as u64 > LIMIT {
+            return None;
+        }
+        let text = std::str::from_utf8(bytes.get(self.id.len()..)?).ok()?;
+        let plain =
+            crypto::unseal(&self.host.maps.key, &format!("map-cache:{}", self.id), text).ok()?;
+        serde_json::from_slice(&plain).ok()
+    }
+
+    // Disk full, partial writes and unreadable cache files are cache misses.
+    pub fn save<T: Serialize>(&self, value: &T) -> Option<()> {
+        if files::resolve(&self.host.root, DIRECTORY).ok()?.is_none() {
+            fs::create_dir(self.host.root.join(DIRECTORY)).ok()?;
+        }
+        let dir = files::directory(&self.host.root, DIRECTORY).ok()?;
+        let (path, _) = self.slot(&dir)?;
+        let plain = serde_json::to_vec(value).ok()?;
+        if plain.len() as u64 > LIMIT {
+            return None;
+        }
+        let text = crypto::seal(
+            &self.host.maps.key,
+            &format!("map-cache:{}", self.id),
+            &plain,
+        )
+        .ok()?;
+        if (text.len() + self.id.len()) as u64 > LIMIT {
+            return None;
+        }
+        let mut file = tempfile::NamedTempFile::new_in(dir).ok()?;
+        file.write_all(self.id.as_bytes()).ok()?;
+        file.write_all(text.as_bytes()).ok()?;
+        file.persist(path).ok()?;
+        Some(())
+    }
+}
