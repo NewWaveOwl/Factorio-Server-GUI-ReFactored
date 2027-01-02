@@ -554,6 +554,18 @@ impl LiveVm {
     }
 
     fn world_result(self, value: Value) {
+        if value["deleted"].is_u64() {
+            self.notice.set(
+                if value["deleted"] == value["requested"] {
+                    "Selected archives deleted."
+                } else {
+                    "Some archives could not be deleted. Check the refreshed list."
+                }
+                .into(),
+            );
+            self.refresh_now();
+            return;
+        }
         if value["disabled"].is_array() || value["restored"] == true {
             self.show(Screen::Dashboard);
             self.notice
@@ -707,6 +719,10 @@ impl LiveVm {
                     }
                 }
                 Ok(value) if action == "world" => self.world_result(value),
+                Err(_) if action == "world" && matches!(data["operation"].as_str(), Some("delete-saves" | "delete-backups")) => {
+                    self.notice.set("Deletion could not be confirmed. Check the refreshed list and game status before retrying.".into());
+                    self.refresh_now();
+                }
                 Err(status) if action == "world" => {
                     let settings_error = status == 400
                         && data["operation"] == "create"
