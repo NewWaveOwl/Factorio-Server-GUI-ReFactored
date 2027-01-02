@@ -37,7 +37,7 @@ impl Host {
             return Err(Error::invalid(INVALID));
         }
         let root = files::directory(&self.root, &format!("servers/{id}"))?;
-        let child: Value = files::json(&root, "host.json", INVALID)?;
+        let child = maintenance::open(&root)?;
         let address = self.child_address(port)?;
         if child["schema"] != 1
             || child["instance"] != id

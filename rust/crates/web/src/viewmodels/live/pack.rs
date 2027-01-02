@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 pub struct Pack {
     vm: LiveVm,
     pub items: RwSignal<BTreeMap<String, Vec<Value>>>,
+    pub original: RwSignal<Value>,
     pub draft: RwSignal<Value>,
     pub pending: RwSignal<Value>,
     pub loading: RwSignal<bool>,
@@ -23,6 +24,7 @@ impl Pack {
             vm,
             portal: RwSignal::new(Value::Null),
             items: RwSignal::new(BTreeMap::new()),
+            original: RwSignal::new(Value::Null),
             draft: RwSignal::new(Value::Null),
             pending: RwSignal::new(Value::Null),
             loading: RwSignal::new(false),
@@ -47,7 +49,7 @@ impl Pack {
     }
 
     pub fn blocked(self) -> bool {
-        !self.primary || self.loading.get() || !self.pending.with(Value::is_null)
+        self.loading.get() || !self.pending.with(Value::is_null)
     }
 
     pub fn ready(self) -> bool {
@@ -59,15 +61,24 @@ impl Pack {
     }
 
     pub fn change(self, op: &str, name: &str, version: &str) {
-        if !self.primary || !self.pending.with_untracked(Value::is_null) {
+        if self.blocked() {
             return;
         }
+        let original = self
+            .original
+            .with_untracked(|selection| selection["pack"][name].clone());
+        let version = if !self.primary && op == "enable" {
+            let Some(pin) = original.as_str() else { return };
+            pin
+        } else {
+            version
+        };
         self.send(json!({"operation":op,"name":name,"version":version,
             "pack":self.draft.with_untracked(|d|d["pack"].clone())}));
     }
 
     pub fn bulk(self, action: &str, visible: Vec<String>) {
-        if self.blocked() || visible.is_empty() {
+        if !self.primary || self.blocked() || visible.is_empty() {
             return;
         }
         self.send(json!({"operation":"bulk","action":action,"visible":visible,
@@ -90,6 +101,9 @@ impl Pack {
             }
             match reply {
                 Ok(mut value) if value["pack"].is_object() && value["issues"].is_array()=>{
+                    if data["operation"] == "current" {
+                        self.original.set(json!({"pack":value["pack"],"mod_fingerprint":value["mod_fingerprint"],"can_restore":value["can_restore"]}));
+                    }
                     if let Some(rows)=value["items"].take().as_array(){
                         let mut groups:BTreeMap<String,Vec<Value>>=BTreeMap::new();
                         for row in rows {
@@ -112,7 +126,7 @@ impl Pack {
     }
 
     pub fn portal_request(self, mut data: Value) {
-        if self.blocked() {
+        if !self.primary || self.blocked() {
             return;
         }
         let vm = self.vm;
@@ -139,7 +153,13 @@ impl Pack {
     }
 
     pub fn release(self, name: &str) -> Option<Value> {
-        let pin = self.draft.with(|v| v["pack"][name].clone());
+        let mut pin = self.draft.with(|v| v["pack"][name].clone());
+        // Child servers can undo a removal only at the originally enabled version.
+        if !self.primary && pin.is_null() {
+            pin = self
+                .original
+                .with(|selection| selection["pack"][name].clone());
+        }
         self.items.with(|items| {
             let choices = items.get(name)?;
             choices

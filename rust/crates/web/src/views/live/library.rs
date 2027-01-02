@@ -68,6 +68,7 @@ fn entries(server: &Value, kind: &str) -> Vec<Entry> {
 }
 
 pub(super) fn page(vm: LiveVm, page: Page) -> impl IntoView {
+    let fresh = RwSignal::new(false);
     let mods = page == Page::Mods;
     let kind = RwSignal::new(if mods { "mods" } else { "saves" });
     let query = RwSignal::new(String::new());
@@ -84,9 +85,11 @@ pub(super) fn page(vm: LiveVm, page: Page) -> impl IntoView {
                 <div class="world-actions">
                     {(data["worlds"]["primary"]==true).then(||view!{<button class="action" disabled=move ||vm.busy.get() on:click=move |_|vm.design(true)>"+ Create server"</button>})}
                     <button class="action" disabled=move ||vm.busy.get() on:click=move |_|vm.design(false)>"+ New map"</button>
+                    <button class="action" disabled=move ||vm.busy.get() on:click=move |_|fresh.set(!fresh.get_untracked())>"Regenerate world"</button>
                 </div>
             }))}
         </div>
+        {move ||fresh.get().then(||regenerate(vm,fresh))}
         <div class="library">
             <div class="catalog-tools">
                 {(!mods).then(||view!{
@@ -145,5 +148,39 @@ pub(super) fn page(vm: LiveVm, page: Page) -> impl IntoView {
                 }
             })}
         </div>
+    }
+}
+
+fn regenerate(vm: LiveVm, open: RwSignal<bool>) -> impl IntoView {
+    let source = vm.status.with_untracked(|s| text(s, "selected"));
+    let name = RwSignal::new(String::new());
+    let same = RwSignal::new(false);
+    let expected = source.clone();
+    let unavailable = move || {
+        vm.busy.get()
+            || vm.status.with(|s| {
+                s["selected"] != expected
+                    || !s["pending"].is_null()
+                    || !matches!(s["state"].as_str(), Some("running" | "stopped"))
+            })
+    };
+    view! {
+        <section class="panel">
+            <h2>"Fresh world from the active save"</h2>
+            <p>{format!("Keep the map settings from {source} and the server's enabled mods. Buildings and player progress start over. The new save is separate.")}</p>
+            <div class="world-actions">
+                <label>"New world name"<input maxlength="60" required placeholder="New frontier"
+                    on:input=move |e| name.set(event_target_value(&e)) /></label>
+                <label>"Map seed"<select on:change=move |e|same.set(event_target_value(&e)=="same")>
+                    <option value="new">"New random seed"</option>
+                    <option value="same">"Keep current seed"</option>
+                </select></label>
+                <button class="action" disabled=move ||vm.busy.get() on:click=move |_|open.set(false)>"Cancel"</button>
+                <button class="action" disabled=move ||unavailable()||name.with(|n|n.trim().is_empty())
+                    on:click=move |_|vm.world("regenerate",json!({"previous":source,"name":name.get_untracked().trim(),
+                        "seed_mode":if same.get_untracked(){"same"}else{"new"}}))>"Create fresh world"</button>
+            </div>
+            <p>"Use letters, numbers, spaces, hyphens or underscores. Save & stop before switching to the new world."</p>
+        </section>
     }
 }

@@ -11,6 +11,7 @@ const READER: &str = "fsm-save-reader";
 #[derive(PartialEq)]
 struct Stamp {
     selected: String,
+    mods: Value,
     identity: Handle,
     modified: SystemTime,
     size: u64,
@@ -38,6 +39,7 @@ impl Stamp {
         }
         Ok(Self {
             selected,
+            mods: host.mod_change.lock().unwrap()["hash"].clone(),
             identity,
             modified: meta.modified()?,
             size: meta.len(),
@@ -119,8 +121,11 @@ fn read(root: &Path, memory: u32, reader: &mut Option<Reader>, stamp: &Stamp) ->
     if receipt["inputs"] != inputs(root)? {
         return Err(Error::invalid(INVALID));
     }
-    if reader.is_none() {
-        *reader = Some(Reader::new(root, memory)?);
+    if stamp.mods != receipt["mod_change"]["hash"] {
+        return Err(Error::invalid(INVALID));
+    }
+    if reader.as_ref().is_none_or(|r| r.mods != stamp.mods) {
+        *reader = Some(Reader::new(root, memory, &receipt)?);
     }
     let mut report = reader.as_ref().unwrap().sample(&stamp.path)?;
     report["autosave"] = (stamp.path.file_name().unwrap() != stamp.selected.as_str()).into();
@@ -134,12 +139,13 @@ fn read(root: &Path, memory: u32, reader: &mut Option<Reader>, stamp: &Stamp) ->
 }
 
 struct Reader {
+    mods: Value,
     instance: Instance,
     folder: tempfile::TempDir,
 }
 
 impl Reader {
-    fn new(root: &Path, memory: u32) -> Result<Self> {
+    fn new(root: &Path, memory: u32, receipt: &Value) -> Result<Self> {
         let folder = tempfile::Builder::new()
             .prefix(".save-reader-")
             .tempdir_in(root)?;
@@ -150,8 +156,15 @@ impl Reader {
             &run,
             memory,
         )?;
+        if Tree::read(&files::directory(&run, "mods")?)?.key() != receipt["inputs"]["mods"] {
+            return Err(Error::invalid(INVALID));
+        }
         install(&run)?;
-        Ok(Self { instance, folder })
+        Ok(Self {
+            instance,
+            folder,
+            mods: receipt["mod_change"]["hash"].clone(),
+        })
     }
 
     fn sample(&self, world: &Path) -> Result<Value> {

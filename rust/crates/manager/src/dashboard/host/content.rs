@@ -121,7 +121,17 @@ impl Host {
     }
 
     pub fn plan_content(&self, data: &Value) -> Result<Value> {
+        let current = data["operation"] == "current";
+        let receipt = if current {
+            Some(files::json::<Value>(&self.root, "host.json", INVALID)?)
+        } else {
+            None
+        };
         let mut result = self.inventory()?.plan(data)?;
+        if let Some(receipt) = receipt {
+            result["mod_fingerprint"] = maintenance::fingerprint(&receipt, &result["pack"]).into();
+            result["can_restore"] = (!receipt["mod_change"]["restore"].is_null()).into();
+        }
         result["expansion_unavailable"] = self.expansion.unavailable().into();
         Ok(result)
     }

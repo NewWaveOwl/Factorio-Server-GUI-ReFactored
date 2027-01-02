@@ -9,8 +9,11 @@ use std::time::Instant;
 
 mod options;
 mod prepare;
+mod regenerate;
 mod slot;
 mod working;
+
+pub(super) use slot::reserve as reserve_job;
 
 pub(super) fn recover_slots(host: &Host) {
     slot::recover(host);
@@ -113,6 +116,7 @@ impl Host {
     pub fn project(&self, snapshot: &mut Value, admin: bool) {
         let selected = self.activity.lock().unwrap().selected.clone();
         let server = &mut snapshot["server"];
+        self.project_mods(server);
         if let Some(name) = &self.game_name {
             server["name"] = json!(name);
         }
@@ -204,6 +208,9 @@ impl Host {
                 .map(Job::Done);
         }
         let plan = prepare::Plan::new(self, data, &receipt)?;
+        if op == "regenerate" {
+            return regenerate::create(&plan);
+        }
         let server = data["new_server"] == true;
         let mut generator = self.generator.lock().unwrap();
         if op == "discover" {
@@ -349,6 +356,11 @@ impl Host {
                 &fingerprint,
             );
         }
+        self.publish_world(&engine, &file)?;
+        Ok(Job::Done(json!({"created":file})))
+    }
+
+    fn publish_world(&self, engine: &Instance, file: &str) -> Result<()> {
         let dir = files::directory(&self.root, "game/saves")?;
         let mut stage = tempfile::NamedTempFile::new_in(&dir)?;
         std::io::copy(&mut fs::File::open(engine.world())?, stage.as_file_mut())?;
@@ -357,9 +369,9 @@ impl Host {
             return Err(Error::invalid(INVALID));
         }
         stage
-            .persist_noclobber(dir.join(&file))
+            .persist_noclobber(dir.join(file))
             .map_err(|_| Error(409, "World already exists"))?;
-        Ok(Job::Done(json!({"created":file})))
+        Ok(())
     }
 }
 

@@ -181,6 +181,39 @@ class PreviewMods:
         self.assertEqual(before, fingerprint(foreign))
         self.assertFalse((self.state / ".map-job-v1-spare").exists())
 
+    def test_regeneration_recovers_interrupted_reader(self):
+        self.stage_host(content=lambda game, mods: (mods / "hold-reader").touch())
+        admin = self.launch_host()
+        slot = self.state / ".map-job-v1"
+        check = slot / "work/check"
+
+        def wait_for(predicate):
+            deadline = time.monotonic() + 12
+            while not predicate():
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(0.05)
+
+        with ThreadPoolExecutor(1) as pool:
+            response = pool.submit(self.world, admin, "regenerate", previous="World.zip",
+                                   name="Interrupted", seed_mode="same")
+            try:
+                wait_for(lambda: (check / "reader-started").exists() and
+                         b" generating" in (check / ".runtime-owner").read_bytes())
+                self.proc.terminate()
+                self.proc.wait(timeout=5)
+                self.proc.stdout.close()
+                self.proc.stderr.close()
+                self.proc = None
+                self.launch_host()
+                self.assertTrue((check / "mods/hold-reader").is_file())
+            finally:
+                if check.is_dir():
+                    (check / "finish-reader").touch()
+            with self.assertRaises(requests.RequestException):
+                response.result(timeout=5)
+        wait_for(lambda: not slot.exists())
+        self.assertFalse((self.state / "game/saves/Map-Interrupted.zip").exists())
+
     def test_preview_recovers_interrupted_jobs(self):
         def slow(game, mods):
             (mods / "hold-preview").touch()

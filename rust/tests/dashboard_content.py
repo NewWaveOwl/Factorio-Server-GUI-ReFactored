@@ -42,7 +42,156 @@ def configured(game, mods):
         (path / "control.lua").touch()
 
 
+def enabled(game, mods):
+    installed(game, mods)
+    write_json(mods / "mod-list.json", dict(custom=7, mods=[
+        dict(name="base", enabled=True), dict(name="orbits", enabled=True),
+        dict(name="gone", enabled=False, custom=9)]))
+
+
 class Content:
+    def mod_fingerprint(self, client, server=None):
+        session = self.post(client, "snapshot", server=server)["session_id"]
+        return self.post(client, "pack", server=server, session_id=session,
+                         operation="current")["mod_fingerprint"]
+
+    def test_stale_mod_review(self):
+        def both(game, mods):
+            enabled(game, mods)
+            listing = mods / "mod-list.json"
+            data = json.loads(listing.read_bytes())
+            data["mods"].append(dict(name="library", enabled=True, version="1.0.0"))
+            write_json(listing, data)
+
+        self.stage_host(content=both)
+        other = self.launch_host()
+        listing = self.state / "game/mods/mod-list.json"
+        common = dict(previous="World.zip", confirm=True)
+        base = {"base": "2.1.28"}
+        first = dict(common, mod_fingerprint=self.mod_fingerprint(other))
+        self.world(other, "disable-mods", **first, pack=dict(base, orbits="2.1.28"))
+        restore = dict(common, mod_fingerprint=self.mod_fingerprint(other))
+        self.world(other, "restore-mods", 409, **common)
+        with sync_playwright() as p, p.chromium.launch() as browser:
+            page = browser.new_page()
+            page.set_default_timeout(15000)
+            page.goto(self.base + "/play#server/" + self.a)
+            sign_in(page)
+            page.get_by_role("link", name="Mods", exact=True).click()
+            page.get_by_label("Enable orbits", exact=True).click()
+            button(page, "Review removals").click()
+            confirm = button(page, "Back up & disable mods")
+            expect(confirm).to_be_enabled()
+            self.world(other, "restore-mods", **restore)
+            original = listing.read_bytes()
+            # Use a fresh activity revision to isolate the mod check from job locking.
+            self.world(other, "disable-mods", 409, **restore, pack=base)
+            self.assertEqual(listing.read_bytes(), original)
+            with page.expect_response(lambda r: r.url.endswith("/world")) as response:
+                confirm.click()
+            self.assertEqual(response.value.status, 409)
+            self.assertEqual(response.value.request.post_data_json["mod_fingerprint"],
+                             restore["mod_fingerprint"])
+            self.assertEqual(listing.read_bytes(), original)
+
+        # Same remaining pins, different rollback target. An old restore must fail.
+        self.world(other, "disable-mods", **first, pack=base)
+        stale = dict(common, mod_fingerprint=self.mod_fingerprint(other))
+        self.world(other, "restore-mods", **stale)
+        self.world(other, "disable-mods", **first, pack=dict(base, orbits="2.1.28"))
+        self.world(other, "disable-mods", **restore, pack=base)
+        changed = listing.read_bytes()
+        self.world(other, "restore-mods", 409, **stale)
+        self.assertEqual(listing.read_bytes(), changed)
+        self.world(other, "restore-mods", **common, mod_fingerprint=self.mod_fingerprint(other))
+        self.assertEqual(self.post(other, "snapshot")["server"]["mods"], dict(base, orbits="2.1.28"))
+
+    def test_child_undo_pinned_removal(self):
+        self.stage_host(content=installed)
+        admin = self.launch_host()
+        pins = dict(base="2.1.28", library="1.0.0")
+        child = self.world(admin, "create", **self.child_request(admin, pack=pins))["instance"]
+        mods = self.state / "servers" / child / "game/mods"
+        self.assertEqual(sorted(p.name for p in mods.glob("library_*.zip")),
+                         ["library_1.0.0.zip", "library_2.0.0.zip"])
+        with sync_playwright() as p, p.chromium.launch() as browser:
+            page = browser.new_page()
+            page.set_default_timeout(15000)
+            page.goto(self.base + "/play#server/" + child)
+            sign_in(page, "second")
+            page.get_by_role("link", name="Mods", exact=True).click()
+            toggle = page.get_by_label("Enable library", exact=True)
+            expect(toggle).to_be_checked()
+            toggle.click()
+            expect(toggle).not_to_be_checked()
+            expect(button(page, "Review removals")).to_be_enabled()
+            with page.expect_response(lambda r: r.url.endswith("/pack")) as response:
+                toggle.click()
+            self.assertEqual(response.value.request.post_data_json["version"], "1.0.0")
+            expect(toggle).to_be_checked()
+            expect(button(page, "Review removals")).to_be_disabled()
+            expect(page.get_by_label("Mod version")).to_have_value("1.0.0")
+
+    def test_world_maintenance_ui(self):
+        self.stage_host(content=enabled)
+        self.launch_host()
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            try:
+                page = browser.new_page()
+                page.set_default_timeout(15000)
+                page.goto(self.base + "/play#server/" + self.a)
+                sign_in(page)
+                page.get_by_role("link", name="Saves & Backups", exact=True).click()
+                button(page, "Regenerate world").click()
+                page.get_by_label("New world name").fill("Fresh")
+                page.get_by_label("Map seed").select_option("same")
+                button(page, "Create fresh world").click()
+                page.get_by_text("Map-Fresh.zip", exact=True).first.wait_for()
+                page.get_by_role("link", name="Mods", exact=True).click()
+                page.get_by_label("Enable orbits", exact=True).click()
+                button(page, "Review removals").click()
+                button(page, "Back up & disable mods").click()
+                button(page, "Review previous mod list").click()
+                button(page, "Back up & restore mods").click()
+                expect(page.get_by_label("Enable orbits", exact=True)).to_be_checked()
+            finally:
+                browser.close()
+
+    def test_disable_restore(self):
+        self.stage_host(content=enabled)
+        admin = self.launch_host()
+        mods = self.state / "game/mods"
+        listing = mods / "mod-list.json"
+        original = listing.read_bytes()
+        save = self.state / "game/saves/World.zip"
+        fields = dict(previous="World.zip", confirm=True, mod_fingerprint=self.mod_fingerprint(admin), pack={"base": "2.1.28"})
+        self.world(admin, "disable-mods", 409, **dict(fields, mod_fingerprint=None))
+        self.world(admin, "disable-mods", 409, **dict(fields, previous="Old.zip"))
+        self.world(admin, "disable-mods", 409, **dict(fields, confirm=False))
+        self.world(admin, "disable-mods", 400, **dict(fields, pack={}))
+        self.assertEqual(listing.read_bytes(), original)
+        self.host_control(admin, "start", "running")
+        self.world(admin, "disable-mods", 409, **fields)
+        self.host_control(admin, "stop", "stopped")
+        before = save.read_bytes()
+        result = self.world(admin, "disable-mods", **fields)
+        self.assertEqual(result["disabled"], ["orbits"])
+        changed = json.loads(listing.read_bytes())
+        self.assertEqual(changed["custom"], 7)
+        self.assertFalse(changed["mods"][1]["enabled"])
+        self.assertEqual(changed["mods"][2]["custom"], 9)
+        self.assertEqual(save.read_bytes(), before)
+        self.assertIn(before, [p.read_bytes() for p in (self.state / "backups").glob("*.zip")])
+        self.stop()
+        admin = self.launch_host()
+        self.assertTrue(self.post(admin, "snapshot")["server"]["can_restore"])
+        self.world(admin, "restore-mods", previous="World.zip", confirm=True,
+                   mod_fingerprint=self.mod_fingerprint(admin))
+        self.assertEqual(listing.read_bytes(), original)
+        self.assertEqual((mods / "mod-settings.dat").read_bytes(), b"startup")
+        self.assertEqual(save.read_bytes(), before)
+
     def test_scenario_and_settings(self):
         self.stage_host(content=configured)
         admin = self.launch_host()
@@ -355,6 +504,13 @@ class Content:
         server = self.post(other, "snapshot", server=child)["server"]
         self.assertEqual(server["join_address"], f"127.0.0.1:{req['port']}")
         self.assertEqual(server["mods"], pins)
+        snap = self.post(other, "snapshot", server=child)
+        self.post(other, "world", server=child, operation="disable-mods",
+                  previous=snap["status"]["selected"], session_id=snap["session_id"],
+                  mod_fingerprint=self.mod_fingerprint(other, child),
+                  revision=snap["status"]["revision"], confirm=True, pack={"base": "2.1.28"})
+        self.assertEqual(self.post(other, "snapshot", server=child)["server"]["mods"], {"base": "2.1.28"})
+        self.assertEqual(before, fingerprint(parent))
 
     def test_scenario_after_invalid_freeplay(self):
         self.stage_host(content=configured)

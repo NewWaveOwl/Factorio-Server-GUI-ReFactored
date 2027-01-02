@@ -26,6 +26,7 @@ fn entry(p: Pack, name: String) -> impl IntoView {
     let enabled = p.draft.with(|d| d["pack"][&name].is_string());
     let base = name == "base";
     let chosen = name.clone();
+    let original_name = name.clone();
     let toggle = name.clone();
     let pin = version.clone();
     let status = if base {
@@ -38,7 +39,7 @@ fn entry(p: Pack, name: String) -> impl IntoView {
     view! {
         <div class="mod-entry" class:chosen=move ||p.focus.with(|id|id==&chosen)>
             <input type="checkbox" aria-label=format!("Enable {name}") prop:checked=enabled
-                disabled=move ||base||p.blocked()
+                disabled=move ||base||p.blocked()||(!p.primary && !p.original.with(|pins|pins["pack"][&original_name].is_string()))
                 on:change=move |ev|{
                     event_target::<web_sys::HtmlInputElement>(&ev).set_checked(enabled);
                     p.focus.set(toggle.clone());
@@ -95,7 +96,7 @@ fn details(p: Pack, name: String) -> Option<impl IntoView> {
             <p>{text(&row,"author")}</p>
             <p>{if row["bundled"]==true{"Bundled with Factorio"}else{"Community mod"}}
                 {row["factorio_version"].as_str().filter(|v|!v.is_empty()).map(|v|format!(" · Factorio {v}"))}</p>
-            <label>"Version"<select aria-label="Mod version" disabled=move ||!multiple||!enabled||p.blocked()
+            <label>"Version"<select aria-label="Mod version" disabled=move ||!p.primary||!multiple||!enabled||p.blocked()
                 on:change=move |e|p.change("enable",&id,&event_target_value(&e))>
                 {versions.into_iter().map(|v|view!{<option value=v.clone() selected=v==version>{v.clone()}</option>}).collect_view()}
             </select></label>
@@ -219,13 +220,73 @@ pub(super) fn manager(vm: LiveVm, editor: Option<Generator>) -> impl IntoView {
                 }}
             </div>
             {move ||review(p)}
+            {(editor.is_none()).then(||maintenance(vm,p))}
             <div class="pack-actions">
-                <small>{if p.primary{"Draft for a new server. The current game stays unchanged."}else{"Installed content · Read only"}}</small>
+                <small>{if editor.is_some(){"Review the draft for the new server."}else if p.primary{"Use this draft for a new server."}else{"Uncheck enabled mods to remove them from this server."}}</small>
                 {editor.map(|g|view!{<button type="button" class="action" on:click=move |_|g.editing.set(None)>"Cancel"</button>})}
                 {p.primary.then(||view!{<button type="button" class="action confirm-pack" disabled=move ||!p.ready()||vm.creating_world.get() on:click=confirm>
                     {if editor.is_some(){"Confirm selection"}else{"Create server with these mods"}}
                 </button>})}
             </div>
+        </section>
+    }
+}
+
+fn maintenance(vm: LiveVm, p: Pack) -> impl IntoView {
+    let selected = vm.status.with_untracked(|s| text(s, "selected"));
+    let stopped = move || {
+        vm.status.with(|s| {
+            matches!(s["state"].as_str(), Some("stopped" | "failed")) && s["pending"].is_null()
+        })
+    };
+    let review = RwSignal::new(Value::Null);
+    view! {
+        <section class="panel">
+            <h2>"Active server"</h2>
+            <p>{move ||if stopped(){"Review changes before starting the game."}else{"Use Save & stop before applying changes."}}</p>
+            {move ||{
+                let draft = p.draft.get();
+                let baseline = p.original.get();
+                let diff = changes(&baseline["pack"],&draft["pack"]);
+                let removals = draft["pack"].as_object().is_some_and(|next|
+                    baseline["pack"].as_object().is_some_and(|old|next.len()<old.len() &&
+                        next.iter().all(|(id,version)|old.get(id)==Some(version))));
+                let restore = baseline["can_restore"]==true;
+                let fingerprint = baseline["mod_fingerprint"].as_str().unwrap_or_default().to_owned();
+                let restore_key = fingerprint.clone();
+                let missing = fingerprint.is_empty();
+                let locked = move ||missing ||vm.busy.get() || !stopped() || p.blocked();
+                view!{
+                    <div class="world-actions">
+                        <button class="action" disabled=move ||locked()||!p.ready()||!removals
+                            on:click=move |_|review.set(json!({"mod_fingerprint":fingerprint,"pack":draft["pack"],"changes":diff}))>"Review removals"</button>
+                        {restore.then(||view!{<button class="action" disabled=locked
+                            on:click=move |_|review.set(json!({"restore":true,"mod_fingerprint":restore_key}))>"Review previous mod list"</button>})}
+                    </div>
+                    {(!removals).then(||view!{<small>"To disable mods here, uncheck enabled mods without adding or upgrading packages."</small>})}
+                }
+            }}
+            {move ||{
+                let plan = review.get();
+                let restore = plan["restore"]==true;
+                let previous = selected.clone();
+                let stale = vm.status.with(|s| s["selected"]!=previous) ||
+                    (!restore && p.draft.with(|d|d["pack"]!=plan["pack"]));
+                plan.is_object().then(||view!{
+                    <h3>{if restore{"Restore the previous mod list?"}else{"Disable these mods?"}}</h3>
+                    <ul>{plan["changes"].as_array().into_iter().flatten().map(|line|view!{<li>{line.as_str().unwrap_or_default().to_owned()}</li>}).collect_view()}</ul>
+                    <p>{format!("The manager backs up {previous} first. Removing mods can delete items and buildings when you next save. Restoring the mod list alone cannot recover lost progress.")}</p>
+                    <div class="world-actions">
+                        <button class="action" disabled=move ||vm.busy.get() on:click=move |_|review.set(Value::Null)>"Cancel"</button>
+                        <button class="action" disabled=move ||stale||vm.busy.get()||!stopped()||p.blocked()
+                            on:click=move |_|{
+                                let mut request=json!({"confirm":true,"previous":previous,"mod_fingerprint":plan["mod_fingerprint"]});
+                                if !restore {request["pack"]=plan["pack"].clone();}
+                                vm.world(if restore{"restore-mods"}else{"disable-mods"},request)
+                            }>{if restore{"Back up & restore mods"}else{"Back up & disable mods"}}</button>
+                    </div>
+                })
+            }}
         </section>
     }
 }

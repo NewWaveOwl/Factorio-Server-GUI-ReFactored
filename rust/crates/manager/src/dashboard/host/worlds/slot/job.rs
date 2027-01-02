@@ -8,7 +8,7 @@ pub(super) const SLOTS: [Kind; 2] = [
     Kind(".map-job-v1-spare", "work"),
 ];
 
-pub(in crate::dashboard::host::worlds) fn reserve(host: &Host) -> Result<(Slot, PathBuf)> {
+pub(in crate::dashboard::host) fn reserve(host: &Host) -> Result<(Slot, PathBuf)> {
     SLOTS
         .into_iter()
         .find_map(|kind| {

@@ -530,6 +530,13 @@ impl LiveVm {
     }
 
     fn world_result(self, value: Value) {
+        if value["disabled"].is_array() || value["restored"] == true {
+            self.show(Screen::Dashboard);
+            self.notice
+                .set("Save backed up and mod list updated. Press Start when ready.".into());
+            self.refresh_now();
+            return;
+        }
         if value["retry_port"] == true {
             self.notice.set("Game port already in use. Go back and choose another port. Your preview is still available.".into());
             return;
@@ -559,7 +566,11 @@ impl LiveVm {
                 .location()
                 .set_hash(&Page::Saves.server_href(&self.instance.get_untracked()));
             let message = if let Some(name) = value["created"].as_str() {
-                format!("Created {name}. Select it to switch worlds.")
+                let seed = value["seed"]
+                    .as_u64()
+                    .map(|s| format!(" Seed {s}."))
+                    .unwrap_or_default();
+                format!("Created {name}.{seed} Select it to switch worlds.")
             } else {
                 "Backup verified. World selected. Press Start when ready.".to_owned()
             };
@@ -684,6 +695,10 @@ impl LiveVm {
                         self.map_catalog.set(Value::Null);
                     }
                     self.notice.set(match status{
+                        409 if matches!(data["operation"].as_str(), Some("disable-mods" | "restore-mods"))=>"Save and stop the game, then reload Mods and review the current selection again.",
+                        400 if matches!(data["operation"].as_str(), Some("disable-mods" | "restore-mods"))=>"Could not verify the backup, selected mods or save. Check dependencies and the game log.",
+                        400 if data["operation"]=="regenerate"=>"Check the new name and whether Factorio can read the active save's map settings.",
+                        409 if data["operation"]=="regenerate"=>"Check the current save, choose an unused name and retry once the game is running or stopped.",
                         409 if discover=>"The game or mod selection changed. Retry discovery with your current selection.",
                         400 if discover=>"Factorio could not load these settings. Check the selected mods, DLC and startup settings.",
                         0 if discover=>"Lost contact while reading map settings. Wait for the server to finish, then retry.",

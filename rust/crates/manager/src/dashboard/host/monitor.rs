@@ -112,7 +112,17 @@ pub(super) fn start(host: &Arc<Host>) {
                 let activity = host.activity.lock().unwrap();
                 if matches!(
                     activity.pending.as_deref(),
-                    Some("start" | "restart" | "stop" | "retry" | "save" | "backup" | "switch")
+                    Some(
+                        "start"
+                            | "restart"
+                            | "stop"
+                            | "retry"
+                            | "save"
+                            | "backup"
+                            | "switch"
+                            | "disable-mods"
+                            | "restore-mods"
+                    )
                 ) {
                     continue;
                 }

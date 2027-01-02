@@ -3,7 +3,7 @@
 use super::*;
 use std::io::Write;
 mod job;
-pub(super) use job::reserve;
+pub(in crate::dashboard::host) use job::reserve;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Kind(&'static str, &'static str);
@@ -42,7 +42,7 @@ fn identity(path: &Path) -> Option<Id> {
     (index != 0).then_some((info.dwVolumeSerialNumber.into(), index))
 }
 
-pub(super) struct Slot {
+pub(in crate::dashboard::host) struct Slot {
     host: PathBuf,
     kind: Kind,
     ids: (Id, Id),
