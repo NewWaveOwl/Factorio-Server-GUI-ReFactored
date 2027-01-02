@@ -122,7 +122,7 @@ impl LiveVm {
             creating_world: RwSignal::new(false),
             just_created: RwSignal::new(false),
             challenge: RwSignal::new(Value::Null),
-            language: RwSignal::new("en".into()),
+            language: RwSignal::new(crate::i18n::preferred()),
             monitor: RwSignal::new(String::new()),
             epoch: RwSignal::new(0),
             clock_offset: RwSignal::new(None),
@@ -155,7 +155,12 @@ impl LiveVm {
         self.status.set(Value::Null);
         self.challenge.set(Value::Null);
         self.monitor.set(String::new());
-        self.language.set("en".into());
+        if !self
+            .language
+            .with_untracked(|code| crate::i18n::builtin(code))
+        {
+            self.language.set(crate::i18n::preferred());
+        }
         self.creating_world.set(false);
         self.discovery.set(None);
         self.busy.set(false);
@@ -568,9 +573,13 @@ impl LiveVm {
             let message = if let Some(name) = value["created"].as_str() {
                 let seed = value["seed"]
                     .as_u64()
-                    .map(|s| format!(" Seed {s}."))
+                    .map(|s| localized!(" Seed {s}.", " Ключ {s}.", " 种子 {s}。"))
                     .unwrap_or_default();
-                format!("Created {name}.{seed} Select it to switch worlds.")
+                localized!(
+                    "Created {name}.{seed} Select it to switch worlds.",
+                    "Создано сохранение {name}.{seed} Выберите его для смены мира.",
+                    "已创建 {name}。{seed} 选择该存档即可切换世界。"
+                )
             } else {
                 "Backup verified. World selected. Press Start when ready.".to_owned()
             };

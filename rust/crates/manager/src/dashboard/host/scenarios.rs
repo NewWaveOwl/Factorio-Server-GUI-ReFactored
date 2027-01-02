@@ -11,26 +11,52 @@ fn segment(id: &str) -> bool {
             .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | ' '))
 }
 
-fn describe(owner: &str, id: &str, meta: &[u8], locale: &[u8]) -> Option<Value> {
+fn labels(locale: &[u8]) -> Value {
+    let text = std::str::from_utf8(locale)
+        .unwrap_or_default()
+        .trim_start_matches('\u{feff}');
+    let mut result = json!({});
+    for (prefix, key) in [("scenario-name=", "title"), ("description=", "description")] {
+        if let Some(value) = text.lines().find_map(|line| line.strip_prefix(prefix))
+            && !value.trim().is_empty()
+        {
+            result[key] = value
+                .chars()
+                .take(1200)
+                .collect::<String>()
+                .replace("\\n", "\n")
+                .into();
+        }
+    }
+    result
+}
+
+fn describe(
+    owner: &str,
+    id: &str,
+    meta: &[u8],
+    mut read: impl FnMut(&str) -> Option<Vec<u8>>,
+) -> Option<Value> {
     if !segment(id) || !segment(owner) || (owner == "base" && id == "freeplay") {
         return None;
     }
     let meta: Value = serde_json::from_slice(meta).ok()?;
-    let text = std::str::from_utf8(locale).unwrap_or_default();
-    let field = |key: &str, default: &str| {
-        text.lines()
-            .find_map(|l| l.strip_prefix(key))
-            .unwrap_or(default)
-            .chars()
-            .take(1200)
-            .collect::<String>()
-            .replace("\\n", "\n")
-    };
-    Some(
-        json!({"id":format!("{owner}/{id}"),"title":field("scenario-name=",id),
-        "description":field("description=","Scenario rules and starting conditions are managed in game."),
-        "multiplayer":meta["multiplayer-compatible"]==true,"order":meta["order"]}),
-    )
+    // Factorio uses zh-CN for Simplified Chinese. Keep the dashboard's stable zh code.
+    let mut locale =
+        |code: &str| read(&format!("locale/{code}/{id}.cfg")).map(|bytes| labels(&bytes));
+    let en = locale("en").unwrap_or_default();
+    let mut row = json!({"id":format!("{owner}/{id}"),"title":en["title"].as_str().unwrap_or(id),
+        "description":en["description"].as_str().unwrap_or("Scenario rules and starting conditions are managed in game."),
+        "multiplayer":meta["multiplayer-compatible"]==true,"order":meta["order"]});
+    for (code, folder) in [("ru", "ru"), ("zh", "zh-CN"), ("zh", "zh")] {
+        if row["translations"][code].is_null()
+            && let Some(value) = locale(folder)
+            && value.as_object().is_some_and(|map| !map.is_empty())
+        {
+            row["translations"][code] = value;
+        }
+    }
+    Some(row)
 }
 
 fn bytes(path: &Path, name: &str) -> Option<Vec<u8>> {
@@ -58,8 +84,7 @@ fn folder(path: &Path, owner: &str, out: &mut Vec<Value>) -> Result<()> {
             continue;
         }
         let desc = bytes(&root, "description.json").unwrap_or_default();
-        let locale = bytes(&root, &format!("locale/en/{id}.cfg")).unwrap_or_default();
-        if let Some(row) = describe(owner, &id, &desc, &locale) {
+        if let Some(row) = describe(owner, &id, &desc, |name| bytes(&root, name)) {
             out.push(row)
         }
     }
@@ -90,8 +115,7 @@ fn archive(path: &Path, owner: &str, out: &mut Vec<Value>) -> Option<()> {
         let Some(desc) = read("description.json") else {
             continue;
         };
-        let locale = read(&format!("locale/en/{id}.cfg")).unwrap_or_default();
-        if let Some(row) = describe(owner, &id, &desc, &locale) {
+        if let Some(row) = describe(owner, &id, &desc, read) {
             out.push(row)
         }
     }

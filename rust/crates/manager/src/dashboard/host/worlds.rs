@@ -377,7 +377,7 @@ impl Host {
 
 impl Generator {
     fn discover(&mut self, plan: &prepare::Plan<'_>) -> Result<Job> {
-        let cache = map_cache::Entry::new(plan.host, "catalog", &json!(plan.identity));
+        let cache = map_cache::Entry::new(plan.host, "catalog", &json!([2, plan.identity]));
         if let Some((mut restored, mut response)) = cache.load::<(Generator, Value)>() {
             if self
                 .catalog

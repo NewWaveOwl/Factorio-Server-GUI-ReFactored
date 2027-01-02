@@ -197,6 +197,11 @@ class ViewerTests:
                 page.on("websocket", lambda ws: ws.on("framereceived", lambda frame: frames.append(frame)))
                 page.goto(links["viewer_link"])
                 page.get_by_role("heading", name="Server overview").wait_for()
+                for code, heading in [("ru", "Обзор сервера"), ("zh", "服务器概览"), ("en", "Server overview")]:
+                    page.locator("select.language").select_option(code)
+                    page.get_by_role("heading", name=heading).wait_for()
+                    expect(page.locator(".commands")).to_have_count(0)
+                page.get_by_role("heading", name="Server overview").wait_for()
                 expect(page.locator(".join-panel")).to_contain_text("127.0.0.1:34197")
                 # Intercept the HTTP fallback's real copy event before it reaches the OS.
                 page.evaluate("""document.addEventListener("copy", event => {

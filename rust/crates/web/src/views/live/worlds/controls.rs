@@ -7,7 +7,7 @@ fn title(name: &str) -> String {
     if let Some(first) = label.get_mut(0..1) {
         first.make_ascii_uppercase();
     }
-    label
+    crate::i18n::game_label(name).unwrap_or(&label).to_owned()
 }
 
 fn number(g: Generator, key: &'static str, label: &'static str, max: u32) -> impl IntoView {
@@ -49,6 +49,7 @@ fn row(g: Generator, name: &str, rich: bool, defaults: &Value) -> impl IntoView 
             })
         });
     };
+    let display = title(name);
     let slider = move |field: &'static str| {
         bar(
             g,
@@ -62,7 +63,7 @@ fn row(g: Generator, name: &str, rich: bool, defaults: &Value) -> impl IntoView 
     };
     view! {
         <div class="gen-row">
-            <label><input type="checkbox" aria-label=format!("Enable {name}") prop:checked=move ||{read("size")>0.}
+            <label><input type="checkbox" aria-label=localized!("Enable {name}","Включить {display}","启用 {display}") prop:checked=move ||{read("size")>0.}
                 on:change=move |e|{
                     key.with_value(|name|g.invalid_numbers.update(|errors|{errors.remove(&format!("autoplace/{name} size"));}));
                     edit("size",if event_target_checked(&e){1.}else{0.})
@@ -94,9 +95,9 @@ fn rows(
         let empty=entries.is_empty();
         view!{
             <section class="gen-grid" hidden=move ||tab.get()!=i class:third=richness>
-                {if empty {view!{<p>"No adjustable controls in this category on this planet."</p>}.into_any()}else{
+                {if empty {view!{<p>{move ||tr("No adjustable controls in this category on this planet.")}</p>}.into_any()}else{
                     view!{
-                        <div class="gen-row gen-head"><span></span><span>"Frequency"</span><span>"Size"</span>{richness.then_some(view!{<span>"Richness"</span>})}</div>
+                        <div class="gen-row gen-head"><span></span><span>{move ||tr("Frequency")}</span><span>{move ||tr("Size")}</span>{richness.then_some(view!{<span>{move ||tr("Richness")}</span>})}</div>
                         {entries.into_iter().map(|(name,rich)|row(g,name,rich==true,&basic[name])).collect_view()}
                     }.into_any()
                 }}
@@ -127,10 +128,8 @@ fn rules(
         let key=StoredValue::new(name.clone());
         let read=move ||key.with_value(|k|g.input.with(|v|v["rules"][group][k].as_f64().unwrap_or(default)));
         let write=move |n:f64|key.with_value(|k|set(k,n.into()));
-        let mut text=title(name);
-        if name.contains("cooldown"){text.push_str(" (min)");}
-        if d["scale"]==100.{text.push_str(" (%)");}
-        Some(view!{<div class="rule"><span>{text.clone()}</span>{bar(g,group,text,(d["min"].as_f64()?,d["max"].as_f64()?),"1",read,write)}</div>})
+        let id=if d["scale"]==100.{format!("{name} (%)")}else{name.clone()};
+        Some(view!{<div class="rule"><span>{slider::display_name(group,&id)}</span>{bar(g,group,id,(d["min"].as_f64()?,d["max"].as_f64()?),"1",read,write)}</div>})
     }).collect_view();
     Some(view! {
         <div class="rule-set">
@@ -157,20 +156,20 @@ fn sections(g: Generator, tab: RwSignal<usize>) -> impl IntoView {
             <div hidden=move ||tab.get()!=2>
                 <div class="rule-set">
                     <label><input type="checkbox" prop:checked=move ||g.input.with(|v|v["draft"]["settings"]["peaceful_mode"]==true)
-                        on:change=move |ev|g.setting("peaceful_mode",event_target_checked(&ev).into())/>"Peaceful mode"</label>
-                    <div class="rule"><span>"Starting area"</span>{bar(g,"basic","Starting area".into(),(1./6.,6.),"any",area,move |v|g.setting("starting_area",v.into()))}</div>
+                        on:change=move |ev|g.setting("peaceful_mode",event_target_checked(&ev).into())/>{move ||tr("Peaceful mode")}</label>
+                    <div class="rule"><span>{move ||tr("Starting area")}</span>{bar(g,"basic","Starting area".into(),(1./6.,6.),"any",area,move |v|g.setting("starting_area",v.into()))}</div>
                 </div>
-                {rules(g,spec,"enemy_expansion","Enemy expansion")}
-                {rules(g,spec,"enemy_evolution","Evolution")}
+                {rules(g,spec,"enemy_expansion",tr("Enemy expansion"))}
+                {rules(g,spec,"enemy_evolution",tr("Evolution"))}
             </div>
             <div hidden=move ||tab.get()!=3>
                 <div class="rule-set bounds">
-                    <h3>"Map dimensions"</h3>
-                    {number(g,"width","Width",2000000)}{number(g,"height","Height",2000000)}
-                    <p>"Use 0 for unlimited dimensions or at least 64 tiles."</p>
+                    <h3>{move ||tr("Map dimensions")}</h3>
+                    {number(g,"width",tr("Width"),2000000)}{number(g,"height",tr("Height"),2000000)}
+                    <p>{move ||tr("Use 0 for unlimited dimensions or at least 64 tiles.")}</p>
                 </div>
-                {rules(g,spec,"difficulty_settings","Technology")}
-                {rules(g,spec,"pollution","Pollution")}
+                {rules(g,spec,"difficulty_settings",tr("Technology"))}
+                {rules(g,spec,"pollution",tr("Pollution"))}
             </div>
         }
     })
@@ -190,27 +189,27 @@ pub(super) fn editor(g: Generator) -> impl IntoView {
     };
     view! {
         <div class="gen-top">
-            <label>"Preset"<select aria-label="Preset" prop:value=move ||g.preset.get() on:change=move |ev|g.reset(&g.planet.get_untracked(),&event_target_value(&ev))>
-                <option value="">"Default"</option>{choices(&catalog["presets"])}
+            <label>{move ||tr("Preset")}<select aria-label=move ||tr("Preset") prop:value=move ||g.preset.get() on:change=move |ev|g.reset(&g.planet.get_untracked(),&event_target_value(&ev))>
+                <option value="">{move ||tr("Default")}</option>{choices(&catalog["presets"])}
             </select></label>
-            <label>"Planet"<select aria-label="Planet" prop:value=move ||g.planet.get() on:change=move |ev|g.reset(&event_target_value(&ev),"")>
+            <label>{move ||tr("Planet")}<select aria-label=move ||tr("Planet") prop:value=move ||g.planet.get() on:change=move |ev|g.reset(&event_target_value(&ev),"")>
                 {choices(&catalog["planets"])}
             </select></label>
-            {number(g,"seed","Seed",u32::MAX)}
-            <button type="button" class="plate" aria-label="Randomize" title="Randomize seed" on:click=move |_|g.randomize()>"⤨"</button>
+            {number(g,"seed",tr("Seed"),u32::MAX)}
+            <button type="button" class="plate" aria-label=move ||tr("Randomize") title=move ||tr("Randomize seed") on:click=move |_|g.randomize()>"⤨"</button>
         </div>
         {catalog["presets"]["space-exploration"].is_object().then(||view!{
-            <p class="recommend" hidden=move ||!g.preset.get().is_empty()>"Space Exploration is installed. Choose its preset for the mod’s resource and enemy balance."</p>
+            <p class="recommend" hidden=move ||!g.preset.get().is_empty()>{move ||tr("Space Exploration is installed. Choose its preset for the mod’s resource and enemy balance.")}</p>
         })}
-        <div class="gen-tabs" role="group" aria-label="Generator settings">
-            {["Resources","Terrain","Enemies","Advanced"].into_iter().enumerate().map(|(i,t)|view!{
+        <div class="gen-tabs" role="group" aria-label=move ||tr("Generator settings")>
+            {[tr("Resources"),tr("Terrain"),tr("Enemies"),tr("Advanced")].into_iter().enumerate().map(|(i,t)|view!{
                 <button type="button" class="plate" aria-pressed=move ||(tab.get()==i).to_string() on:click=move |_|tab.set(i)>{t}</button>
             }).collect_view()}
         </div>
-        {move ||g.invalid_numbers.with(|errors|errors.values().next().map(|(_,msg)|view!{
-            <p class="number-error" role="alert">{msg.clone()}</p>
+        {move ||g.invalid_numbers.with(|errors|errors.iter().next().map(|(key,error)|view!{
+            <p class="number-error" role="alert">{slider::message(key,error)}</p>
         }))}
         <div class="settings-body">{sections(g,tab)}</div>
-        <div class="gen-reset"><button type="button" class="plate" on:click=move |_|g.reset(&g.planet.get_untracked(),&g.preset.get_untracked())>"Reset settings"</button></div>
+        <div class="gen-reset"><button type="button" class="plate" on:click=move |_|g.reset(&g.planet.get_untracked(),&g.preset.get_untracked())>{move ||tr("Reset settings")}</button></div>
     }
 }

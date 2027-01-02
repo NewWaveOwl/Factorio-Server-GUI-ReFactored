@@ -1,5 +1,6 @@
 //! Ephemeral draft scoped to this editor and the session that opened it.
 use super::*;
+use crate::i18n::tr;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy)]
@@ -218,7 +219,10 @@ impl Pack {
 
 pub fn changes(before: &Value, after: &Value) -> Vec<String> {
     let mut list = Vec::new();
-    for (pins, other, label) in [(before, after, "Disable"), (after, before, "Enable")] {
+    for (pins, other, label) in [
+        (before, after, tr("Disable")),
+        (after, before, tr("Enable")),
+    ] {
         for (name, v) in pins.as_object().into_iter().flatten() {
             if other[name] != *v {
                 list.push(format!("{label} {name} {}", v.as_str().unwrap_or_default()))
