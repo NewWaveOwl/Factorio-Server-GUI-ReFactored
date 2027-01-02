@@ -4,7 +4,7 @@ use super::*;
 mod preset;
 use preset::Preset;
 
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Options {
     defaults: Value,
     presets: BTreeMap<String, Preset>,

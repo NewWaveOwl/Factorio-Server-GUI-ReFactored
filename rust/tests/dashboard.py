@@ -17,6 +17,7 @@ from pathlib import Path
 import requests
 from playwright.sync_api import sync_playwright
 
+import dashboard_preview
 import dashboard_worlds
 import dashboard_content
 import dashboard_dlc
@@ -42,7 +43,7 @@ def otp(key):
 
 
 class Dashboard(dashboard_content.Content, dashboard_dlc.Expansion, dashboard_worlds.ManagedWorlds,
-                dashboard_host.HostedGame, unittest.TestCase):
+                dashboard_host.HostedGame, dashboard_preview.PreviewMods, unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

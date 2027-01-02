@@ -167,7 +167,12 @@ impl Host {
             fs::create_dir(&copy)?;
             for name in ["bin", "data"] {
                 let source = files::directory(install, name)?;
-                Tree::read(&source)?.copy(&source, &copy.join(name))?;
+                // Reuse the verified source manifest. Tree::copy still hashes
+                // every destination file and rejects any mismatch.
+                self.maps
+                    .verified(&source)?
+                    .0
+                    .copy(&source, &copy.join(name))?;
             }
         } else {
             Tree::read(install)?.copy(install, &copy)?;

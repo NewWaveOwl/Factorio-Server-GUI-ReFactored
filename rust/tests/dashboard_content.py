@@ -1,5 +1,6 @@
 """Installed packages, new-server drafts and per-instance game invitations."""
 import json
+import shutil
 import time
 import zipfile
 
@@ -228,6 +229,57 @@ class Content:
             self.assertEqual(tokens[0], tokens[1])
             browser.close()
 
+    def test_unrelated_portal_download_keeps_preview(self):
+        self.stage_host(content=installed)
+        admin = self.launch_host()
+        session = self.post(admin, "snapshot")["session_id"]
+        cache = self.state / "portal-cache"
+        pack = dict(base="2.1.28", library="2.0.0")
+        request = self.child_request(admin, pack=pack)
+
+        def versions():
+            response = self.post(admin, "pack", operation="current", inventory=True, session_id=session)
+            return {row["version"] for row in response["items"] if row["name"] == "library"}
+
+        self.assertNotIn("3.0.0", versions())
+        cache.mkdir()
+        for name in ("library", "unused"):
+            with zipfile.ZipFile(cache / f"{name}_3.0.0.zip", "w") as out:
+                out.writestr(f"{name}_3.0.0/info.json", json.dumps(dict(name=name, version="3.0.0")))
+        self.assertIn("3.0.0", versions())
+        # Force regeneration from source, including the disabled mod list.
+        shutil.rmtree(self.state / ".selected-mods-v1/selected-mods")
+        child = self.world(admin, "create", **request)["instance"]
+        mods = self.state / "servers" / child / "game/mods"
+        self.assertFalse(list(mods.glob("*_3.0.0.zip")))
+        self.assertNotIn("unused", (mods / "mod-list.json").read_text())
+        self.assertTrue(self.world(admin, "discover", new_server=True, pack=pack)["cached"])
+        self.assertTrue(self.world(admin, "preview", new_server=True, pack=pack, **self.draft())["cached"])
+
+    def test_selected_portal_version_controls_preview(self):
+        self.stage_host(content=installed)
+        admin = self.launch_host()
+        cache = self.state / "portal-cache"
+        cache.mkdir()
+        pack = dict(base="2.1.28", library="3.0.0")
+
+        def stage(version, payload):
+            with zipfile.ZipFile(cache / f"library_{version}.zip", "w") as out:
+                out.writestr(f"library_{version}/info.json", json.dumps(dict(name="library", version=version)))
+                out.writestr(f"library_{version}/data.lua", payload)
+
+        stage("3.0.0", "old")
+        req = self.child_request(admin, pack=pack)
+        stage("4.0.0", "unused")
+        self.assertTrue(self.world(admin, "preview", new_server=True, pack=pack, **self.draft())["cached"])
+        req = self.child_request(admin, pack=pack)
+        stage("3.0.0", "new")
+        self.world(admin, "create", 409, **req)
+        self.assertFalse(self.world(admin, "discover", new_server=True, pack=pack).get("cached"))
+        req = self.child_request(admin, pack=pack)
+        (cache / "library_3.0.0.zip").unlink()
+        self.world(admin, "create", 409, **req)
+
     def test_staged_portal_version(self):
         self.stage_host(content=installed)
         cache = self.state / "portal-cache"
@@ -303,6 +355,69 @@ class Content:
         server = self.post(other, "snapshot", server=child)["server"]
         self.assertEqual(server["join_address"], f"127.0.0.1:{req['port']}")
         self.assertEqual(server["mods"], pins)
+
+    def test_scenario_after_invalid_freeplay(self):
+        self.stage_host(content=configured)
+        self.launch_host()
+        with sync_playwright() as p, p.chromium.launch() as browser:
+            page = browser.new_page()
+            page.set_default_timeout(12000)
+            page.goto(self.base + "/play")
+            sign_in(page)
+            label = lambda name: page.get_by_label(name, exact=True)
+            label("Server").select_option("create-server")
+            label("Server name").fill("Scenario Rail")
+            button(page, "Continue").click()
+            button(page, "Next").click()
+            label("coal richness value").fill("8")
+            expect(button(page, "Next")).to_be_disabled()
+            button(page, "Back").click()
+            button(page, "Back").click()
+            button(page, "versus").click()
+            button(page, "Continue").click()
+            button(page, "Next").click()
+            page.get_by_text("Scenario save verified").wait_for()
+            button(page, "Verify scenario").click()
+            button(page, "Next").click()
+            label("Owner username").fill("railowner")
+            label("Game password").fill("rail-player-secret")
+            label("New password").fill(SECRET)
+            label("Confirm password").fill(SECRET)
+            button(page, "Review").click()
+            button(page, "Create server").click()
+            page.get_by_text("Server created.", exact=False).wait_for()
+
+    def test_mod_preset_native_validation(self):
+        def extra(game, mods):
+            catalog = json.loads((mods / "catalog.json").read_bytes())
+            preset = catalog["map-gen-presets"]["default"]["trial"]
+            preset["basic_settings"]["autoplace_controls"]["coal"]["richness"] = 6.6666667
+            write_json(mods / "catalog.json", catalog)
+
+        self.stage_host(content=extra)
+        self.launch_host()
+        with sync_playwright() as p:
+            for engine in (p.chromium, p.webkit):
+                with self.subTest(engine=engine.name), engine.launch() as browser:
+                    page = browser.new_page()
+                    page.set_default_timeout(12000)
+                    page.goto(self.base + "/play")
+                    sign_in(page)
+                    page.get_by_role("link", name="Saves & Backups", exact=True).click()
+                    button(page, "+ New map").click()
+                    name = "Rich " + engine.name
+                    page.get_by_label("Map name", exact=True).fill(name)
+                    page.get_by_label("Preset", exact=True).select_option("trial")
+                    value = page.get_by_label("coal richness value", exact=True)
+                    expect(value).to_have_value("6.6666667")
+                    self.assertTrue(value.evaluate("el => el.checkValidity()"))
+                    with page.expect_request(lambda req: req.url.endswith("/world") and
+                                             req.post_data_json["operation"] == "create") as sent:
+                        button(page, "Create map").click()
+                    body = sent.value.post_data_json
+                    self.assertEqual(body["preset"], "trial")
+                    self.assertEqual(body["draft"]["settings"]["autoplace_controls"], {})
+                    page.get_by_role("button", name=f"Map-{name}.zip", exact=False).wait_for()
 
     def test_content_browser(self):
         self.stage_host(content=configured)

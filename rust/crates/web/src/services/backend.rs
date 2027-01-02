@@ -49,10 +49,16 @@ pub async fn call(instance: &str, action: &str, input: &Value) -> Response {
         }
         response.json().await.map_err(|_| 0u16)
     };
+    let timeout = match action {
+        "world" if input["background"] == true || input["operation"] == "discovery_result" => 15000,
+        "world" => 360000,
+        "portal" => 660000,
+        _ => 15000,
+    };
     futures::pin_mut!(fetch);
     futures::select! {
         response=fetch.fuse()=>response,
-        _=TimeoutFuture::new(match action{"world"=>360000,"portal"=>660000,_=>15000}).fuse()=>Err(0),
+        _=TimeoutFuture::new(timeout).fuse()=>Err(0),
     }
 }
 

@@ -106,11 +106,11 @@ impl Source {
                 .is_ok_and(|names| self.additional.is_subset(&names))
     }
 
-    fn binary_matches(&self) -> bool {
+    fn binary_matches(&self, cache: &map_cache::Cache) -> bool {
         let Ok(bin) = files::directory(&self.root, "bin") else {
             return false;
         };
-        Tree::read(&bin).is_ok_and(|tree| tree.key() == self.binary)
+        cache.tree(&bin).is_ok_and(|key| key == self.binary)
     }
 }
 
@@ -123,7 +123,7 @@ impl Host {
                 .is_some_and(|pins| pins.keys().any(|id| source.additional.contains(id)))
         {
             if let Some(install) = self.expansion.catalog()
-                && source.binary_matches()
+                && source.binary_matches(&self.maps)
             {
                 return Ok(install.to_owned());
             }
