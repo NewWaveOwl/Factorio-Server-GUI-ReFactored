@@ -167,6 +167,7 @@ fn embedded(path: &str) -> Option<(&'static str, &'static [u8])> {
 async fn assets(State(site): State<Site>, uri: Uri) -> Response {
     let path = match uri.path() {
         "/" | "/play" | "/servers" => "index.html",
+        "/favicon.ico" => "assets/ReMonitorFlat.svg",
         value => value.trim_start_matches('/'),
     };
     let Some((mime, bytes)) = embedded(path) else {

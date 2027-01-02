@@ -48,6 +48,12 @@ def exercise(base, init, password, first):
         with opener.open(base + route, timeout=10) as response:
             content = response.read()
             assert content and (not route.endswith("wasm") or content.startswith(b"\0asm"))
+            if route in ("/play", "/servers"):
+                assert b'rel="icon"' in content and b'href="assets/ReMonitorFlat.svg"' in content
+    for route in ("/assets/ReMonitorFlat.svg", "/favicon.ico"):
+        with opener.open(base + route, timeout=10) as response:
+            assert response.headers.get_content_type() == "image/svg+xml"
+            assert response.read() == (ROOT / "crates/web/assets/ReMonitorFlat.svg").read_bytes()
     instance, = init["instances"]
 
     def post(action, **body):
