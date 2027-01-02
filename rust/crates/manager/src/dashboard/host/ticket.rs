@@ -15,6 +15,8 @@ impl Drop for Ticket {
     fn drop(&mut self) {
         let mut activity = self.host.activity.lock().unwrap();
         activity.pending = None;
+        activity.preview = None;
+        activity.cancelled_previews.clear();
         activity.revision = crypto::token();
     }
 }

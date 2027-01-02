@@ -1,4 +1,5 @@
 """Exercise private mod reuse on cache misses with the scripted game."""
+import json
 import os
 import shutil
 import time
@@ -7,6 +8,9 @@ from unittest.mock import patch
 
 import requests
 
+from playwright.sync_api import expect, sync_playwright
+
+from dashboard_recovery import button, sign_in
 from compatibility import fingerprint
 from dashboard_content import configured
 
@@ -270,3 +274,204 @@ class PreviewMods:
             wait_for(lambda: not slot.exists())
             self.assertEqual(before, fingerprint(spare))
             self.assertEqual(original, fingerprint(self.state / "game/mods"))
+
+    def test_preview_worker_batch(self):
+        def slow_tail(game, mods):
+            (mods / "slow-batch").touch()
+
+        self.stage_host(content=slow_tail)
+        admin = self.launch_host()
+        self.world(admin, "discover")
+        request = self.draft()
+        first = self.world(admin, "preview", warm=True, **request)
+        # The first valid PNG is delivered while the same dedicated child
+        # continues rendering the rest of this range.
+        run = self.state / ".map-job-v1/work/run"
+        self.assertTrue((run / ".runtime-owner").exists())
+        for seed in (125, 127, 129, 123):
+            request["draft"]["settings"]["seed"] = seed
+            hit = self.world(admin, "preview", warm=True, **request)
+            self.assertTrue(hit["cached"])
+            self.assertNotEqual(hit["preview"], first["preview"])
+        for seed in (124, 2**32-1):
+            request["draft"]["settings"]["seed"] = seed
+            self.assertFalse(self.world(admin, "preview", warm=True, **request).get("cached"))
+        self.assertFalse(run.exists())
+
+    def test_preview_superseded_batch_retains_working_mods(self):
+        def fixture(game, mods):
+            (mods / "slow-batch").touch()
+            (mods / "payload.bin").write_bytes(bytes(1024 * 1024))
+
+        self.stage_host(content=fixture)
+        admin = self.launch_host()
+        self.world(admin, "discover")
+        work = self.state / ".preview-mods-v1/mods"
+        payload = work / "payload.bin"
+        identity = work.stat().st_ino, payload.stat().st_ino
+        for base, offset in [(123, 0), (223, 2), (323, 20)]:
+            with self.subTest(seed=base, offset=offset):
+                request = self.draft()
+                settings = request["draft"]["settings"]
+                settings["seed"] = base
+                self.world(admin, "preview", warm=True, **request)
+                self.assertTrue((self.state / ".map-job-v1/work/run/.runtime-owner").is_file())
+                settings["seed"] += offset
+                if offset != 20:
+                    settings["autoplace_controls"]["coal"]["size"] = 2
+                self.assertFalse(self.world(admin, "preview", **request).get("cached"))
+                self.assertEqual(identity, (work.stat().st_ino, payload.stat().st_ino))
+                # A stale batch would have populated this original-terrain
+                # image. Check the outcome without a wall-clock threshold.
+                settings["autoplace_controls"]["coal"]["size"] = 1
+                settings["seed"] = base + 4
+                self.assertFalse(self.world(admin, "preview", **request).get("cached"))
+
+    def test_preview_rules_reuse_only_terrain(self):
+        self.stage_host(content=configured)
+        admin = self.launch_host()
+        self.world(admin, "discover")
+        request = self.draft()
+        first = self.world(admin, "preview", **request)
+        request["rules"] = {"difficulty_settings": {"technology_price_multiplier": 5}}
+        self.world(admin, "create", 409, preview=first["preview"], **request)
+        second = self.world(admin, "preview", **request)
+        self.assertTrue(second["cached"])
+        request["draft"]["settings"]["peaceful_mode"] = True
+        self.world(admin, "create", 409, preview=second["preview"], **request)
+        third = self.world(admin, "preview", **request)
+        self.assertTrue(third["cached"])
+        self.assertEqual(third["image"], first["image"])
+        request["draft"]["settings"]["autoplace_controls"]["coal"]["size"] = 2
+        self.assertFalse(self.world(admin, "preview", **request).get("cached"))
+        request["rules"]["difficulty_settings"]["technology_price_multiplier"] = -1
+        self.world(admin, "preview", 400, **request)
+
+    def test_preview_cancellation_before_admission(self):
+        self.stage_host()
+        admin = self.launch_host()
+        other = self.admin()
+        self.world(admin, "discover")
+        self.world(admin, "preview", 400, draft="invalid", warm=True)
+        request = self.draft()
+        state = self.post(admin, "snapshot")
+        cancel = dict(operation="cancel_preview", session_id=state["session_id"],
+                      revision=state["status"]["revision"], render_id="delayed")
+        self.assertTrue(self.post(admin, "world", **cancel)["cancelled"])
+        self.assertTrue(self.post(admin, "world", **cancel)["cancelled"])
+        result = self.world(admin, "preview", render_id="delayed", warm=True, **request)
+        self.assertEqual(result, {"cancelled": True})
+        self.post(admin, "world", 409, **cancel)
+        self.world(admin, "cancel_preview", render_id="delayed")
+        result = self.world(other, "preview", render_id="delayed", **request)
+        self.assertTrue(result["preview"])
+        self.assertFalse(result.get("cached"))
+        self.assertTrue(self.world(admin, "preview", render_id="delayed", **request)["cached"])
+
+    def test_preview_cancellation_is_scoped(self):
+        self.stage_host(content=lambda game, mods: (mods / "hold-preview").touch())
+        admin = self.launch_host()
+        self.world(admin, "discover")
+        other = self.admin()
+        viewer = self.client()
+        self.post(viewer, "view")
+        state = self.post(admin, "snapshot")
+        run = self.state / ".map-job-v1/work/run"
+        with ThreadPoolExecutor(1) as pool:
+            future = pool.submit(self.world, admin, "preview", warm=True, **self.draft())
+            try:
+                deadline = time.monotonic() + 10
+                while not (run / "preview-started").exists():
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(.03)
+                self.world(viewer, "cancel_preview", 403)
+                self.world(other, "cancel_preview", 409)
+                self.world(admin, "cancel_preview", 409, render_id="other-tab")
+                self.assertFalse(future.done())
+                self.post(admin, "world", operation="cancel_preview", session_id=state["session_id"],
+                          revision=state["status"]["revision"])
+                self.assertEqual(future.result(timeout=5), {"cancelled": True})
+            finally:
+                if run.exists():
+                    (run / "finish-preview").touch()
+        self.assertFalse(run.exists())
+        self.assertFalse(self.post(admin, "snapshot")["status"]["pending"])
+        self.world(admin, "cancel_preview", 409)
+        self.assertFalse(self.world(admin, "discover").get("preview"))
+
+    def test_preview_browser_keeps_render_during_rule_edit(self):
+        self.stage_host(content=lambda game, mods: (mods / "hold-preview").touch())
+        self.launch_host()
+        run = self.state / ".map-job-v1/work/run"
+        with sync_playwright() as p, p.chromium.launch(channel=os.getenv("TEST_CHROME_CHANNEL")) as browser:
+            page = browser.new_page()
+            page.set_default_timeout(12000)
+            page.goto(self.base + "/play#server/" + self.a)
+            sign_in(page)
+            page.get_by_role("link", name="Saves & Backups").click()
+
+            def preview(r):
+                return r.url.endswith("/world") and r.request.post_data_json["operation"] == "preview"
+
+            with page.expect_response(preview) as original:
+                button(page, "+ New map").click()
+                button(page, "Advanced").click()
+                deadline = time.monotonic() + 10
+                while not (run / "preview-started").exists():
+                    self.assertLess(time.monotonic(), deadline)
+                    page.wait_for_timeout(40)
+                price = page.get_by_label("Technology price multiplier value")
+                price.clear()
+                expect(page.locator(".number-error")).to_be_visible()
+                if run.exists():
+                    (run / "finish-preview").touch()
+            self.assertTrue(original.value.json().get("preview"))
+            expect(button(page, "Create map")).to_be_disabled()
+            with page.expect_response(preview) as updated:
+                price.fill("5")
+            self.assertTrue(updated.value.json()["cached"])
+            expect(button(page, "Create map")).to_be_enabled()
+
+    def test_preview_browser_cancels_obsolete_seed(self):
+        self.stage_host(content=lambda game, mods: (mods / "hold-preview").touch())
+        self.launch_host()
+        run = self.state / ".map-job-v1/work/run"
+        with sync_playwright() as p, p.chromium.launch(channel=os.getenv("TEST_CHROME_CHANNEL")) as browser:
+            page = browser.new_page()
+            page.set_default_timeout(12000)
+            page.goto(self.base + "/play#server/" + self.a)
+            sign_in(page)
+            page.get_by_role("link", name="Saves & Backups").click()
+            button(page, "+ New map").click()
+            seed = page.get_by_label("Seed", exact=True)
+            seed.wait_for()
+
+            def wait_render():
+                deadline = time.monotonic() + 10
+                while not (run / "preview-started").is_file():
+                    self.assertLess(time.monotonic(), deadline)
+                    page.wait_for_timeout(40)
+            try:
+                wait_render()
+                with page.expect_response(lambda r: r.url.endswith("/world") and
+                                          r.request.post_data_json.get("operation") == "cancel_preview") as cancel:
+                    seed.fill("1835")
+                self.assertTrue(cancel.value.ok)
+                deadline = time.monotonic() + 10
+                while True:
+                    self.assertLess(time.monotonic(), deadline)
+                    settings = run / "map-gen-settings.json"
+                    if (run / "preview-started").is_file() and settings.is_file():
+                        try:
+                            if json.loads(settings.read_bytes())["seed"] == 1835:
+                                (run / "finish-preview").touch()
+                                break
+                        except FileNotFoundError:
+                            pass
+                    page.wait_for_timeout(40)
+                expect(button(page, "Create map")).to_be_enabled()
+                expect(seed).to_have_value("1835")
+                expect(page.get_by_label("Recent seeds").locator("option")).to_have_count(2)
+            finally:
+                if run.exists():
+                    (run / "finish-preview").touch()

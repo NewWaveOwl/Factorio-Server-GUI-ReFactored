@@ -258,6 +258,14 @@ async fn perform(
             return Ok(Json(value).into_response());
         }
         if action == "world" {
+            if operation == "cancel_preview" {
+                return Ok(Json(host.cancel_preview(
+                    &actor.session_id,
+                    ctx.text("revision"),
+                    ctx.text("render_id"),
+                )?)
+                .into_response());
+            }
             if operation == "discovery_result" {
                 drop(store);
                 let value = host.discovery_result(
@@ -294,6 +302,11 @@ async fn perform(
                     json!({"operation":operation}),
                 )
                 .await?;
+            if operation == "preview" && data["scenario"].as_str().is_none_or(str::is_empty) {
+                let response = host.start_preview(ticket, actor.session_id, data)?;
+                drop(store);
+                return Ok(Json(response.await.map_err(|_| Error::INTERNAL)??).into_response());
+            }
             drop(store);
             if operation == "discover" && data["background"] == true {
                 let job = host.start_discovery(ticket, actor.session_id, data);

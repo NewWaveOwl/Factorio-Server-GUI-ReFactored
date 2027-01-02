@@ -63,6 +63,23 @@ pub(super) fn pane(g: Generator) -> impl IntoView {
             </div>
             <div class="map-caption">
                 {move ||vm.panel.with(|v|if v["creatable"]==false && g.fresh.get(){tr("This planet supports preview only.")}else{tr("Map origin · 0, 0")})}
+                <div class="seed-tools" hidden=move ||g.seed_value().is_none()>
+                    <select aria-label=move ||tr("Recent seeds") title=move ||tr("Recent seeds")
+                        on:change=move |e|{
+                            if let Ok(seed)=event_target_value(&e).parse() {g.reuse_seed(seed);}
+                            event_target::<web_sys::HtmlSelectElement>(&e).set_value("");
+                        }>
+                        <option value="">{move ||tr("Recent seeds")}</option>
+                        {move ||g.recent.get().into_iter().map(|seed|view!{
+                            <option value=seed.to_string()>{seed.to_string()}</option>
+                        }).collect_view()}
+                    </select>
+                    <button type="button" class="plate" title=move ||tr("Try the next seed in this batch")
+                        disabled=move ||g.seed_value().is_none_or(|n|n>u32::MAX-2)
+                        on:click=move |_|if let Some(seed)=g.seed_value().and_then(|n|n.checked_add(2)){g.reuse_seed(seed)}>
+                        {move ||tr("Next seed")}
+                    </button>
+                </div>
                 <span>{move ||if zoom.get(){"2×"}else{"1×"}}</span>
             </div>
         </section>

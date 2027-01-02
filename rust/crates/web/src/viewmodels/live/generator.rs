@@ -1,5 +1,6 @@
 use super::*;
 use std::collections::BTreeMap;
+mod seeds;
 
 pub struct InvalidNumber {
     pub raw: String,
@@ -24,6 +25,8 @@ pub struct Generator {
     pub preset: Memo<String>,
     pub planet: Memo<String>,
     requested: RwSignal<Value>,
+    rendering: RwSignal<Option<Value>>,
+    pub recent: RwSignal<Vec<u32>>,
     pub fresh: Memo<bool>,
     // Incomplete text must not enter a request or leave an older preview usable.
     pub invalid_numbers: RwSignal<BTreeMap<String, InvalidNumber>>,
@@ -102,6 +105,8 @@ impl Generator {
             vm,
             input,
             requested,
+            rendering: RwSignal::new(None),
+            recent: RwSignal::new(Vec::new()),
             invalid_numbers,
             vanilla: RwSignal::new(false),
             editing: RwSignal::new(None),
@@ -169,6 +174,7 @@ impl Generator {
                 vm.world("discover", json!({"vanilla":this.vanilla.get_untracked()}));
             }
         });
+        this.track_previews();
         // One engine job per host. Coalesce slider drags, including edits that
         // arrive while the engine is still rendering the preceding draft.
         Effect::new(move |_| {
@@ -283,6 +289,17 @@ impl Generator {
             return;
         }
         self.requested.set(data.clone());
+        let mut data = data;
+        if self.scenario.with_untracked(String::is_empty) {
+            data["warm"] = true.into();
+            data["render_id"] = format!("{}-{}", client_ms(), seed()).into();
+            self.rendering.set(Some(json!({
+                "render_id":data["render_id"],
+                "operation":"cancel_preview",
+                "session_id":self.vm.snapshot.with_untracked(|s| s["session_id"].clone()),
+                "revision":self.vm.status.with_untracked(|s| s["revision"].clone())
+            })));
+        }
         self.vm.world("preview", data);
     }
 
@@ -293,6 +310,7 @@ impl Generator {
         if pack.is_null() {
             self.vm.startup.set(Value::Null)
         }
+        self.recent.set(Vec::new());
         self.vm.pack.set(pack);
         self.vanilla.set(vanilla);
         self.vm.map_catalog.set(Value::Null);

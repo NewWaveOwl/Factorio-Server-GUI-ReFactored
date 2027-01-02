@@ -19,16 +19,29 @@ struct ArchiveBaseline {
 
 pub(super) struct Cache {
     archives: Mutex<Option<ArchiveBaseline>>,
+    ahead: Mutex<BTreeMap<String, String>>,
     pub key: crypto::Key,
     trees: Mutex<BTreeMap<PathBuf, Baseline>>,
 }
 
 impl Cache {
+    // Speculation must not evict the 16 requested images on disk. Keep at
+    // most one batch of small images in memory and promote on first use.
+    pub fn prefetch<'a>(&self, batch: impl Iterator<Item = (Entry<'a>, String)>) {
+        let images = batch
+            .take(3)
+            .filter(|(_, png)| png.len() <= 2 * 1024 * 1024)
+            .map(|(entry, png)| (entry.id, png))
+            .collect();
+        *self.ahead.lock().unwrap() = images;
+    }
+
     pub fn new(key: crypto::Key) -> Self {
         Self {
             key,
             trees: Mutex::default(),
             archives: Mutex::default(),
+            ahead: Mutex::default(),
         }
     }
 
@@ -156,6 +169,16 @@ impl<'a> Entry<'a> {
             }
         }
         Some((free.or_else(|| oldest.map(|(_, p)| p))?, false))
+    }
+
+    pub fn image(&self) -> Option<String> {
+        let hot = self.host.maps.ahead.lock().unwrap().remove(&self.id);
+        if let Some(png) = hot {
+            self.save(&png);
+            Some(png)
+        } else {
+            self.load()
+        }
     }
 
     pub fn load<T: DeserializeOwned>(&self) -> Option<T> {
