@@ -75,15 +75,15 @@ impl<'a> Plan<'a> {
         mods: &Path,
         run: &Path,
         fingerprint: &Fingerprint,
-        working: Option<tempfile::TempDir>,
+        working: Option<slot::Slot>,
     ) -> Result<Instance> {
         self.host.discovery_stage("Preparing isolated game files");
         if let Some(dir) = working
-            && working::reset(self.host, &dir, mods).is_ok_and(|key| key == fingerprint.mods)
+            && working::reset(&dir, mods).is_ok_and(|key| key == fingerprint.mods)
         {
             return Ok(Instance::create_from_prepared(
                 &self.install,
-                dir,
+                &dir.mods().ok_or(MOD_CONFLICT)?,
                 run,
                 self.memory,
             )?);
@@ -106,27 +106,31 @@ impl<'a> Plan<'a> {
 
     pub fn prepare(&self, generator: &mut Generator, tmp: &Path) -> Result<Prepared> {
         let data = self.data;
-        if let Some(dir) = &generator.prepared
+        if !data["pack"].is_object() && data["vanilla"] != true {
+            let mods = files::directory(&self.host.root, "game/mods")?;
+            let key = self.receipt["inputs"]["mods"]
+                .as_str()
+                .ok_or(Error::invalid(INVALID))?;
+            return self.ready(generator, mods, key.into());
+        }
+        if let Some(selection) = &mut generator.prepared
             && let Some((_, _, fingerprint)) = &generator.catalog
+            && let Some(mods) = selection.verified(&fingerprint.mods)
         {
-            let mods = files::directory(dir.path(), "selected-mods")?;
-            // Both fresh and reused engine copies must match this fingerprint.
             return Ok(Prepared::Ready(mods, fingerprint.clone()));
         }
+        generator.prepared = None;
         self.host.discovery_stage("Preparing mods and DLC");
-        let dir = if data["pack"].is_object() || data["vanilla"] == true {
-            Some(
-                tempfile::Builder::new()
-                    .prefix("refactored-pack-")
-                    .tempdir()?,
-            )
-        } else {
-            None
+        let path = tmp.join("selected-mods");
+        fs::create_dir(&path)?;
+        // Reserve before copying so even a partially written pack is recoverable.
+        let slot = slot::Slot::store(self.host, slot::SELECTION, &path);
+        let mods = match &slot {
+            Some(dir) => dir.mods().ok_or(MOD_CONFLICT)?,
+            None => path,
         };
-        let work = dir.as_ref().map_or(tmp, |dir| dir.path());
-        let (mods, mut key) = self
-            .host
-            .job_mods(data, &self.install, work, self.receipt)?;
+        self.host
+            .job_mods(data, &self.install, &mods, self.receipt)?;
         if !data["startup"].is_null() {
             let discover = data["operation"] == "discover";
             let declared = if discover {
@@ -144,14 +148,23 @@ impl<'a> Plan<'a> {
                 }
             }
             crate::workshop::settings::startup(&mods, self.version, &declared, &data["startup"])?;
-            key = Tree::read(&mods)?.key();
         }
+        let selection = slot.map(|dir| Selection {
+            watch: mods.parent().and_then(map_cache::Watch::start),
+            dir,
+        });
+        let key = Tree::read(&mods)?.key();
+        let result = self.ready(generator, mods, key)?;
+        generator.prepared = selection;
+        Ok(result)
+    }
+
+    fn ready(&self, generator: &Generator, mods: PathBuf, key: String) -> Result<Prepared> {
         if let Some((_, _, fingerprint)) = &generator.catalog
             && fingerprint.mods != key
         {
             return Err(MOD_CONFLICT);
         }
-        generator.prepared = dir;
         Ok(Prepared::Ready(
             mods,
             Fingerprint {
@@ -159,6 +172,26 @@ impl<'a> Plan<'a> {
                 mods: key,
             },
         ))
+    }
+}
+
+pub(super) struct Selection {
+    // Release the watcher before retiring the slot, especially on Windows.
+    watch: Option<map_cache::Watch>,
+    dir: slot::Slot,
+}
+
+impl Selection {
+    fn verified(&mut self, expected: &str) -> Option<PathBuf> {
+        let mods = self.dir.mods()?;
+        let root = mods.parent()?;
+        if !self.watch.as_ref().is_some_and(|w| w.unchanged(root)) {
+            self.watch = map_cache::Watch::start(root);
+            if Tree::read(&mods).ok()?.key() != expected {
+                return None;
+            }
+        }
+        Some(mods)
     }
 }
 

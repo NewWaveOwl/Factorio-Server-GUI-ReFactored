@@ -354,7 +354,7 @@ impl Host {
             Selection::Named(selected.clone()),
             Policy::default(),
         )?;
-        Ok(Arc::new(Self {
+        let host = Arc::new(Self {
             id,
             activated: endpoint.is_some(),
             game_name,
@@ -383,6 +383,8 @@ impl Host {
             }),
             interval: Duration::from_secs(interval.into()),
             autostart,
-        }))
+        });
+        worlds::recover_slots(&host);
+        Ok(host)
     }
 }

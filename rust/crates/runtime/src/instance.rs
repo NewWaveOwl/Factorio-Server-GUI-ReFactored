@@ -30,17 +30,13 @@ impl Instance {
     /// file (including the lease, config, saves and outputs) starts fresh.
     pub fn create_from_prepared(
         install: &Path,
-        prepared: tempfile::TempDir,
+        prepared: &Path,
         root: &Path,
         cap_mib: u32,
     ) -> io::Result<Self> {
-        Self::stage(
-            install,
-            &prepared.path().join("mods"),
-            root,
-            cap_mib,
-            |from, to| fs::rename(from, to),
-        )
+        Self::stage(install, prepared, root, cap_mib, |from, to| {
+            fs::rename(from, to)
+        })
     }
 
     fn stage(

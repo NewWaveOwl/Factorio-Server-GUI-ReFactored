@@ -1,5 +1,7 @@
 """Exercise private mod reuse on cache misses with the scripted game."""
 import os
+import shutil
+from unittest.mock import patch
 
 from compatibility import fingerprint
 from dashboard_content import configured
@@ -69,3 +71,96 @@ class PreviewMods:
         self.world(admin, "preview", **self.draft())
         self.assertEqual((slot / "owner").read_bytes(), b"unrelated")
         self.assertFalse((slot / "mods").exists())
+
+    def test_preview_preserves_unmarked_replacement(self):
+        self.stage_host()
+        admin = self.launch_host()
+        self.world(admin, "discover")
+        slot = self.state / ".preview-mods-v1"
+        slot.rename(self.state / "displaced")
+        slot.mkdir()
+        (slot / "private").write_bytes(b"unrelated")
+        before = fingerprint(slot)
+        self.world(admin, "preview", **self.draft())
+        self.assertEqual(before, fingerprint(slot))
+
+    def test_preview_preserves_replaced_directories(self):
+        self.stage_host(content=configured)
+        admin = self.launch_host()
+        pack = dict(new_server=True, pack={"base": "2.1.28"})
+        self.world(admin, "discover", **pack)
+        slot = self.state / ".preview-mods-v1"
+        moved = self.state / "original"
+        slot.rename(moved)
+        # Even a copied valid marker cannot authorize a new physical directory.
+        shutil.copytree(moved, slot)
+        (slot / "mods/keep").write_bytes(b"unrelated")
+        selected = self.state / ".selected-mods-v1/selected-mods"
+        selected.rename(self.state / "former-selection")
+        selected.mkdir()
+        (selected / "keep").write_bytes(b"private")
+        before = fingerprint(slot), fingerprint(selected)
+        request = self.draft()
+        for seed in (113, 114):
+            request["draft"]["settings"]["seed"] = seed
+            self.assertFalse(self.world(admin, "preview", **pack, **request).get("cached"))
+            self.assertEqual(before, (fingerprint(slot), fingerprint(selected)))
+            self.stop()
+            admin = self.launch_host()
+            self.assertTrue(self.world(admin, "discover", **pack)["cached"])
+            self.assertEqual(before, (fingerprint(slot), fingerprint(selected)))
+
+    def test_preview_rebuilds_missing_or_damaged_selection(self):
+        self.stage_host(content=configured)
+        admin = self.launch_host()
+        pack = dict(new_server=True, pack={"base": "2.1.28"}, startup={"lab-toggle": False})
+        self.world(admin, "discover", **pack)
+        selected = self.state / ".selected-mods-v1/selected-mods"
+
+        def contents():
+            return {p.relative_to(selected): p.read_bytes() for p in selected.rglob("*") if p.is_file()}
+
+        before = contents()
+        request = self.draft()
+        shutil.rmtree(selected)
+        self.assertTrue(self.world(admin, "discover", **pack)["cached"])
+        self.world(admin, "preview", **pack, **request)
+        self.assertEqual(before, contents())
+        shutil.rmtree(selected.parent)
+        request["draft"]["settings"]["seed"] += 1
+        self.world(admin, "preview", **pack, **request)
+        self.assertEqual(before, contents())
+        asset = selected / "library_2.0.0.zip"
+        stat = asset.stat()
+        asset.write_bytes(bytes(stat.st_size))
+        os.utime(asset, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        request["draft"]["settings"]["seed"] += 1
+        self.world(admin, "preview", **pack, **request)
+        self.assertEqual(before, contents())
+        (selected / "mod-settings.dat").unlink()
+        request["draft"]["settings"]["seed"] += 1
+        self.world(admin, "preview", **pack, **request)
+        self.assertEqual(before, contents())
+
+    def test_preview_bounds_selections_after_termination(self):
+        self.stage_host(content=configured)
+        pack = dict(new_server=True, pack={"base": "2.1.28"})
+        slot = self.state / ".selected-mods-v1"
+        scratch = self.root / "scratch"
+        scratch.mkdir()
+        request = self.draft()
+        for seed in range(3):
+            with patch.dict(os.environ, {k: str(scratch) for k in ("TEMP", "TMP", "TMPDIR")}):
+                admin = self.launch_host()
+            self.assertFalse(slot.exists())
+            self.assertFalse((self.state / ".preview-mods-v1").exists())
+            self.world(admin, "discover", **pack)
+            request["draft"]["settings"]["seed"] = seed
+            self.world(admin, "preview", **pack, **request)
+            self.assertTrue((slot / "selected-mods/library_2.0.0.zip").is_file())
+            self.stop()
+            self.assertFalse(list(scratch.glob("refactored-pack-*")))
+            self.assertFalse(list(self.state.glob(".map-job-*")))
+            if seed == 1:
+                # Simulate interruption after detaching but before deleting.
+                (slot / "selected-mods").rename(slot / "retired")

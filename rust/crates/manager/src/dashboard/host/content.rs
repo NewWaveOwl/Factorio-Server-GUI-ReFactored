@@ -106,22 +106,18 @@ impl Host {
         &self,
         data: &Value,
         install: &Path,
-        tmp: &Path,
+        path: &Path,
         receipt: &Value,
-    ) -> Result<(PathBuf, String)> {
+    ) -> Result<()> {
         let source = files::directory(&self.root, "game/mods")?;
         let expected = receipt["inputs"]["mods"]
             .as_str()
             .ok_or(Error::invalid(INVALID))?;
         let vanilla = data["vanilla"] == true;
         let custom = data.get("pack");
-        if custom.is_none() && !vanilla {
-            return Ok((source, expected.into()));
-        }
         if !self.primary || data["new_server"] != true || (vanilla && custom.is_some()) {
             return Err(Error::DENIED);
         }
-        let path = tmp.join("selected-mods");
         let version = receipt["version"].as_str().ok_or(Error::invalid(INVALID))?;
         let list = if let Some(pins) = custom {
             // Never rewrite the parent. Check the copied inputs before editing
@@ -130,22 +126,20 @@ impl Host {
             if key != expected {
                 return Err(worlds::MOD_CONFLICT);
             }
-            source_tree.copy(&source, &path)?;
-            let original = files::json(&path, "mod-list.json", INVALID)?;
+            source_tree.copy_into_empty(&source, path)?;
+            let original = files::json(path, "mod-list.json", INVALID)?;
             let installed =
-                Installed::scan(install, &path, version, self.cache()?.as_deref(), None)?;
+                Installed::scan(install, path, version, self.cache()?.as_deref(), None)?;
             let list = installed.list(pins, original)?;
-            installed.copy_staged(pins, &path)?;
+            installed.copy_staged(pins, path)?;
             list
         } else {
             // An omitted expansion can be enabled automatically by Factorio.
-            fs::create_dir(&path)?;
-            vanilla_list(install, &path)?
+            vanilla_list(install, path)?
         };
         fs::write(path.join("mod-list.json"), serde_json::to_vec(&list)?)?;
-        crate::mods::active(install, &path, version)?;
-        let key = Tree::read(&path)?.key();
-        Ok((path, key))
+        crate::mods::active(install, path, version)?;
+        Ok(())
     }
 }
 

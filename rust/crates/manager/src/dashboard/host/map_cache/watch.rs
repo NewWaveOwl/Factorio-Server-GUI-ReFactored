@@ -106,4 +106,4 @@ mod platform {
         }
     }
 }
-pub(super) use platform::Watch;
+pub(in crate::dashboard::host) use platform::Watch;

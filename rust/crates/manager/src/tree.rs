@@ -69,6 +69,12 @@ impl Tree {
     }
     pub fn copy(&self, from: &Path, to: &Path) -> Check<()> {
         fs::create_dir(to).map_err(|_| IO)?;
+        self.copy_into_empty(from, to)
+    }
+    pub fn copy_into_empty(&self, from: &Path, to: &Path) -> Check<()> {
+        if fs::read_dir(to).map_err(|_| IO)?.next().is_some() {
+            return Err(IO);
+        }
         for (relative, file) in &self.0 {
             let dest = to.join(relative);
             if file.is_some() {

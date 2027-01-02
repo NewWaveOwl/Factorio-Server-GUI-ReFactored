@@ -4,6 +4,7 @@ mod watch;
 use super::*;
 use serde::{Serialize, de::DeserializeOwned};
 use std::io::{Read, Write};
+pub(super) use watch::Watch;
 
 struct Baseline {
     watch: watch::Watch,

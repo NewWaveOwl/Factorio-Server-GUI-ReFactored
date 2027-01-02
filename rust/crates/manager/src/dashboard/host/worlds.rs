@@ -9,7 +9,12 @@ use std::time::Instant;
 
 mod options;
 mod prepare;
+mod slot;
 mod working;
+
+pub(super) fn recover_slots(host: &Host) {
+    slot::recover(host);
+}
 
 fn declarations(run: &Path) -> Result<Value> {
     let file = "script-output/mod-settings-dump.json";
@@ -36,9 +41,9 @@ pub(super) struct Generator {
     #[serde(skip)]
     preview: Option<Preview>,
     #[serde(skip)]
-    prepared: Option<tempfile::TempDir>,
+    prepared: Option<prepare::Selection>,
     #[serde(skip)]
-    working: Option<tempfile::TempDir>,
+    working: Option<slot::Slot>,
 }
 
 // The vanilla job uses its own base-only directory, not the primary mod pack.
