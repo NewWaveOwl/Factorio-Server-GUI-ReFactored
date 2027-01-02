@@ -54,6 +54,19 @@ class Locales:
         self.assertEqual(entries["library/race"]["translations"]["zh"]["title"], "竞速")
         self.assertEqual(self.world(admin, "discover", **args)["catalog"], result["catalog"])
 
+    def test_dashboard_load_failure_language(self):
+        self.imported()
+        with sync_playwright() as p, p.chromium.launch(channel=os.getenv("TEST_CHROME_CHANNEL")) as browser:
+            page = browser.new_page()
+            page.route("**/refactored_web_bg.wasm", lambda route: route.abort())
+            page.goto(self.base + "/play")
+            alert = page.get_by_role("alert")
+            expect(alert).to_contain_text("Unable to load the dashboard")
+            for code, msg in [("ru", "Не удалось загрузить панель"), ("zh", "无法加载控制台")]:
+                page.evaluate("code => localStorage.setItem('refactored.language', code)", code)
+                page.reload()
+                expect(alert).to_contain_text(msg)
+
     def test_translated_search_and_map_draft(self):
         self.stage_expansion(content=localized)
         self.launch_host()

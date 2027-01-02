@@ -20,12 +20,16 @@
       const error = document.createElement("p");
       error.setAttribute("role", "alert");
       // The WebAssembly translation catalog is unavailable if startup fails.
+      const dashboard = document.documentElement.hasAttribute("data-manager");
       let code = "en";
-      try { code = localStorage.getItem("refactored.language"); } catch {}
+      if (dashboard) {
+        try { code = localStorage.getItem("refactored.language"); } catch {}
+      }
       document.documentElement.lang = code === "ru" ? "ru" : code === "zh" ? "zh-Hans" : "en";
       error.textContent = code === "ru" ? "Не удалось загрузить панель. Проверьте сборку и обновите страницу."
         : code === "zh" ? "无法加载控制台。请检查网页构建并刷新页面。"
-        : "Unable to load the dashboard. Check the web build and reload.";
+        : dashboard ? "Unable to load the dashboard. Check the web build and reload."
+        : "Unable to load the preview. Check the web build and reload.";
       document.body.replaceChildren(error);
     }
   </script>
