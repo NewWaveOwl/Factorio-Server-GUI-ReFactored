@@ -90,10 +90,15 @@ pub(super) fn summary(g: Generator, data: Value) -> impl IntoView {
         .map(|(n, v)| format!("{} {}", n, v.as_str().unwrap_or_default()))
         .collect::<Vec<_>>()
         .join(", ");
+    let memory = match data["memory"].as_u64() {
+        Some(0) => tr("Unlimited").to_owned(),
+        Some(limit) => localized!("{limit} MiB", "{limit} МиБ", "{limit} MiB"),
+        None => String::new(),
+    };
     view! {<section class="setup-card review"><h2>{text(&data,"name")}</h2><h3>{mode}</h3>
         <p>{localized!("Game address {addr} · UDP","Адрес игры {addr} · UDP","游戏地址 {addr} · UDP")}</p>
-        <p>{localized!("Players {} · Memory {} MiB · Owner {}","Игроки {} · Память {} МиБ · Владелец {}","玩家 {} · 内存 {} MiB · 所有者 {}",data["players"],data["memory"],text(&data,"username"))}</p>
-        <p>{move ||tr("Zero means unlimited. The new server starts stopped with private dashboard access.")}</p>
+        <p>{localized!("Players {} · Memory {memory} · Owner {}","Игроки {} · Память {memory} · Владелец {}","玩家 {} · 内存 {memory} · 所有者 {}",data["players"],text(&data,"username"))}</p>
+        <p>{move ||tr("The new server starts stopped with private dashboard access.")}</p>
         <h3>{move ||tr("Enabled packages")}</h3><p>{names}</p>
         <p>{localized!("{} startup overrides","Изменено настроек запуска · {}","已覆盖的启动设置 · {}",vm.startup.with_untracked(|v|v.as_object().map_or(0,|m|m.len())))}</p>
         {vm.panel.with_untracked(|v|v["image"].as_str().map(|src|view!{<img alt=move ||tr("Reviewed terrain") src=src.to_owned()/>}))}

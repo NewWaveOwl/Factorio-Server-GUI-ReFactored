@@ -100,8 +100,7 @@ impl Host {
             .as_u64()
             .and_then(|n| u32::try_from(n).ok())
             .ok_or(Error::invalid("Invalid memory limit"))?;
-        server_runtime::process::check_cap(cap)
-            .map_err(|_| Error::invalid("Invalid or unsupported memory limit"))?;
+        let cap = memory::Limits::current().resolve(cap)?;
         let players = data["players"]
             .as_u64()
             .filter(|n| *n <= 65535)

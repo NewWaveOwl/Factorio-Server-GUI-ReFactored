@@ -23,17 +23,21 @@ pub(crate) struct Process {
     job: Option<windows::Job>,
 }
 
+pub const MAX_CAP_MIB: u32 = 1_048_576;
+pub const MIN_CAP_MIB: u32 = 512;
+pub const SUPPORTS_CAP: bool = cfg!(all(windows, target_pointer_width = "64"));
+
 pub fn check_cap(cap_mib: u32) -> io::Result<()> {
     if cap_mib == 0 {
         return Ok(());
     }
-    if !(512..=1_048_576).contains(&cap_mib) {
+    if !(MIN_CAP_MIB..=MAX_CAP_MIB).contains(&cap_mib) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "expected 512–1048576 MiB or zero",
         ));
     }
-    if !cfg!(all(windows, target_pointer_width = "64")) {
+    if !SUPPORTS_CAP {
         return Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "memory caps require 64-bit Windows",

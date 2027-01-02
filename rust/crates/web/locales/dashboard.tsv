@@ -635,3 +635,12 @@ delete-backups	Удаление резервных копий	删除备份
 Recent seeds	Недавние ключи	最近的种子
 Next seed	Следующий ключ	下一个种子
 Try the next seed in this batch	Попробовать следующий ключ в этой серии	尝试这批中的下一个种子
+Server memory	Память сервера	服务器内存
+Memory presets	Варианты объёма памяти	内存预设
+Max	Макс.	最大
+Unlimited	Без ограничений	无限制
+Memory is unlimited on this host. Per-server limits require 64-bit Windows.	На этом компьютере память не ограничена. Для лимитов нужна 64-разрядная Windows.	此主机不限制内存。为单个服务器设置内存上限需要 64 位 Windows。
+No usable memory limit reported. Check the server PC and refresh.	Не удалось определить лимит памяти. Проверьте сервер и обновите страницу.	无法获取内存上限。请检查主机并刷新。
+Check the memory limit for this host.	Проверьте лимит памяти на сервере.	请检查此主机的内存上限。
+Use a different password for joining the game.	Для входа в игру используйте другой пароль.	请为加入游戏设置不同的密码。
+The new server starts stopped with private dashboard access.	Новый сервер будет остановлен. Доступ к панели будет закрытым.	新服务器创建后处于停止状态，控制面板仅限私密访问。
