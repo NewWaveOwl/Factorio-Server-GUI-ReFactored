@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 pub struct Pack {
     vm: LiveVm,
     pub items: RwSignal<BTreeMap<String, Vec<Value>>>,
+    pub original: RwSignal<Value>,
     pub draft: RwSignal<Value>,
     pub pending: RwSignal<Value>,
     pub loading: RwSignal<bool>,
@@ -23,6 +24,7 @@ impl Pack {
             vm,
             portal: RwSignal::new(Value::Null),
             items: RwSignal::new(BTreeMap::new()),
+            original: RwSignal::new(Value::Null),
             draft: RwSignal::new(Value::Null),
             pending: RwSignal::new(Value::Null),
             loading: RwSignal::new(false),
@@ -47,7 +49,7 @@ impl Pack {
     }
 
     pub fn blocked(self) -> bool {
-        !self.primary || self.loading.get() || !self.pending.with(Value::is_null)
+        self.loading.get() || !self.pending.with(Value::is_null)
     }
 
     pub fn ready(self) -> bool {
@@ -59,7 +61,11 @@ impl Pack {
     }
 
     pub fn change(self, op: &str, name: &str, version: &str) {
-        if !self.primary || !self.pending.with_untracked(Value::is_null) {
+        if self.blocked()
+            || (!self.primary
+                && op == "enable"
+                && !self.original.with_untracked(|pins| pins[name] == version))
+        {
             return;
         }
         self.send(json!({"operation":op,"name":name,"version":version,
@@ -67,7 +73,7 @@ impl Pack {
     }
 
     pub fn bulk(self, action: &str, visible: Vec<String>) {
-        if self.blocked() || visible.is_empty() {
+        if !self.primary || self.blocked() || visible.is_empty() {
             return;
         }
         self.send(json!({"operation":"bulk","action":action,"visible":visible,
@@ -90,6 +96,9 @@ impl Pack {
             }
             match reply {
                 Ok(mut value) if value["pack"].is_object() && value["issues"].is_array()=>{
+                    if data["operation"] == "current" {
+                        self.original.set(value["pack"].clone());
+                    }
                     if let Some(rows)=value["items"].take().as_array(){
                         let mut groups:BTreeMap<String,Vec<Value>>=BTreeMap::new();
                         for row in rows {
@@ -112,7 +121,7 @@ impl Pack {
     }
 
     pub fn portal_request(self, mut data: Value) {
-        if self.blocked() {
+        if !self.primary || self.blocked() {
             return;
         }
         let vm = self.vm;

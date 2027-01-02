@@ -41,7 +41,72 @@ def configured(game, mods):
         (path / "control.lua").touch()
 
 
+def enabled(game, mods):
+    installed(game, mods)
+    write_json(mods / "mod-list.json", dict(custom=7, mods=[
+        dict(name="base", enabled=True), dict(name="orbits", enabled=True),
+        dict(name="gone", enabled=False, custom=9)]))
+
+
 class Content:
+    def test_world_maintenance_ui(self):
+        self.stage_host(content=enabled)
+        self.launch_host()
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            try:
+                page = browser.new_page()
+                page.set_default_timeout(15000)
+                page.goto(self.base + "/play#server/" + self.a)
+                sign_in(page)
+                page.get_by_role("link", name="Saves & Backups", exact=True).click()
+                button(page, "Regenerate world").click()
+                page.get_by_label("New world name").fill("Fresh")
+                page.get_by_label("Map seed").select_option("same")
+                button(page, "Create fresh world").click()
+                page.get_by_text("Map-Fresh.zip", exact=True).first.wait_for()
+                page.get_by_role("link", name="Mods", exact=True).click()
+                page.get_by_label("Enable orbits", exact=True).click()
+                button(page, "Review removals").click()
+                button(page, "Back up & disable mods").click()
+                button(page, "Review previous mod list").click()
+                button(page, "Back up & restore mods").click()
+                expect(page.get_by_label("Enable orbits", exact=True)).to_be_checked()
+            finally:
+                browser.close()
+
+    def test_disable_restore(self):
+        self.stage_host(content=enabled)
+        admin = self.launch_host()
+        mods = self.state / "game/mods"
+        listing = mods / "mod-list.json"
+        original = listing.read_bytes()
+        save = self.state / "game/saves/World.zip"
+        fields = dict(previous="World.zip", confirm=True, pack={"base": "2.1.28"})
+        self.world(admin, "disable-mods", 409, **dict(fields, previous="Old.zip"))
+        self.world(admin, "disable-mods", 409, **dict(fields, confirm=False))
+        self.world(admin, "disable-mods", 400, **dict(fields, pack={}))
+        self.assertEqual(listing.read_bytes(), original)
+        self.host_control(admin, "start", "running")
+        self.world(admin, "disable-mods", 409, **fields)
+        self.host_control(admin, "stop", "stopped")
+        before = save.read_bytes()
+        result = self.world(admin, "disable-mods", **fields)
+        self.assertEqual(result["disabled"], ["orbits"])
+        changed = json.loads(listing.read_bytes())
+        self.assertEqual(changed["custom"], 7)
+        self.assertFalse(changed["mods"][1]["enabled"])
+        self.assertEqual(changed["mods"][2]["custom"], 9)
+        self.assertEqual(save.read_bytes(), before)
+        self.assertIn(before, [p.read_bytes() for p in (self.state / "backups").glob("*.zip")])
+        self.stop()
+        admin = self.launch_host()
+        self.assertTrue(self.post(admin, "snapshot")["server"]["can_restore"])
+        self.world(admin, "restore-mods", previous="World.zip", confirm=True)
+        self.assertEqual(listing.read_bytes(), original)
+        self.assertEqual((mods / "mod-settings.dat").read_bytes(), b"startup")
+        self.assertEqual(save.read_bytes(), before)
+
     def test_scenario_and_settings(self):
         self.stage_host(content=configured)
         admin = self.launch_host()
@@ -303,6 +368,12 @@ class Content:
         server = self.post(other, "snapshot", server=child)["server"]
         self.assertEqual(server["join_address"], f"127.0.0.1:{req['port']}")
         self.assertEqual(server["mods"], pins)
+        snap = self.post(other, "snapshot", server=child)
+        self.post(other, "world", server=child, operation="disable-mods",
+                  previous=snap["status"]["selected"], session_id=snap["session_id"],
+                  revision=snap["status"]["revision"], confirm=True, pack={"base": "2.1.28"})
+        self.assertEqual(self.post(other, "snapshot", server=child)["server"]["mods"], {"base": "2.1.28"})
+        self.assertEqual(before, fingerprint(parent))
 
     def test_content_browser(self):
         self.stage_host(content=configured)

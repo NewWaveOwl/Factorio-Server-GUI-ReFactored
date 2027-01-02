@@ -261,7 +261,14 @@ async fn perform(
             use crate::dashboard::host::Job;
             if !matches!(
                 operation.as_str(),
-                "discover" | "preview" | "create" | "switch" | "export"
+                "discover"
+                    | "preview"
+                    | "create"
+                    | "switch"
+                    | "export"
+                    | "regenerate"
+                    | "disable-mods"
+                    | "restore-mods"
             ) {
                 return Err(Error::DENIED);
             }
@@ -281,7 +288,12 @@ async fn perform(
             let worker = host.clone();
             // A disconnected request must not release the slot while Factorio is still working.
             let (job, ticket) = tokio::task::spawn_blocking(move || {
-                worker.world_job(&data).map(|job| (job, ticket))
+                let job = match operation.as_str() {
+                    "disable-mods" => Job::Done(worker.disable_mods(&data)?),
+                    "restore-mods" => Job::Done(worker.restore_mods(&data)?),
+                    _ => worker.world_job(&data)?,
+                };
+                Ok::<_, Error>((job, ticket))
             })
             .await
             .map_err(|_| Error::INTERNAL)??;

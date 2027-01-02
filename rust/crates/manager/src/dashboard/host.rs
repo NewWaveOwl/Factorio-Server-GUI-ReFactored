@@ -3,6 +3,7 @@
 mod content;
 mod edition;
 mod exchange;
+mod maintenance;
 mod monitor;
 mod saved;
 mod scenarios;
@@ -155,6 +156,7 @@ pub struct Host {
     generator: Mutex<worlds::Generator>,
     expansion: edition::Expansion,
     content: Mutex<Option<content::CatalogCache>>,
+    mod_change: Mutex<Value>,
     fleet: Fleet,
     monitor: monitor::Monitor,
     portal_gate: tokio::sync::Mutex<()>,
@@ -192,7 +194,7 @@ impl Host {
         args: &[OsString],
     ) -> Result<Arc<Self>> {
         let root = tree::source(root)?;
-        let receipt: Value = files::json(&root, "host.json", INVALID)?;
+        let receipt = maintenance::open(&root)?;
         let (args, autostart) = match args {
             [rest @ .., flag] if flag == "--autostart" => (rest, true),
             _ => (args, false),
@@ -353,6 +355,7 @@ impl Host {
             children: Mutex::default(),
             generator: Mutex::default(),
             content: Mutex::default(),
+            mod_change: Mutex::new(receipt["mod_change"].clone()),
             fleet,
             monitor: monitor::Monitor::new(memory, history),
             portal_gate: Default::default(),

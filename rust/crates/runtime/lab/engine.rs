@@ -152,14 +152,17 @@ fn main() -> io::Result<()> {
             return Ok(());
         }
         if env::args().any(|a| a == "--benchmark") {
+            assert!(Path::new(&argument("--benchmark")).is_file());
+            assert_eq!(argument("--benchmark-ticks"), "1");
             if Path::new("mods/fsm-export-exchange/control.lua").is_file() {
                 fs::create_dir_all("script-output")?;
+                fs::write("script-output/seed.txt", "314159")?;
                 fs::write("script-output/exchange.txt", ">>>Zml4dHVyZQ==<<<")?;
                 return Ok(());
             }
-            assert!(Path::new("mods/fsm-save-reader_0.1.0/control.lua").is_file());
-            assert!(Path::new(&argument("--benchmark")).is_file());
-            assert_eq!(argument("--benchmark-ticks"), "1");
+            if !Path::new("mods/fsm-save-reader_0.1.0/control.lua").is_file() {
+                return Ok(());
+            }
             fs::create_dir_all("script-output")?;
             fs::copy(
                 "mods/fsm-telemetry.json",
@@ -183,6 +186,14 @@ fn main() -> io::Result<()> {
             }
             fs::copy("mods/preview.png", argument("--generate-map-preview"))?;
             return Ok(());
+        }
+        if env::args().any(|a| a == "--exchange-string") {
+            assert_eq!(argument("--exchange-string"), ">>>Zml4dHVyZQ==<<<");
+            assert!(!Path::new("mods/fsm-export-exchange").exists());
+            if env::args().any(|a| a == "--map-gen-seed") {
+                let seed = argument("--map-gen-seed").parse::<u32>().unwrap();
+                assert_ne!(seed, 314159);
+            }
         }
         fs::copy("mods/world.bin", "seed.zip")?;
         fs::copy("mods/world.bin", "next.zip")?;

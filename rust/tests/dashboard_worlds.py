@@ -61,6 +61,29 @@ class ManagedWorlds:
         preview = self.world(admin, "preview", **request)["preview"]
         self.world(admin, "create", preview=preview, **request)
 
+    def test_regenerate_world(self):
+        self.stage_host()
+        admin = self.launch_host()
+        saves = self.state / "game/saves"
+        original = (saves / "World.zip").read_bytes()
+        request = dict(previous="World.zip", name="Fresh", seed_mode="same")
+        self.world(admin, "regenerate", 409, **dict(request, previous="Map-Stale.zip"))
+        self.world(admin, "regenerate", 400, **dict(request, seed_mode="guess"))
+        self.world(admin, "regenerate", 400, **dict(request, name="../bad"))
+        result = self.world(admin, "regenerate", **request)
+        self.assertEqual(result["seed"], 314159)
+        self.assertEqual(result["created"], "Map-Fresh.zip")
+        created = saves / result["created"]
+        self.assertNotEqual(created.read_bytes(), original)
+        self.world(admin, "regenerate", 409, **request)
+        self.host_control(admin, "start", "running")
+        result = self.world(admin, "regenerate", **dict(request, seed_mode="new", name="Random"))
+        self.assertNotEqual(result["seed"], 314159)
+        self.assertTrue((saves / "Map-Random.zip").is_file())
+        self.assertEqual(self.post(admin, "snapshot")["status"]["selected"], "World.zip")
+        self.assertEqual((saves / "World.zip").read_bytes(), original)
+        self.host_control(admin, "stop", "stopped")
+
     def test_world_selection(self):
         self.stage_host()
         admin = self.launch_host()

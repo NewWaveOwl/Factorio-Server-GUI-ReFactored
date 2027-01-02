@@ -8,6 +8,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use std::time::Instant;
 
 mod options;
+mod regenerate;
 
 fn declarations(run: &Path) -> Result<Value> {
     let file = "script-output/mod-settings-dump.json";
@@ -101,6 +102,7 @@ impl Host {
     pub fn project(&self, snapshot: &mut Value, admin: bool) {
         let selected = self.activity.lock().unwrap().selected.clone();
         let server = &mut snapshot["server"];
+        self.project_mods(server);
         if let Some(name) = &self.game_name {
             server["name"] = json!(name);
         }
@@ -239,6 +241,21 @@ impl Host {
         let engine = fingerprint.instance(&install, &mods, &run, memory)?;
         if Tree::read(&files::directory(&run, "mods")?)?.key() != fingerprint.mods {
             return Err(MOD_CONFLICT);
+        }
+        if op == "regenerate" {
+            if server {
+                return Err(Error::DENIED);
+            }
+            let reader_dir = tmp.path().join("reader");
+            let reader = fingerprint.instance(&install, &mods, &reader_dir, memory)?;
+            let (file, seed) =
+                regenerate::create(self, data, version, &reader, &reader_dir, &engine)?;
+            if inputs(&self.root)? != receipt["inputs"] || game_data(&install)? != fingerprint.data
+            {
+                return Err(Error(409, "Game inputs changed during generation"));
+            }
+            self.publish_world(&engine, &file)?;
+            return Ok(Job::Done(json!({"created":file,"seed":seed})));
         }
         if op == "discover" {
             *generator = Generator::default();
@@ -380,6 +397,11 @@ impl Host {
                 &fingerprint,
             );
         }
+        self.publish_world(&engine, &file)?;
+        Ok(Job::Done(json!({"created":file})))
+    }
+
+    fn publish_world(&self, engine: &Instance, file: &str) -> Result<()> {
         let dir = files::directory(&self.root, "game/saves")?;
         let mut stage = tempfile::NamedTempFile::new_in(&dir)?;
         std::io::copy(&mut fs::File::open(engine.world())?, stage.as_file_mut())?;
@@ -388,9 +410,9 @@ impl Host {
             return Err(Error::invalid(INVALID));
         }
         stage
-            .persist_noclobber(dir.join(&file))
+            .persist_noclobber(dir.join(file))
             .map_err(|_| Error(409, "World already exists"))?;
-        Ok(Job::Done(json!({"created":file})))
+        Ok(())
     }
 }
 

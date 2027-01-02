@@ -253,8 +253,20 @@ impl Instance {
     }
 
     pub fn generate_exchange(&self, code: &str, preview: Option<&str>) -> io::Result<()> {
+        self.generate_exchange_with_seed(code, preview, None)
+    }
+
+    pub fn generate_exchange_with_seed(
+        &self,
+        code: &str,
+        preview: Option<&str>,
+        seed: Option<u32>,
+    ) -> io::Result<()> {
         let mut cmd = self.map_command(None, preview, None)?;
         cmd.arg("--exchange-string").arg(code);
+        if let Some(seed) = seed {
+            cmd.arg("--map-gen-seed").arg(seed.to_string());
+        }
         self.run_generator(Lease::reserve(self, "exchange")?, &mut cmd)?;
         if preview.is_none() {
             save_archive::validate_publication(&self.world()).map_err(io::Error::other)?;
