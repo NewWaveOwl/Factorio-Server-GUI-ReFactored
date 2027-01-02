@@ -10,6 +10,12 @@ The embedded dashboard uses the English interface text as keys in [dashboard.tsv
 
 [game.tsv](crates/web/locales/game.tsv) covers common game labels. The new-server wizard also reads scenario names and descriptions from the selected installation and mod pack, including archives. Missing scenario fields fall back to English, then to the scenario ID or a generic description. Unrecognized game identifiers, third-party content, server and player names, and file names keep their original values. Switching languages requires no change to the game or its mods.
 
+## Deleting saves and backups
+
+In **Saves & Backups**, choose a category, then check individual files or select the visible results of a search. Changing the filter or category clears the selection. Select up to 150 at once. To delete a single file, open its details. Review the server, category and filenames before confirming permanent deletion. There is no recycle bin. A storage error can interrupt a batch, so check the refreshed list before retrying.
+
+Only administrators and owners on a managed host can delete archives. Backups may be removed while the game runs. Use **Save & stop** before removing saves or autosaves. Switch to another world first if you need to remove the current save. Files replaced since the listing require a fresh selection.
+
 ## Joining a hosted game
 
 On an activated host, select the server and open **Overview**. The **Server address · UDP** panel above the metrics shows the selected game's IP and port to viewers and administrators. Use **Copy IP** and paste it into Factorio under **Multiplayer → Connect to address**. Rehearsals and preview catalogs omit this panel.

@@ -155,7 +155,12 @@ impl Host {
         let state = self.fleet.status(&self.id)?.state;
         // Fleet reports Failed only after reaping the child. Any remaining
         // ownership marker makes the state Unknown, including at select time.
-        let allowed = if matches!(op, "switch" | "disable-mods" | "restore-mods") {
+        let allowed = if op == "delete-backups" {
+            matches!(state, State::Running | State::Stopped | State::Failed)
+        } else if matches!(
+            op,
+            "switch" | "disable-mods" | "restore-mods" | "delete-saves"
+        ) {
             matches!(state, State::Stopped | State::Failed)
         } else {
             matches!(state, State::Running | State::Stopped)

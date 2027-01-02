@@ -7,6 +7,8 @@ use crate::{
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::time::Instant;
 
+mod archives;
+mod identity;
 mod options;
 mod prepare;
 mod regenerate;
@@ -128,11 +130,12 @@ impl Host {
         }
         let mut errors = Vec::new();
         for (key, path) in [("saves", "game/saves"), ("backups", "backups")] {
-            let listing = files::directory(&self.root, path)
-                .ok()
-                .and_then(|dir| catalog::archives(&dir).ok());
+            let listing = files::directory(&self.root, path).ok().and_then(|dir| {
+                self.archive_listing(&dir, key, admin, &server["selected"])
+                    .ok()
+            });
             server[key] = match listing {
-                Some(entries) => json!(entries),
+                Some(entries) => entries,
                 None => {
                     errors.push(key);
                     json!([])

@@ -119,6 +119,21 @@
 .live .catalog { grid-column:1; }
 .live .catalog ul { overflow:auto; max-height:55vh; }
 .live .catalog li { padding:0; }
+.live .catalog li.marked-row { display:grid; grid-template-columns:38px minmax(0,1fr); }
+.live .catalog li.marked-row input { margin:auto; width:18px; height:18px; accent-color:var(--gold); cursor:pointer; }
+.live .catalog li.marked-row:has(:checked) { background:#564731; }
+.live .archive-tools { display:flex; flex-wrap:wrap; gap:7px; padding-block:10px; align-items:center; }
+.live .archive-tools small { flex-basis:100%; color:var(--gold); }
+.live .archive-tools .action { flex:auto; padding:6px 10px; }
+.live .action.archive-delete:enabled, .live .archive-confirm .action.archive-delete:enabled { background:#ff6961; }
+.live .inspector .archive-delete { margin-top:12px; display:flex; }
+.live .inspector .archive-delete[hidden] { display:none; }
+.live .archive-confirm { width:min(540px,92vw); max-height:85vh; padding:18px; border:2px solid #171617; background:var(--panel); color:var(--text); box-shadow:var(--bevel),0 8px 28px #0009; overflow-wrap:anywhere; }
+.live .archive-confirm::backdrop { background:#000a; }
+.live .archive-confirm strong { color:var(--gold); }
+.live .archive-confirm ul { overflow:auto; max-height:36vh; padding:8px 12px; background:var(--track); list-style:none; }
+.live .archive-confirm li { padding-block:5px; }
+.live .archive-confirm .world-actions { justify-content:flex-end; }
 .live .catalog li button {
     display:grid; align-items:center; width:100%; grid-template-columns:22px minmax(0,1fr) 28% 18%;
     padding:14px 18px; gap:12px; background:transparent; font:inherit; text-align:left;

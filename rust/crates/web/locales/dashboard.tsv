@@ -617,3 +617,18 @@ invalid manifest	Неверный манифест	清单无效
 enable the pinned base game	Включите закреплённую версию основной игры	请启用指定版本的游戏本体
 core is reserved	Имя core зарезервировано	core 为保留名称
 dependency cycle	Циклическая зависимость	循环依赖
+Select first 150	Выбрать первые 150	选择前 150 项
+Select all visible	Выбрать все видимые	全选可见项
+Clear selection	Снять выделение	取消选择
+Delete selected	Удалить выбранные	删除所选项
+Delete save	Удалить сохранение	删除存档
+Delete backup	Удалить резервную копию	删除备份
+Save & stop before deleting saves. The active world is protected.	Для удаления сохранений сохраните и остановите игру. Активный мир защищён.	请先保存并停止游戏，再删除存档。当前世界受保护。
+Permanently delete these files?	Удалить эти файлы навсегда?	永久删除这些文件？
+These files will be removed from the server. This cannot be undone.	Файлы будут удалены с сервера. Это действие нельзя отменить.	这些文件将从服务器中删除。此操作无法撤销。
+Delete permanently	Удалить навсегда	永久删除
+Selected archives deleted.	Выбранные архивы удалены.	已删除所选文件。
+Some archives could not be deleted. Check the refreshed list.	Не удалось удалить часть архивов. Проверьте обновлённый список.	部分文件未能删除。请检查刷新后的列表。
+Deletion could not be confirmed. Check the refreshed list and game status before retrying.	Удаление не подтверждено. Перед повтором проверьте обновлённый список и состояние игры.	无法确认删除结果。请先检查刷新后的列表和游戏状态，再重试。
+delete-saves	Удаление сохранений	删除存档
+delete-backups	Удаление резервных копий	删除备份

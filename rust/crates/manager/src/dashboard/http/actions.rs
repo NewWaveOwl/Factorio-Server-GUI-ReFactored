@@ -277,6 +277,8 @@ async fn perform(
                     | "regenerate"
                     | "disable-mods"
                     | "restore-mods"
+                    | "delete-saves"
+                    | "delete-backups"
             ) {
                 return Err(Error::DENIED);
             }
@@ -301,6 +303,8 @@ async fn perform(
             // A disconnected request must not release the slot while Factorio is still working.
             let (job, ticket) = tokio::task::spawn_blocking(move || {
                 let job = match operation.as_str() {
+                    "delete-saves" => Job::Done(worker.delete_archives("saves", &data)?),
+                    "delete-backups" => Job::Done(worker.delete_archives("backups", &data)?),
                     "disable-mods" => Job::Done(worker.disable_mods(&data)?),
                     "restore-mods" => Job::Done(worker.restore_mods(&data)?),
                     _ => worker.world_job(&data)?,

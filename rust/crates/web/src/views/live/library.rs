@@ -1,4 +1,5 @@
-//! Browse the published catalog without changing the running game.
+//! Archive browsing is read-only unless the host grants management access.
+mod deletion;
 use super::*;
 use crate::viewmodels::telemetry::rows;
 
@@ -26,6 +27,7 @@ struct Entry {
     description: String,
     value: String,
     detail: String,
+    delete_id: Option<String>,
 }
 
 fn entries(server: &Value, kind: &str) -> Vec<Entry> {
@@ -36,6 +38,7 @@ fn entries(server: &Value, kind: &str) -> Vec<Entry> {
             .flatten()
             .map(|(name, v)| Entry {
                 name: name.clone(),
+                delete_id: None,
                 description: tr("Enabled").into(),
                 value: v.as_str().unwrap_or(tr("Unknown version")).into(),
                 detail: format!("Factorio {}", text(server, "version")),
@@ -50,6 +53,7 @@ fn entries(server: &Value, kind: &str) -> Vec<Entry> {
         .into_iter()
         .map(|f| Entry {
             name: text(f, "name"),
+            delete_id: f["delete_id"].as_str().map(str::to_owned),
             description: date(f),
             value: localized!(
                 "{} MiB",
@@ -78,6 +82,7 @@ pub(super) fn page(vm: LiveVm, page: Page) -> impl IntoView {
     let fresh = RwSignal::new(false);
     let mods = page == Page::Mods;
     let kind = RwSignal::new(if mods { "mods" } else { "saves" });
+    let deletion = deletion::Selection::new(vm, kind);
     let query = RwSignal::new(String::new());
     let selection = RwSignal::new(String::new());
     let icon = if mods { "PuzzlePiece" } else { "HardDrive" };
@@ -97,22 +102,24 @@ pub(super) fn page(vm: LiveVm, page: Page) -> impl IntoView {
             }))}
         </div>
         {move ||fresh.get().then(||regenerate(vm,fresh))}
+        {(!mods && vm.snapshot.with_untracked(|s|s["worlds"].is_object())).then(||deletion.dialog())}
         <div class="library">
             <div class="catalog-tools">
                 {(!mods).then(||view!{
                     {["saves","backups"].into_iter().map(|k|view!{
-                        <button class="action" aria-pressed=move ||(k==kind.get()).to_string() on:click=move |_|{selection.set(String::new());kind.set(k)}>
+                        <button class="action" aria-pressed=move ||(k==kind.get()).to_string() on:click=move |_|{deletion.clear();selection.set(String::new());kind.set(k)}>
                             {move ||vm.snapshot.with(|d|format!("{} · {}",if k=="saves"{tr("Saves")}else{tr("Backups")},rows(&d["server"][k]).len()))}
                         </button>
                     }).collect_view()}
                 })}
-                <label><Icon name="MagnifyingGlass"/><input type="search" aria-label=search placeholder=search on:input=move |ev|query.set(event_target_value(&ev).to_lowercase())/></label>
+                <label><Icon name="MagnifyingGlass"/><input type="search" aria-label=search placeholder=search on:input=move |ev|{deletion.clear();query.set(event_target_value(&ev).to_lowercase())}/></label>
             </div>
             {move ||vm.snapshot.with(|data|{
                 let server=&data["server"];
                 let mut items=entries(server,kind.get());
                 let total=items.len();
                 query.with(|q|items.retain(|e|e.name.to_lowercase().contains(q)));
+                let manage=!mods && data["worlds"].is_object();
                 let name=selection.get();
                 let selected=items.iter().find(|e|e.name==name)
                     .or_else(||items.iter().find(|e|kind.get()=="saves" && data["worlds"].is_object() && server["selected"]==e.name))
@@ -136,17 +143,21 @@ pub(super) fn page(vm: LiveVm, page: Page) -> impl IntoView {
                                 }>{move ||tr("Switch world")}</button>}.into_any()
                             }
                         })}
+                        {e.delete_id.as_ref().filter(|_|manage).map(|id|deletion.single(id.clone(),e.name.clone()))}
                     </section>
                 });
                 let empty=if total>0{tr("No matches")}else if mods && !server["mods"].is_object(){tr("Mod information unavailable")}else if mods{tr("No enabled mods")}else{tr("No archives in this category")};
                 view!{
                     <section class="panel catalog">
                         <h2>{if mods{tr("Enabled mods")}else{tr("Archives")}}<small>{format!("{} / {total}",items.len())}</small></h2>
+                        {manage.then(||deletion.tools(&items))}
                         {items.is_empty().then(||view!{<p>{empty}</p>})}
                         <ul>{items.into_iter().map(|e|{
                             let chosen=Some(&e.name)==current.as_ref();
                             let name=e.name.clone();
-                            view!{<li><button aria-pressed=chosen.to_string() on:click=move |_|selection.set(name.clone())>
+                            view!{<li class:marked-row=manage>
+                                {manage.then(||deletion.checkbox(e.delete_id,e.name.clone()))}
+                                <button aria-pressed=chosen.to_string() on:click=move |_|selection.set(name.clone())>
                                 <Icon name=icon/><b>{e.name}</b><span>{e.description}</span><span>{e.value}</span>
                             </button></li>}
                         }).collect_view()}</ul>
