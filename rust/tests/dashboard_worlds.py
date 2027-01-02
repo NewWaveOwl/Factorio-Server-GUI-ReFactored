@@ -146,6 +146,8 @@ class ManagedWorlds:
         self.assertFalse(cold.get("cached"))
         first = self.world(admin, "preview", **request)
         self.assertFalse(first.get("cached"))
+        marker = self.state / ".preview-mods-v1/owner"
+        previous = marker.read_bytes()
         self.stop()
         admin = self.launch_host()
         warm = self.world(admin, "discover")
@@ -159,8 +161,11 @@ class ManagedWorlds:
         self.world(other, "create", 409, preview=image["preview"], **request)
         self.world(admin, "create", 409, preview=first["preview"], **request)
         self.world(admin, "create", 409, preview=image["preview"], **self.draft("Other"))
+        # Terminating the manager can leave a private engine copy on disk.
+        # The next actual render must replace it, never publish stale output.
         request["draft"]["settings"]["seed"] += 1
         self.assertFalse(self.world(admin, "preview", **request).get("cached"))
+        self.assertNotEqual(marker.read_bytes(), previous)
         for seed in range(17):
             request["draft"]["settings"]["seed"] = seed
             self.world(admin, "preview", **request)

@@ -23,6 +23,33 @@ impl Instance {
     /// The caller must supply trusted copies. Create a fresh private working
     /// directory, never reuse or rewrite an existing installation's config.
     pub fn create(install: &Path, mods: &Path, root: &Path, cap_mib: u32) -> io::Result<Self> {
+        Self::stage(install, mods, root, cap_mib, copy_mods)
+    }
+
+    /// Consume a private generator copy on the same filesystem. Every other
+    /// file (including the lease, config, saves and outputs) starts fresh.
+    pub fn create_from_prepared(
+        install: &Path,
+        prepared: tempfile::TempDir,
+        root: &Path,
+        cap_mib: u32,
+    ) -> io::Result<Self> {
+        Self::stage(
+            install,
+            &prepared.path().join("mods"),
+            root,
+            cap_mib,
+            |from, to| fs::rename(from, to),
+        )
+    }
+
+    fn stage(
+        install: &Path,
+        mods: &Path,
+        root: &Path,
+        cap_mib: u32,
+        stage_mods: impl FnOnce(&Path, &Path) -> io::Result<()>,
+    ) -> io::Result<Self> {
         crate::process::check_cap(cap_mib)?;
         let install = absolute(install)?;
         let mods = absolute(mods)?;
@@ -38,7 +65,7 @@ impl Instance {
         fs::create_dir(root)?;
         let root = absolute(root)?;
         fs::create_dir(root.join("saves"))?;
-        copy_mods(&mods, &root.join("mods"))?;
+        stage_mods(&mods, &root.join("mods"))?;
         fs::write(
             root.join("config.ini"),
             format!(

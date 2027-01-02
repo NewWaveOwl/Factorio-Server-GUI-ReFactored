@@ -1,6 +1,6 @@
 //! A catalog and every generated artifact are tied to this source selection.
-//! Only the active custom pack keeps a prepared directory. Factorio always
-//! receives a separate verified copy, never the cache or the live mods.
+//! Factorio only sees a private working copy, separate from both the
+//! selected source used for publication and the running server.
 use super::*;
 
 pub(super) struct Plan<'a> {
@@ -70,8 +70,24 @@ impl<'a> Plan<'a> {
         })
     }
 
-    pub fn engine(&self, mods: &Path, run: &Path, fingerprint: &Fingerprint) -> Result<Instance> {
+    pub fn engine(
+        &self,
+        mods: &Path,
+        run: &Path,
+        fingerprint: &Fingerprint,
+        working: Option<tempfile::TempDir>,
+    ) -> Result<Instance> {
         self.host.discovery_stage("Preparing isolated game files");
+        if let Some(dir) = working
+            && working::reset(self.host, &dir, mods).is_ok_and(|key| key == fingerprint.mods)
+        {
+            return Ok(Instance::create_from_prepared(
+                &self.install,
+                dir,
+                run,
+                self.memory,
+            )?);
+        }
         let engine = fingerprint.instance(&self.install, mods, run, self.memory)?;
         if Tree::read(&files::directory(run, "mods")?)?.key() != fingerprint.mods {
             return Err(MOD_CONFLICT);
@@ -94,7 +110,7 @@ impl<'a> Plan<'a> {
             && let Some((_, _, fingerprint)) = &generator.catalog
         {
             let mods = files::directory(dir.path(), "selected-mods")?;
-            // The fresh engine copy is checked against this same hash before execution.
+            // Both fresh and reused engine copies must match this fingerprint.
             return Ok(Prepared::Ready(mods, fingerprint.clone()));
         }
         self.host.discovery_stage("Preparing mods and DLC");

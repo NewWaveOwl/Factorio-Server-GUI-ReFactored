@@ -9,6 +9,7 @@ use std::time::Instant;
 
 mod options;
 mod prepare;
+mod working;
 
 fn declarations(run: &Path) -> Result<Value> {
     let file = "script-output/mod-settings-dump.json";
@@ -36,6 +37,8 @@ pub(super) struct Generator {
     preview: Option<Preview>,
     #[serde(skip)]
     prepared: Option<tempfile::TempDir>,
+    #[serde(skip)]
+    working: Option<tempfile::TempDir>,
 }
 
 // The vanilla job uses its own base-only directory, not the primary mod pack.
@@ -285,7 +288,7 @@ impl Host {
             prepare::Prepared::Review(_) => return Err(Error::invalid(INVALID)),
         };
         let run = tmp.path().join("run");
-        let engine = plan.engine(&mods, &run, &fingerprint)?;
+        let engine = plan.engine(&mods, &run, &fingerprint, generator.working.take())?;
         if op == "preview" {
             let image = render(&engine, &run, scenario, code, &draft, &config)?;
             plan.verify()?;
@@ -293,6 +296,8 @@ impl Host {
                 .map(|_| retain_scenario(&engine, &self.root))
                 .transpose()?;
             if let Some(png) = image.as_str() {
+                drop(engine);
+                generator.working = working::retain(self, &run);
                 images.save(&png);
             }
             return Ok(Job::Done(
@@ -365,6 +370,7 @@ impl Generator {
                 .is_some_and(|(_, key, _)| *key == plan.identity)
             {
                 restored.prepared = self.prepared.take();
+                restored.working = self.working.take();
             }
             *self = restored;
             response["cached"] = true.into();
@@ -379,7 +385,7 @@ impl Generator {
             prepare::Prepared::Review(response) => return Ok(Job::Done(response)),
         };
         let run = tmp.path().join("run");
-        let engine = plan.engine(&mods, &run, &fingerprint)?;
+        let engine = plan.engine(&mods, &run, &fingerprint, None)?;
         plan.host.discovery_stage("Reading Factorio map settings");
         engine
             .dump_prototypes()
@@ -392,6 +398,8 @@ impl Generator {
         }
         self.options = options::Options::discover(&raw, &mut result["catalog"]);
         plan.verify()?;
+        drop(engine);
+        self.working = working::retain(plan.host, &run);
         self.catalog = Some((catalog, plan.identity.clone(), fingerprint));
         cache.save(&(&*self, &result));
         Ok(Job::Done(result))
