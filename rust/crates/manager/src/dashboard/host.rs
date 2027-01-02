@@ -1,9 +1,11 @@
 //! One private host per state directory. Only stage reads the imported lab.
 //! Reopening never recopies a world or falls back to another server.
 mod content;
+mod discovery;
 mod edition;
 mod exchange;
 mod maintenance;
+mod map_cache;
 mod monitor;
 mod saved;
 mod scenarios;
@@ -41,9 +43,15 @@ fn digest(path: &Path) -> Result<String> {
 }
 
 fn inputs(root: &Path) -> Result<Value> {
+    inputs_with_mods(
+        root,
+        Tree::read(&files::directory(root, "game/mods")?)?.key(),
+    )
+}
+
+fn inputs_with_mods(root: &Path, mods: String) -> Result<Value> {
     let binary = format!("install/bin/x64/factorio{}", std::env::consts::EXE_SUFFIX);
-    let mut inputs =
-        json!({"location":root,"mods":Tree::read(&files::directory(root,"game/mods")?)?.key()});
+    let mut inputs = json!({"location":root,"mods":mods});
     for name in [
         "game/config.ini",
         "game/server-settings.json",
@@ -143,6 +151,7 @@ struct Activity {
     selected: String,
     revision: String,
     pending: Option<String>,
+    discovery: Option<discovery::Discovery>,
     last: String,
     backup: Option<u64>,
 }
@@ -154,6 +163,7 @@ pub struct Host {
     game_name: Option<String>,
     children: Mutex<BTreeMap<String, servers::Slot>>,
     generator: Mutex<worlds::Generator>,
+    maps: map_cache::Cache,
     expansion: edition::Expansion,
     content: Mutex<Option<content::CatalogCache>>,
     mod_change: Mutex<Value>,
@@ -167,6 +177,7 @@ pub struct Host {
     autostart: bool,
 }
 struct HostOptions {
+    cache_key: crypto::Key,
     expansion: edition::Expansion,
     interval: u32,
     reports: bool,
@@ -178,6 +189,7 @@ struct HostOptions {
 impl Host {
     fn child_options(&self) -> HostOptions {
         HostOptions {
+            cache_key: self.maps.key,
             interval: self.interval.as_secs() as u32,
             reports: self.reports.is_some(),
             autostart: false,
@@ -246,6 +258,7 @@ impl Host {
                 interval,
                 reports,
                 autostart,
+                cache_key: store.key,
                 primary: true,
                 expansion,
                 history: monitor::history(&root).await?,
@@ -304,6 +317,7 @@ impl Host {
         options: HostOptions,
     ) -> Result<Arc<Self>> {
         let HostOptions {
+            cache_key,
             interval,
             reports,
             autostart,
@@ -342,7 +356,7 @@ impl Host {
             Selection::Named(selected.clone()),
             Policy::default(),
         )?;
-        Ok(Arc::new(Self {
+        let host = Arc::new(Self {
             id,
             activated: endpoint.is_some(),
             game_name,
@@ -353,6 +367,7 @@ impl Host {
                 .ok_or(Error::invalid(INVALID))?
                 .into(),
             children: Mutex::default(),
+            maps: map_cache::Cache::new(cache_key),
             generator: Mutex::default(),
             content: Mutex::default(),
             mod_change: Mutex::new(receipt["mod_change"].clone()),
@@ -365,11 +380,14 @@ impl Host {
                 selected,
                 revision: crypto::token(),
                 pending: None,
+                discovery: None,
                 last: String::new(),
                 backup: None,
             }),
             interval: Duration::from_secs(interval.into()),
             autostart,
-        }))
+        });
+        worlds::recover_slots(&host);
+        Ok(host)
     }
 }

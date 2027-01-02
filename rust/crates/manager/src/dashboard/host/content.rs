@@ -1,54 +1,78 @@
 use super::*;
-use crate::{dashboard::icons, workshop::installed::Installed};
+use crate::{
+    dashboard::icons,
+    workshop::installed::{Installed, archives},
+};
 
 pub(super) struct CatalogCache {
-    external: bool,
+    version: String,
+    inputs: Vec<(PathBuf, map_cache::Watch)>,
     installed: Arc<Installed>,
 }
 
+impl CatalogCache {
+    fn current(&self, version: &str, paths: &[PathBuf]) -> bool {
+        self.version == version
+            && self.inputs.len() == paths.len()
+            && self
+                .inputs
+                .iter()
+                .zip(paths)
+                .all(|((old, watch), path)| old == path && watch.unchanged(path))
+    }
+}
+
 impl Host {
-    // One immutable catalog per hosted installation. Never cache a failed scan.
     fn inventory(&self) -> Result<Arc<Installed>> {
         let mut cache = self.content.lock().unwrap();
-        // Recheck the external source even on a cache hit. A previous
-        // expansion catalog must never be served as the primary catalog.
-        let external = self.expansion.catalog();
-        if let Some(cached) = cache.as_ref()
-            && cached.external == external.is_some()
-        {
-            return Ok(cached.installed.clone());
-        }
         let receipt: Value = files::json(&self.root, "host.json", INVALID)?;
-        let mods = files::directory(&self.root, "game/mods")?;
         let version = receipt["version"].as_str().ok_or(Error::invalid(INVALID))?;
+        let mods = files::directory(&self.root, "game/mods")?;
         let portal = self.cache()?;
-        let scan = |install: &Path| {
-            Installed::scan(
+        let mut scan = |install: &Path| -> Result<Arc<Installed>> {
+            let mut paths = vec![files::directory(install, "data")?, mods.clone()];
+            paths.extend(portal.iter().cloned());
+            if let Some(cached) = cache.as_ref()
+                && cached.current(version, &paths)
+            {
+                return Ok(cached.installed.clone());
+            }
+            // Arm before reading metadata. If notifications are unavailable or
+            // the scan was interrupted, never keep the result for the next click.
+            *cache = None;
+            let inputs = paths
+                .iter()
+                .map(|path| Some((path.clone(), map_cache::Watch::start(path)?)))
+                .collect::<Option<Vec<_>>>();
+            let installed = Arc::new(Installed::scan(
                 install,
                 &mods,
                 version,
-                portal.as_deref(),
+                &archives(portal.as_deref(), None)?,
                 Some(icons::mod_thumbnail),
-            )
-        };
-        let (external, installed) =
-            if let Some(available) = external.and_then(|path| scan(path).ok()) {
-                (true, available)
-            } else {
-                if external.is_some() {
-                    self.expansion.disable();
+            )?);
+            if let Some(inputs) = inputs {
+                let next = CatalogCache {
+                    version: version.to_owned(),
+                    inputs,
+                    installed: installed.clone(),
+                };
+                if next.current(version, &paths) {
+                    *cache = Some(next);
                 }
-                (false, scan(&files::directory(&self.root, "install")?)?)
-            };
-        let installed = Arc::new(installed);
-        *cache = Some(CatalogCache {
-            external,
-            installed: installed.clone(),
-        });
-        Ok(installed)
+            }
+            Ok(installed)
+        };
+        if let Some(path) = self.expansion.catalog() {
+            if let Ok(available) = scan(path) {
+                return Ok(available);
+            }
+            self.expansion.disable();
+        }
+        scan(&files::directory(&self.root, "install")?)
     }
 
-    fn cache(&self) -> Result<Option<PathBuf>> {
+    pub(super) fn cache(&self) -> Result<Option<PathBuf>> {
         if files::resolve(&self.root, "portal-cache")?.is_none() {
             return Ok(None);
         }
@@ -97,7 +121,17 @@ impl Host {
     }
 
     pub fn plan_content(&self, data: &Value) -> Result<Value> {
+        let current = data["operation"] == "current";
+        let receipt = if current {
+            Some(files::json::<Value>(&self.root, "host.json", INVALID)?)
+        } else {
+            None
+        };
         let mut result = self.inventory()?.plan(data)?;
+        if let Some(receipt) = receipt {
+            result["mod_fingerprint"] = maintenance::fingerprint(&receipt, &result["pack"]).into();
+            result["can_restore"] = (!receipt["mod_change"]["restore"].is_null()).into();
+        }
         result["expansion_unavailable"] = self.expansion.unavailable().into();
         Ok(result)
     }
@@ -106,46 +140,40 @@ impl Host {
         &self,
         data: &Value,
         install: &Path,
-        tmp: &Path,
+        path: &Path,
         receipt: &Value,
-    ) -> Result<(PathBuf, String)> {
+        staged: &BTreeMap<String, PathBuf>,
+    ) -> Result<()> {
         let source = files::directory(&self.root, "game/mods")?;
         let expected = receipt["inputs"]["mods"]
             .as_str()
             .ok_or(Error::invalid(INVALID))?;
         let vanilla = data["vanilla"] == true;
         let custom = data.get("pack");
-        if custom.is_none() && !vanilla {
-            return Ok((source, expected.into()));
-        }
         if !self.primary || data["new_server"] != true || (vanilla && custom.is_some()) {
             return Err(Error::DENIED);
         }
-        let path = tmp.join("selected-mods");
         let version = receipt["version"].as_str().ok_or(Error::invalid(INVALID))?;
         let list = if let Some(pins) = custom {
             // Never rewrite the parent. Check the copied inputs before editing
             // only the list, including when the selection has no community mods.
-            let source_tree = Tree::read(&source)?;
-            if source_tree.key() != expected {
+            let (source_tree, key) = self.maps.verified(&source)?;
+            if key != expected {
                 return Err(worlds::MOD_CONFLICT);
             }
-            source_tree.copy(&source, &path)?;
-            let original = files::json(&path, "mod-list.json", INVALID)?;
-            let installed =
-                Installed::scan(install, &path, version, self.cache()?.as_deref(), None)?;
+            source_tree.copy_into_empty(&source, path)?;
+            let original = files::json(path, "mod-list.json", INVALID)?;
+            let installed = Installed::scan(install, path, version, staged, None)?;
             let list = installed.list(pins, original)?;
-            installed.copy_staged(pins, &path)?;
+            installed.copy_staged(pins, path)?;
             list
         } else {
             // An omitted expansion can be enabled automatically by Factorio.
-            fs::create_dir(&path)?;
-            vanilla_list(install, &path)?
+            vanilla_list(install, path)?
         };
         fs::write(path.join("mod-list.json"), serde_json::to_vec(&list)?)?;
-        crate::mods::active(install, &path, version)?;
-        let key = Tree::read(&path)?.key();
-        Ok((path, key))
+        crate::mods::active(install, path, version)?;
+        Ok(())
     }
 }
 

@@ -123,6 +123,7 @@ pub(super) fn account(vm: LiveVm, data: &Value, elevated: bool) -> impl IntoView
 
 pub(super) fn result(s: &Value) -> String {
     match s["pending"].as_str() {
+        Some("discover") => "Reading map settings…".into(),
         Some(op) => format!("In progress · {op}"),
         None => text(s, "result"),
     }

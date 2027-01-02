@@ -61,13 +61,18 @@ impl Pack {
     }
 
     pub fn change(self, op: &str, name: &str, version: &str) {
-        if self.blocked()
-            || (!self.primary
-                && op == "enable"
-                && !self.original.with_untracked(|pins| pins[name] == version))
-        {
+        if self.blocked() {
             return;
         }
+        let original = self
+            .original
+            .with_untracked(|selection| selection["pack"][name].clone());
+        let version = if !self.primary && op == "enable" {
+            let Some(pin) = original.as_str() else { return };
+            pin
+        } else {
+            version
+        };
         self.send(json!({"operation":op,"name":name,"version":version,
             "pack":self.draft.with_untracked(|d|d["pack"].clone())}));
     }
@@ -97,7 +102,7 @@ impl Pack {
             match reply {
                 Ok(mut value) if value["pack"].is_object() && value["issues"].is_array()=>{
                     if data["operation"] == "current" {
-                        self.original.set(value["pack"].clone());
+                        self.original.set(json!({"pack":value["pack"],"mod_fingerprint":value["mod_fingerprint"],"can_restore":value["can_restore"]}));
                     }
                     if let Some(rows)=value["items"].take().as_array(){
                         let mut groups:BTreeMap<String,Vec<Value>>=BTreeMap::new();
@@ -148,7 +153,13 @@ impl Pack {
     }
 
     pub fn release(self, name: &str) -> Option<Value> {
-        let pin = self.draft.with(|v| v["pack"][name].clone());
+        let mut pin = self.draft.with(|v| v["pack"][name].clone());
+        // Child servers can undo a removal only at the originally enabled version.
+        if !self.primary && pin.is_null() {
+            pin = self
+                .original
+                .with(|selection| selection["pack"][name].clone());
+        }
         self.items.with(|items| {
             let choices = items.get(name)?;
             choices

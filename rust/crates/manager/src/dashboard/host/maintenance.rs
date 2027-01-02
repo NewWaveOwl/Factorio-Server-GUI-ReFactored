@@ -76,6 +76,19 @@ fn disable(list: &mut Value, current: &Value, pack: &Value) -> Result<Vec<String
     Ok(disabled)
 }
 
+// The activity revision refreshes independently of the draft. Bind review to
+// the installed tree, resolved version pins and exact rollback target instead.
+pub(super) fn fingerprint(receipt: &Value, pins: &Value) -> String {
+    crypto::digest(
+        &json!([
+            receipt["inputs"]["mods"],
+            pins,
+            receipt["mod_change"]["restore"]
+        ])
+        .to_string(),
+    )
+}
+
 impl Host {
     pub(super) fn project_mods(&self, server: &mut Value) {
         let change = self.mod_change.lock().unwrap();
@@ -125,20 +138,21 @@ impl Host {
         let install = files::directory(root, "install")?;
         let version = original["version"].as_str().ok_or(CHANGED)?;
         let cap = serde_json::from_value(original["memory"].clone())?;
-        let tmp = tempfile::Builder::new()
-            .prefix(".check-mods-")
-            .tempdir_in(root)?;
-        let run = tmp.path().join("run");
+        let (_job, work) = worlds::reserve_job(self)?;
+        let run = work.join("run");
         let test = Instance::create(&install, &files::directory(root, "game/mods")?, &run, cap)?;
         let dir = files::directory(&run, "mods")?;
         if Tree::read(&dir)?.key() != original["inputs"]["mods"] {
             return Err(CHANGED);
         }
         let old = files::json_bytes(&dir, "mod-list.json", INVALID)?;
+        let current = serde_json::to_value(mods::active(&install, &dir, version)?)?;
+        if data["mod_fingerprint"] != fingerprint(&original, &current) {
+            return Err(CHANGED);
+        }
         let (bytes, disabled) = if restore {
             (restored(root, &original)?, vec![])
         } else {
-            let current = serde_json::to_value(mods::active(&install, &dir, version)?)?;
             let mut list = serde_json::from_slice(&old)?;
             let removed = disable(&mut list, &current, &data["pack"])?;
             (serde_json::to_vec(&list)?, removed)
@@ -149,7 +163,7 @@ impl Host {
             return Err(CHANGED);
         }
         let hash = Tree::read(&dir)?.key();
-        preflight(root, &selected, test, tmp)?;
+        preflight(root, &selected, test)?;
         if worlds::selection(root)? != selected
             || files::resolve(root, "game/.runtime-owner")?.is_some()
             || inputs(root)? != original["inputs"]
@@ -174,17 +188,12 @@ impl Host {
     }
 }
 
-fn preflight(root: &Path, selected: &str, test: Instance, tmp: tempfile::TempDir) -> Result<()> {
+fn preflight(root: &Path, selected: &str, test: Instance) -> Result<()> {
     let source = files::file(root, &format!("game/saves/{selected}"), INVALID)?;
     fs::copy(&source, test.world())?;
     let world = digest(&test.world())?;
-    let checked = test.sample_save();
-    if tmp.path().join("run/.runtime-owner").try_exists()? {
-        // A timed-out benchmark can still own this private directory.
-        let _ = tmp.keep();
-        return Err(Error::invalid("Offline mod check has unresolved ownership"));
-    }
-    checked.map_err(|_| Error::invalid("Factorio could not load a copy with these mods"))?;
+    test.sample_save()
+        .map_err(|_| Error::invalid("Factorio could not load a copy with these mods"))?;
     if digest(&source)? != world {
         return Err(CHANGED);
     }

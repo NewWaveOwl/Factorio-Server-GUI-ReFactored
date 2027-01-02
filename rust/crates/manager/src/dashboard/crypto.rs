@@ -116,9 +116,14 @@ pub fn seal(key: &Key, scope: &str, secret: &[u8]) -> Result<String> {
 }
 
 pub(super) fn authenticator(key: &Key, scope: &str, secret: &str) -> Result<TOTP> {
+    let plain = unseal(key, scope, secret)?;
+    TOTP::new(Algorithm::SHA1, 6, 0, 30, plain).map_err(|_| Error::INTERNAL)
+}
+
+pub fn unseal(key: &Key, scope: &str, secret: &str) -> Result<Vec<u8>> {
     let bytes = BASE.decode(secret).map_err(|_| Error::INTERNAL)?;
     let (nonce, msg) = bytes.split_at_checked(12).ok_or(Error::INTERNAL)?;
-    let plain = ChaCha20Poly1305::new(key.into())
+    ChaCha20Poly1305::new(key.into())
         .decrypt(
             Nonce::from_slice(nonce),
             Payload {
@@ -126,8 +131,7 @@ pub(super) fn authenticator(key: &Key, scope: &str, secret: &str) -> Result<TOTP
                 aad: scope.as_bytes(),
             },
         )
-        .map_err(|_| Error::INTERNAL)?;
-    TOTP::new(Algorithm::SHA1, 6, 0, 30, plain).map_err(|_| Error::INTERNAL)
+        .map_err(|_| Error::INTERNAL)
 }
 
 pub fn check_otp(key: &Key, scope: &str, secret: &str, code: &str, now: u64) -> Result<()> {

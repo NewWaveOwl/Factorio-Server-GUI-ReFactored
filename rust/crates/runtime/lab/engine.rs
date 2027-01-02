@@ -143,6 +143,26 @@ fn main() -> io::Result<()> {
         println!("Version: 2.1.28 (scripted engine)");
         return Ok(());
     }
+    // Vanilla jobs intentionally create a clean mod directory. Their test
+    // data lives with the installation, just as the base game's data does.
+    if !Path::new("mods/lab-fixture").is_file() && Path::new("mods/mod-list.json").is_file() {
+        let exe = env::current_exe()?;
+        let base = exe.ancestors().nth(3).unwrap().join("data/lab-vanilla");
+        if base.join("lab-fixture").is_file() {
+            if env::args().any(|a| a == "--dump-data") {
+                fs::create_dir("script-output")?;
+                fs::copy(
+                    base.join("catalog.json"),
+                    "script-output/data-raw-dump.json",
+                )?;
+                return Ok(());
+            }
+            if env::args().any(|a| a == "--generate-map-preview") {
+                fs::copy(base.join("preview.png"), argument("--generate-map-preview"))?;
+                return Ok(());
+            }
+        }
+    }
     if Path::new("mods/lab-fixture").is_file() {
         if env::args().any(|a| a == "--scenario2map") {
             let id = argument("--scenario2map");
@@ -155,6 +175,15 @@ fn main() -> io::Result<()> {
             assert!(Path::new(&argument("--benchmark")).is_file());
             assert_eq!(argument("--benchmark-ticks"), "1");
             if Path::new("mods/fsm-export-exchange/control.lua").is_file() {
+                if Path::new("mods/hold-reader").is_file() {
+                    fs::write("reader-started", b"")?;
+                    for _ in 0..1200 {
+                        if Path::new("finish-reader").exists() {
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(25));
+                    }
+                }
                 fs::create_dir_all("script-output")?;
                 fs::write("script-output/seed.txt", "314159")?;
                 fs::write("script-output/exchange.txt", ">>>Zml4dHVyZQ==<<<")?;
@@ -183,6 +212,15 @@ fn main() -> io::Result<()> {
                 assert_eq!(argument("--exchange-string"), ">>>Zml4dHVyZQ==<<<");
             } else {
                 assert!(Path::new(&argument("--map-gen-settings")).is_file());
+            }
+            if Path::new("mods/hold-preview").is_file() {
+                fs::write("preview-started", b"")?;
+                for _ in 0..1200 {
+                    if Path::new("finish-preview").exists() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(25));
+                }
             }
             fs::copy("mods/preview.png", argument("--generate-map-preview"))?;
             return Ok(());

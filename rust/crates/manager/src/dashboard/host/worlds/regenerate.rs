@@ -2,14 +2,12 @@
 //! Never reuse the exchange reader's helper mod in the generated save.
 use super::*;
 
-pub(super) fn create(
-    host: &Host,
-    data: &Value,
-    version: &str,
-    reader: &Instance,
-    run: &Path,
-    engine: &Instance,
-) -> Result<(String, u32)> {
+pub(super) fn create(plan: &prepare::Plan<'_>) -> Result<Job> {
+    let host = plan.host;
+    let data = plan.data;
+    if data["new_server"] == true {
+        return Err(Error::DENIED);
+    }
     let selected = selection(&host.root)?;
     if data["previous"] != selected || host.activity.lock().unwrap().selected != selected {
         return Err(Error(409, "Selection changed"));
@@ -27,7 +25,21 @@ pub(super) fn create(
         Some("new") => true,
         _ => return Err(Error::invalid("Choose a seed mode")),
     };
-    let (code, original) = read_settings(reader, run, version, &host.root, &selected)?;
+    let mods = files::directory(&host.root, "game/mods")?;
+    let fingerprint = Fingerprint {
+        data: plan.game.clone(),
+        mods: plan.receipt["inputs"]["mods"]
+            .as_str()
+            .ok_or(Error::invalid(INVALID))?
+            .into(),
+    };
+    // The signed job tracks both benchmark (check) and generation (run) leases.
+    let (_job, tmp) = slot::reserve(host)?;
+    let check = tmp.join("check");
+    let reader = plan.engine(&mods, &check, &fingerprint, None)?;
+    let (code, original) = read_settings(&reader, &check, plan.version, &host.root, &selected)?;
+    drop(reader);
+    let engine = plan.engine(&mods, &tmp.join("run"), &fingerprint, None)?;
     // A missing override preserves the seed in the original exchange string, including zero.
     let seed = if new_seed {
         different_seed(original)
@@ -40,7 +52,9 @@ pub(super) fn create(
     if selection(&host.root)? != selected {
         return Err(Error(409, "Selection changed"));
     }
-    Ok((file, seed))
+    plan.verify()?;
+    host.publish_world(&engine, &file)?;
+    Ok(Job::Done(json!({"created":file,"seed":seed})))
 }
 
 fn different_seed(original: u32) -> u32 {

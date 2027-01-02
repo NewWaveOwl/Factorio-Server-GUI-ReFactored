@@ -10,33 +10,52 @@ pub(crate) struct Installed {
     staged: Map<PathBuf>,
 }
 
+// The wizard sees all staged versions. A job must see only its exact
+// selections, since even disabled entries affect the generated mod list.
+pub(crate) fn archives(cache: Option<&Path>, pins: Option<&Value>) -> Check<Map<PathBuf>> {
+    let Some(dir) = cache else {
+        return Ok(Map::new());
+    };
+    let selected = if let Some(pins) = pins {
+        let mut names = BTreeSet::new();
+        for (name, v) in pins.as_object().ok_or(BAD)? {
+            names.insert(format!("{name}_{}.zip", v.as_str().ok_or(BAD)?));
+        }
+        Some(names)
+    } else {
+        None
+    };
+    // Never use a client-supplied pin as a filesystem path.
+    Ok(inventory::entries(dir)?
+        .into_iter()
+        .filter(|(name, _)| {
+            name.ends_with(".zip") && selected.as_ref().is_none_or(|s| s.contains(name))
+        })
+        .collect())
+}
+
 impl Installed {
     pub(crate) fn scan(
         install: &Path,
         directory: &Path,
         pinned: &str,
-        cache: Option<&Path>,
+        archives: &Map<PathBuf>,
         thumbnail: Option<fn(PathBuf) -> Option<String>>,
     ) -> Check<Self> {
         let mut packages = mods::packages(install, directory)?;
         let enabled = mods::selected(&packages, directory, pinned)?;
         let mut staged = Map::new();
-        if let Some(dir) = cache {
-            for (file, path) in inventory::entries(dir)? {
-                if !file.ends_with(".zip") {
-                    continue;
-                }
-                let info = mods::info_zip(&path)?;
-                if file != format!("{}_{}.zip", info.name, info.version) {
-                    return Err(BAD);
-                }
-                staged.insert(format!("{}@{}", info.name, info.version), path.clone());
-                packages.push(mods::Package {
-                    path,
-                    info,
-                    bundled: false,
-                });
+        for (file, path) in archives {
+            let info = mods::info_zip(path)?;
+            if *file != format!("{}_{}.zip", info.name, info.version) {
+                return Err(BAD);
             }
+            staged.insert(format!("{}@{}", info.name, info.version), path.clone());
+            packages.push(mods::Package {
+                path: path.clone(),
+                info,
+                bundled: false,
+            });
         }
         let mut state = State::default();
         let mut game = Game {

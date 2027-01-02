@@ -1,4 +1,6 @@
 use super::*;
+mod slider;
+use slider::bar;
 
 fn title(name: &str) -> String {
     let mut label = name.replace(['-', '_'], " ");
@@ -15,24 +17,6 @@ fn number(g: Generator, key: &'static str, label: &'static str, max: u32) -> imp
                 prop:value=move ||g.input.with(|v|v["draft"]["settings"][key].as_u64().map(|n|n.to_string()).unwrap_or_default())
                 on:input=move |e|g.setting(key,event_target_value(&e).parse::<u32>().ok().filter(|n|*n<=max).into())/>
         </label>
-    }
-}
-
-fn bar(
-    label: String,
-    min: f64,
-    max: f64,
-    step: &'static str,
-    read: impl Fn() -> f64 + Copy + Send + Sync + 'static,
-    write: impl Fn(f64) + Copy + 'static,
-) -> impl IntoView {
-    view! {
-        <div class="slider">
-            <input type="range" aria-label=label min=min max=max step=step prop:value=move ||read().to_string()
-                style=move ||format!("--fill:{}%",((read()-min)/(max-min)*100.).clamp(0.,100.))
-                on:input=move |e|{if let Ok(n)=event_target_value(&e).parse::<f64>(){write(n)}}/>
-            <output>{move ||(read()*1000.).round()/1000.}</output>
-        </div>
     }
 }
 
@@ -67,9 +51,10 @@ fn row(g: Generator, name: &str, rich: bool, defaults: &Value) -> impl IntoView 
     };
     let slider = move |field: &'static str| {
         bar(
+            g,
+            "autoplace",
             format!("{name} {field}"),
-            0.,
-            6.,
+            (0., 6.),
             "any",
             move || read(field),
             move |n| edit(field, n),
@@ -78,7 +63,10 @@ fn row(g: Generator, name: &str, rich: bool, defaults: &Value) -> impl IntoView 
     view! {
         <div class="gen-row">
             <label><input type="checkbox" aria-label=format!("Enable {name}") prop:checked=move ||{read("size")>0.}
-                on:change=move |e|edit("size",if event_target_checked(&e){1.}else{0.})/>{tint.map(|style|view!{<i class="ore" aria-hidden="true" style=style></i>})}{title(name)}</label>
+                on:change=move |e|{
+                    key.with_value(|name|g.invalid_numbers.update(|errors|{errors.remove(&format!("autoplace/{name} size"));}));
+                    edit("size",if event_target_checked(&e){1.}else{0.})
+                }/>{tint.map(|style|view!{<i class="ore" aria-hidden="true" style=style></i>})}{title(name)}</label>
             {slider("frequency")}{slider("size")}
             {rich.then(||slider("richness"))}
         </div>
@@ -142,11 +130,15 @@ fn rules(
         let mut text=title(name);
         if name.contains("cooldown"){text.push_str(" (min)");}
         if d["scale"]==100.{text.push_str(" (%)");}
-        Some(view!{<div class="rule"><span>{text.clone()}</span>{bar(text,d["min"].as_f64()?,d["max"].as_f64()?,"1",read,write)}</div>})
+        Some(view!{<div class="rule"><span>{text.clone()}</span>{bar(g,group,text,(d["min"].as_f64()?,d["max"].as_f64()?),"1",read,write)}</div>})
     }).collect_view();
     Some(view! {
         <div class="rule-set">
-            <label class="rule-title">{enabled.map(|_|view!{<input type="checkbox" prop:checked=on on:change=move |ev|set("enabled",event_target_checked(&ev).into())/>})}{label.to_owned()}</label>
+            <label class="rule-title">{enabled.map(|_|view!{<input type="checkbox" prop:checked=on on:change=move |ev|{
+                let prefix = format!("{group}/");
+                g.invalid_numbers.update(|errors|errors.retain(|k,_|!k.starts_with(&prefix)));
+                set("enabled",event_target_checked(&ev).into())
+            }/>})}{label.to_owned()}</label>
             <fieldset disabled=move ||!on()>{items}</fieldset>
         </div>
     })
@@ -166,7 +158,7 @@ fn sections(g: Generator, tab: RwSignal<usize>) -> impl IntoView {
                 <div class="rule-set">
                     <label><input type="checkbox" prop:checked=move ||g.input.with(|v|v["draft"]["settings"]["peaceful_mode"]==true)
                         on:change=move |ev|g.setting("peaceful_mode",event_target_checked(&ev).into())/>"Peaceful mode"</label>
-                    <div class="rule"><span>"Starting area"</span>{bar("Starting area".into(),1./6.,6.,"any",area,move |v|g.setting("starting_area",v.into()))}</div>
+                    <div class="rule"><span>"Starting area"</span>{bar(g,"basic","Starting area".into(),(1./6.,6.),"any",area,move |v|g.setting("starting_area",v.into()))}</div>
                 </div>
                 {rules(g,spec,"enemy_expansion","Enemy expansion")}
                 {rules(g,spec,"enemy_evolution","Evolution")}
@@ -215,6 +207,9 @@ pub(super) fn editor(g: Generator) -> impl IntoView {
                 <button type="button" class="plate" aria-pressed=move ||(tab.get()==i).to_string() on:click=move |_|tab.set(i)>{t}</button>
             }).collect_view()}
         </div>
+        {move ||g.invalid_numbers.with(|errors|errors.values().next().map(|(_,msg)|view!{
+            <p class="number-error" role="alert">{msg.clone()}</p>
+        }))}
         <div class="settings-body">{sections(g,tab)}</div>
         <div class="gen-reset"><button type="button" class="plate" on:click=move |_|g.reset(&g.planet.get_untracked(),&g.preset.get_untracked())>"Reset settings"</button></div>
     }

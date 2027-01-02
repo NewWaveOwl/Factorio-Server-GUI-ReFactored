@@ -39,7 +39,7 @@ fn entry(p: Pack, name: String) -> impl IntoView {
     view! {
         <div class="mod-entry" class:chosen=move ||p.focus.with(|id|id==&chosen)>
             <input type="checkbox" aria-label=format!("Enable {name}") prop:checked=enabled
-                disabled=move ||base||p.blocked()||(!p.primary && !p.original.with(|pins|pins[&original_name].is_string()))
+                disabled=move ||base||p.blocked()||(!p.primary && !p.original.with(|pins|pins["pack"][&original_name].is_string()))
                 on:change=move |ev|{
                     event_target::<web_sys::HtmlInputElement>(&ev).set_checked(enabled);
                     p.focus.set(toggle.clone());
@@ -246,18 +246,22 @@ fn maintenance(vm: LiveVm, p: Pack) -> impl IntoView {
             <p>{move ||if stopped(){"Review changes before starting the game."}else{"Use Save & stop before applying changes."}}</p>
             {move ||{
                 let draft = p.draft.get();
-                let diff = changes(&p.original.get(),&draft["pack"]);
-                let removals = p.original.with(|pins| draft["pack"].as_object().is_some_and(|next|
-                    pins.as_object().is_some_and(|old|next.len()<old.len() &&
-                        next.iter().all(|(id,version)|old.get(id)==Some(version)))));
-                let restore = vm.snapshot.with(|d|d["server"]["can_restore"]==true);
-                let locked = move ||vm.busy.get() || !stopped() || p.blocked();
+                let baseline = p.original.get();
+                let diff = changes(&baseline["pack"],&draft["pack"]);
+                let removals = draft["pack"].as_object().is_some_and(|next|
+                    baseline["pack"].as_object().is_some_and(|old|next.len()<old.len() &&
+                        next.iter().all(|(id,version)|old.get(id)==Some(version))));
+                let restore = baseline["can_restore"]==true;
+                let fingerprint = baseline["mod_fingerprint"].as_str().unwrap_or_default().to_owned();
+                let restore_key = fingerprint.clone();
+                let missing = fingerprint.is_empty();
+                let locked = move ||missing ||vm.busy.get() || !stopped() || p.blocked();
                 view!{
                     <div class="world-actions">
                         <button class="action" disabled=move ||locked()||!p.ready()||!removals
-                            on:click=move |_|review.set(json!({"pack":draft["pack"],"changes":diff}))>"Review removals"</button>
+                            on:click=move |_|review.set(json!({"mod_fingerprint":fingerprint,"pack":draft["pack"],"changes":diff}))>"Review removals"</button>
                         {restore.then(||view!{<button class="action" disabled=locked
-                            on:click=move |_|review.set(json!({"restore":true}))>"Review previous mod list"</button>})}
+                            on:click=move |_|review.set(json!({"restore":true,"mod_fingerprint":restore_key}))>"Review previous mod list"</button>})}
                     </div>
                     {(!removals).then(||view!{<small>"To disable mods here, uncheck enabled mods without adding or upgrading packages."</small>})}
                 }
@@ -276,7 +280,7 @@ fn maintenance(vm: LiveVm, p: Pack) -> impl IntoView {
                         <button class="action" disabled=move ||vm.busy.get() on:click=move |_|review.set(Value::Null)>"Cancel"</button>
                         <button class="action" disabled=move ||stale||vm.busy.get()||!stopped()||p.blocked()
                             on:click=move |_|{
-                                let mut request=json!({"confirm":true,"previous":previous});
+                                let mut request=json!({"confirm":true,"previous":previous,"mod_fingerprint":plan["mod_fingerprint"]});
                                 if !restore {request["pack"]=plan["pack"].clone();}
                                 vm.world(if restore{"restore-mods"}else{"disable-mods"},request)
                             }>{if restore{"Back up & restore mods"}else{"Back up & disable mods"}}</button>

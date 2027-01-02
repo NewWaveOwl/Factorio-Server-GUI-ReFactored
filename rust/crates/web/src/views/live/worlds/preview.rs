@@ -28,6 +28,8 @@ pub(super) fn pane(g: Generator) -> impl IntoView {
             }
         } else if missing() {
             "Discover map settings to continue."
+        } else if g.invalid_numbers.with(|errors| !errors.is_empty()) {
+            "Check the highlighted map values"
         } else if g.fresh.get() {
             ""
         } else if g.auto.get() && vm.notice.with(String::is_empty) {
@@ -42,9 +44,9 @@ pub(super) fn pane(g: Generator) -> impl IntoView {
                 <strong>"Spawn preview"</strong>
                 <label><input type="checkbox" prop:checked=move ||g.auto.get() on:change=move |e|g.auto.set(event_target_checked(&e))/>"Auto-update"</label>
                 {move ||if missing(){
-                    view!{<button type="button" class="plate" disabled=move ||vm.busy.get() on:click=move |_|g.choose(g.vanilla.get_untracked(),vm.pack.get_untracked())>"Discover settings"</button>}.into_any()
+                    view!{<button type="button" class="plate" disabled=move ||g.discovering()||vm.busy.get() on:click=move |_|g.choose(g.vanilla.get_untracked(),vm.pack.get_untracked())>"Discover settings"</button>}.into_any()
                 }else{
-                    view!{<button type="button" class="plate" aria-label="Preview map" title="Refresh preview" disabled=move ||vm.busy.get() on:click=move |_|g.preview()>"⟳"</button>}.into_any()
+                    view!{<button type="button" class="plate" aria-label="Preview map" title="Refresh preview" disabled=move ||vm.busy.get()||g.invalid_numbers.with(|e|!e.is_empty()) on:click=move |_|g.preview()>"⟳"</button>}.into_any()
                 }}
             </div>
             <div class="spawn-view" node_ref=viewport class:zoomed=move ||zoom.get()>
