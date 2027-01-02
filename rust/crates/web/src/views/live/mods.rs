@@ -2,24 +2,13 @@ mod portal;
 use super::*;
 use crate::viewmodels::live::{
     generator::Generator,
-    pack::{Pack, changes},
+    pack::{Pack, changes, title},
 };
 
 fn art(row: &Value) -> AnyView {
     match row["thumbnail"].as_str() {
         Some(data) => view! {<img alt="" src=format!("data:image/png;base64,{data}")/>}.into_any(),
         None => view! {<Icon name="PuzzlePiece"/>}.into_any(),
-    }
-}
-
-fn title(row: &Value) -> String {
-    let label = row["title"]
-        .as_str()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| row["name"].as_str().unwrap_or_default());
-    match row["name"].as_str() {
-        Some("base" | "quality" | "elevated-rails") => tr(label).into(),
-        _ => label.into(),
     }
 }
 
@@ -49,7 +38,7 @@ fn entry(p: Pack, name: String) -> impl IntoView {
                     p.change(if enabled{"disable"}else{"enable"},&toggle,&pin)
                 }/>
             <button type="button" class="mod-pick" title=name.clone() on:click=move |_|p.focus.set(name.clone())>
-                {art(&row)}<b>{title(&row)}</b>
+                {art(&row)}<b>{title(&row).to_owned()}</b>
                 <span class:active=enabled>{status}</span><span>{version}</span>
             </button>
         </div>
@@ -94,7 +83,7 @@ fn details(p: Pack, name: String) -> Option<impl IntoView> {
     Some(view! {
         <aside class="mod-info">
             <h3>{move ||tr("Mod details")}</h3>
-            <div class="mod-identity">{art(&row)}<div><strong>{title(&row)}</strong><small>{name}</small></div></div>
+            <div class="mod-identity">{art(&row)}<div><strong>{title(&row).to_owned()}</strong><small>{name}</small></div></div>
             <p>{text(&row,"description")}</p>
             <p>{text(&row,"author")}</p>
             <p>{if row["bundled"]==true{tr("Bundled with Factorio")}else{tr("Community mod")}}

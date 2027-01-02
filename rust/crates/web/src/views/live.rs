@@ -12,7 +12,7 @@ mod worlds;
 use super::{Brand, Page, Route, navigation};
 use crate::components::{Icon, Metric};
 use crate::i18n::tr;
-use crate::viewmodels::live::{LiveVm, Refresh, Screen};
+use crate::viewmodels::live::{LiveVm, Notice, Refresh, Screen};
 use leptos::prelude::*;
 use serde_json::{Value, json};
 
@@ -132,7 +132,7 @@ pub fn dashboard() -> impl IntoView {
                     </section>
                 }.into_any(),
                 None if vm.unavailable()=>view!{<section class="empty"><h2>{move ||tr("Server unavailable")}</h2><p>{move ||tr("Check your access or choose another server.")}</p></section>}.into_any(),
-                None if vm.viewer_only=>view!{<p class="empty">{move ||if vm.notice.with(String::is_empty){tr("Opening read-only dashboard…")}else{tr("Check your VPN connection and reload the page.")}}</p>}.into_any(),
+                None if vm.viewer_only=>view!{<p class="empty">{move ||if vm.notice.with(Notice::is_empty){tr("Opening read-only dashboard…")}else{tr("Check your VPN connection and reload the page.")}}</p>}.into_any(),
                 None=>view!{<div class="panels">{move ||if vm.refresh.get()==Refresh::Idle {
                     forms::login(vm).into_any()
                 } else {

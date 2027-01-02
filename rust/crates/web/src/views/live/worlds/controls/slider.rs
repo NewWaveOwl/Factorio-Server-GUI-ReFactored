@@ -57,30 +57,16 @@ pub(super) fn bar(
     let key = StoredValue::new(format!("{group}/{label}"));
     let label = display_name(group, &label);
     let whole = step == "1";
-    let typed = RwSignal::new(None::<f64>);
     let invalid =
         move || key.with_value(|k| g.invalid_numbers.with(|errors| errors.contains_key(k)));
-    // Avoid resetting the caret while typing, or writing rounded preset values
-    // back into the sparse overrides when another control changes.
+    // A locale switch can remount this field. Show the same precise number
+    // that preview and creation use, even for very small resource settings.
     let display = Memo::new(move |_| {
-        if let Some(raw) =
-            key.with_value(|k| g.invalid_numbers.with(|e| e.get(k).map(|v| v.raw.clone())))
-        {
-            return raw;
-        }
-        let n = read();
-        // A mod can supply a value outside the editable range. Its precise
-        // value extends the native input bound, but a rounded value may not fit.
-        let rounded = (n * 1000.).round() / 1000.;
-        if typed.get() == Some(n) || !(min..=max).contains(&n) || !(min..=max).contains(&rounded) {
-            n.to_string()
-        } else {
-            rounded.to_string()
-        }
+        key.with_value(|k| g.invalid_numbers.with(|e| e.get(k).map(|v| v.raw.clone())))
+            .unwrap_or_else(|| read().to_string())
     });
-    let change = move |raw: String, from_number: bool| {
+    let change = move |raw: String| {
         if let Some(n) = accepted(&raw, min, max, whole) {
-            typed.set(from_number.then_some(n));
             if key.with_value(|k| g.invalid_numbers.with_untracked(|e| e.contains_key(k))) {
                 key.with_value(|k| {
                     g.invalid_numbers.update(|errors| {
@@ -110,7 +96,7 @@ pub(super) fn bar(
         <div class="slider">
             <input type="range" aria-label=label min=min max=max step=step prop:value=move ||read().to_string()
                 style=move ||format!("--fill:{}%",((read()-min)/(max-min)*100.).clamp(0.,100.))
-                on:input=move |e|change(event_target_value(&e),false)/>
+                on:input=move |e|change(event_target_value(&e))/>
             <input class="slider-value" type="number" aria-label=numeric
                 disabled=move ||g.step.get()!=2
                 inputmode=if whole {"numeric"} else {"decimal"}
@@ -118,7 +104,7 @@ pub(super) fn bar(
                 step=move ||if whole && read().fract()==0. {"1"}else{"any"}
                 aria-invalid=move ||invalid().to_string()
                 prop:value=move ||display.get()
-                on:input=move |e|change(event_target_value(&e),true)/>
+                on:input=move |e|change(event_target_value(&e))/>
         </div>
     }
 }

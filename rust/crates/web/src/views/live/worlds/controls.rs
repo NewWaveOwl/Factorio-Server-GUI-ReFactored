@@ -176,8 +176,7 @@ fn sections(g: Generator, tab: RwSignal<usize>) -> impl IntoView {
     }
 }
 
-pub(super) fn editor(g: Generator) -> impl IntoView {
-    let tab = RwSignal::new(0usize);
+pub(super) fn editor(g: Generator, tab: RwSignal<usize>) -> impl IntoView {
     let vm = g.vm;
     let catalog = vm.map_catalog.get_untracked();
     let choices = |v: &Value| {

@@ -7,7 +7,7 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 from dashboard_content import configured
-from dashboard_recovery import button
+from dashboard_recovery import button, sign_in
 from fixtures import SECRET
 
 
@@ -53,6 +53,50 @@ class Locales:
         self.assertEqual(entries["library/race"]["translations"]["ru"]["title"], "Гонка")
         self.assertEqual(entries["library/race"]["translations"]["zh"]["title"], "竞速")
         self.assertEqual(self.world(admin, "discover", **args)["catalog"], result["catalog"])
+
+    def test_translated_search_and_map_draft(self):
+        self.stage_expansion(content=localized)
+        self.launch_host()
+        with sync_playwright() as p, p.chromium.launch(channel=os.getenv("TEST_CHROME_CHANNEL")) as browser:
+            page = browser.new_page()
+            page.set_default_timeout(15000)
+            page.goto(self.base + "/play#server/" + self.a)
+            sign_in(page)
+            lang = page.locator("select.language")
+            links = page.locator("nav a")
+            links.nth(5).click()
+            search = page.locator(".pack-tools input[type=search]")
+            for code, term, title in [
+                ("ru", "надземные рельсы", "Надземные рельсы"),
+                ("zh", "品质", "品质"),
+                ("zh", "Quality", "品质"),
+                ("en", "elevated-rails", "Elevated Rails"),
+            ]:
+                lang.select_option(code)
+                search.fill(term)
+                expect(page.locator(".mod-pick b")).to_have_text([title])
+            links.nth(6).click()
+            button(page, "+ New map").click()
+            page.get_by_label("Map name", exact=True).fill("Demo")
+            page.get_by_label("coal size value", exact=True).fill("0.0004")
+            button(page, "Enemies").click()
+            page.get_by_label("Starting area value", exact=True).fill("1.234567")
+            lang.select_option("ru")
+            expect(button(page, "Враги")).to_have_attribute("aria-pressed", "true")
+            expect(page.get_by_label("Значение · Размер начальной области", exact=True)).to_have_value("1.234567")
+            button(page, "Ресурсы").click()
+            expect(page.locator(".gen-grid:visible .slider-value").nth(1)).to_have_value("0.0004")
+            with page.expect_request(lambda r: r.url.endswith("/world") and r.post_data_json.get("operation") == "create") as req:
+                page.locator(".generator .next").click()
+            settings = req.value.post_data_json["draft"]["settings"]
+            self.assertEqual(settings["autoplace_controls"]["coal"]["size"], 0.0004)
+            self.assertEqual(settings["starting_area"], 1.234567)
+            notice = page.locator(".notice").first
+            expect(notice).to_contain_text("Создано сохранение Map-Demo.zip.")
+            lang.select_option("zh")
+            expect(notice).to_contain_text("已创建 Map-Demo.zip。")
+            lang.select_option("en")
+            expect(notice).to_contain_text("Created Map-Demo.zip.")
 
     def test_builtin_languages(self):
         self.stage_host(content=localized)

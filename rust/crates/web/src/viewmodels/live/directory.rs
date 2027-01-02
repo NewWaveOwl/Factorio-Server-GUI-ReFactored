@@ -111,12 +111,9 @@ impl LiveVm {
                 && data["schema"] == 1
                 && let Some(servers) = data["servers"].as_array()
             {
-                if self
-                    .notice
-                    .get_untracked()
-                    .starts_with("Server list unavailable")
+                if matches!(self.notice.get_untracked(), super::Notice::Text(s) if s.starts_with("Server list unavailable"))
                 {
-                    self.notice.set(String::new());
+                    self.notice.set("".into());
                 }
                 // Only an unscoped first visit may choose the default server.
                 let mut id = self.instance.get_untracked();

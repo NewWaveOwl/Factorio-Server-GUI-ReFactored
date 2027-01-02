@@ -71,6 +71,25 @@ pub enum Refresh {
     Retrying,
 }
 
+// Keep dynamic data separate so switching languages can re-render a completed job.
+#[derive(Clone)]
+pub enum Notice {
+    Text(&'static str),
+    Created { name: String, seed: Option<u64> },
+}
+
+impl From<&'static str> for Notice {
+    fn from(key: &'static str) -> Self {
+        Self::Text(key)
+    }
+}
+
+impl Notice {
+    pub fn is_empty(&self) -> bool {
+        matches!(self, Self::Text(""))
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct LiveVm {
     pub viewer_only: bool,
@@ -84,7 +103,7 @@ pub struct LiveVm {
     pub startup: RwSignal<Value>,
     pub panel: RwSignal<Value>,
     pub screen: RwSignal<Screen>,
-    pub notice: RwSignal<String>,
+    pub notice: RwSignal<Notice>,
     pub refresh: RwSignal<Refresh>,
     pub busy: RwSignal<bool>,
     pub discovery: RwSignal<Option<u64>>,
@@ -115,7 +134,7 @@ impl LiveVm {
             startup: RwSignal::new(Value::Null),
             panel: RwSignal::new(Value::Null),
             screen: RwSignal::new(Screen::Dashboard),
-            notice: RwSignal::new(String::new()),
+            notice: RwSignal::new("".into()),
             refresh: RwSignal::new(Refresh::Idle),
             busy: RwSignal::new(false),
             discovery: RwSignal::new(None),
@@ -171,7 +190,7 @@ impl LiveVm {
         if self.busy.get_untracked() {
             return;
         }
-        self.notice.set(String::new());
+        self.notice.set("".into());
         self.panel.set(Value::Null);
         self.map_catalog.set(Value::Null);
         self.pack.set(Value::Null);
@@ -571,17 +590,12 @@ impl LiveVm {
                 .location()
                 .set_hash(&Page::Saves.server_href(&self.instance.get_untracked()));
             let message = if let Some(name) = value["created"].as_str() {
-                let seed = value["seed"]
-                    .as_u64()
-                    .map(|s| localized!(" Seed {s}.", " Ключ {s}.", " 种子 {s}。"))
-                    .unwrap_or_default();
-                localized!(
-                    "Created {name}.{seed} Select it to switch worlds.",
-                    "Создано сохранение {name}.{seed} Выберите его для смены мира.",
-                    "已创建 {name}。{seed} 选择该存档即可切换世界。"
-                )
+                Notice::Created {
+                    name: name.to_owned(),
+                    seed: value["seed"].as_u64(),
+                }
             } else {
-                "Backup verified. World selected. Press Start when ready.".to_owned()
+                "Backup verified. World selected. Press Start when ready.".into()
             };
             self.notice.set(message);
         }
@@ -605,7 +619,7 @@ impl LiveVm {
         if discover {
             self.discovery.set(Some(client_ms()));
         }
-        self.notice.set(String::new());
+        self.notice.set("".into());
         spawn_local(async move {
             let mut started = client_ms();
             let mut response = if discover {

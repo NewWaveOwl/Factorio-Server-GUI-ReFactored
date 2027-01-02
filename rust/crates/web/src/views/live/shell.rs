@@ -132,6 +132,22 @@ fn server_label(name: &str) -> String {
     }
 }
 
+fn notice(value: &Notice) -> String {
+    match value {
+        Notice::Text(key) => tr(key).to_owned(),
+        Notice::Created { name, seed } => {
+            let seed = seed
+                .map(|s| localized!(" Seed {s}.", " Ключ {s}.", " 种子 {s}。"))
+                .unwrap_or_default();
+            localized!(
+                "Created {name}.{seed} Select it to switch worlds.",
+                "Создано сохранение {name}.{seed} Выберите его для смены мира.",
+                "已创建 {name}。{seed} 选择该存档即可切换世界。"
+            )
+        }
+    }
+}
+
 fn outcome(value: &str) -> String {
     if let Some(name) = value.strip_prefix("Selected · ") {
         format!("{} · {name}", tr("Selected"))
@@ -215,7 +231,7 @@ pub(super) fn toolbar(
         <div class="notice" role="status">{move ||match vm.refresh.get(){
             Refresh::Retrying=>tr("Stale · Retrying in 5s").to_owned(),
             Refresh::Fetching=>tr("Refreshing…").to_owned(),
-            Refresh::Idle=>vm.notice.with(|s|tr(s).to_owned()),
+            Refresh::Idle=>vm.notice.with(notice),
         }}</div>
         {move ||vm.status.with(|s|(s["recovery_required"]==true).then(||view!{
             <div class="notice" role="alert">{move ||tr("Server unavailable. An administrator must check its files and process ownership before restarting the manager.")}</div>

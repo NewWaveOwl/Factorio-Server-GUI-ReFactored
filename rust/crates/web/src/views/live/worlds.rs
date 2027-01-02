@@ -144,6 +144,7 @@ pub(super) fn designer(vm: LiveVm) -> impl IntoView {
     let server = vm.screen.get_untracked() == Screen::NewServer;
     let g = Generator::new(vm);
     let step = g.step;
+    let tab = RwSignal::new(0usize);
     let elapsed = g.elapsed();
     let form = NodeRef::<leptos::html::Form>::new();
     let review = RwSignal::new(Value::Null);
@@ -167,7 +168,7 @@ pub(super) fn designer(vm: LiveVm) -> impl IntoView {
             }
             review.set(data);
         }
-        vm.notice.set(String::new());
+        vm.notice.set("".into());
         step.set(pos + 1)
     };
     let submit = move |_| {
@@ -207,7 +208,7 @@ pub(super) fn designer(vm: LiveVm) -> impl IntoView {
                         <div hidden=move||g.input.with(|v|v["exchange"].is_string())>
                             {move||if g.planet.get().is_empty()||vm.map_catalog.with(Value::is_null){
                                 view!{<p>{move||if vm.busy.get(){tr("Reading the installed game and mods…")}else{tr("Map settings unavailable.")}}</p>}.into_any()
-                            }else{controls::editor(g).into_any()}}
+                            }else{controls::editor(g,tab).into_any()}}
                         </div>
                     </fieldset>
                 </div>

@@ -3,6 +3,17 @@ use super::*;
 use crate::i18n::tr;
 use std::collections::BTreeMap;
 
+pub fn title(row: &Value) -> &str {
+    let label = row["title"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| row["name"].as_str().unwrap_or_default());
+    match row["name"].as_str() {
+        Some("base" | "quality" | "elevated-rails") => tr(label),
+        _ => label,
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct Pack {
     vm: LiveVm,
@@ -197,10 +208,11 @@ impl Pack {
                     };
                     show && (name.to_lowercase().contains(&search)
                         || items[*name].iter().any(|r| {
-                            ["title", "author"].iter().any(|k| {
-                                r[k].as_str()
-                                    .is_some_and(|s| s.to_lowercase().contains(&search))
-                            })
+                            title(r).to_lowercase().contains(&search)
+                                || ["title", "author"].iter().any(|k| {
+                                    r[k].as_str()
+                                        .is_some_and(|s| s.to_lowercase().contains(&search))
+                                })
                         }))
                 })
                 .cloned()

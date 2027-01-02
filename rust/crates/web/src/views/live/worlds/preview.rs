@@ -32,7 +32,7 @@ pub(super) fn pane(g: Generator) -> impl IntoView {
             tr("Check the highlighted map values")
         } else if g.fresh.get() {
             ""
-        } else if g.auto.get() && vm.notice.with(String::is_empty) {
+        } else if g.auto.get() && vm.notice.with(Notice::is_empty) {
             tr("Waiting for changes…")
         } else {
             tr("Preview out of date")
