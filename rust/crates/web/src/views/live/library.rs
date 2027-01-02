@@ -36,8 +36,8 @@ fn entries(server: &Value, kind: &str) -> Vec<Entry> {
             .flatten()
             .map(|(name, v)| Entry {
                 name: name.clone(),
-                description: "Enabled".into(),
-                value: v.as_str().unwrap_or("Unknown version").into(),
+                description: tr("Enabled").into(),
+                value: v.as_str().unwrap_or(tr("Unknown version")).into(),
                 detail: format!("Factorio {}", text(server, "version")),
             })
             .collect();
@@ -51,15 +51,22 @@ fn entries(server: &Value, kind: &str) -> Vec<Entry> {
         .map(|f| Entry {
             name: text(f, "name"),
             description: date(f),
-            value: format!("{} MiB", mib(f["bytes"].as_u64().unwrap_or_default())),
-            detail: format!(
+            value: localized!(
+                "{} MiB",
+                "{} МиБ",
+                "{} MiB",
+                mib(f["bytes"].as_u64().unwrap_or_default())
+            ),
+            detail: localized!(
                 "{} · {} bytes",
+                "{} · {} байт",
+                "{} · {} 字节",
                 if kind == "backups" {
-                    "Backup"
+                    tr("Backup").to_owned()
                 } else if f["name"] == server["selected"] {
-                    "Selected save"
+                    tr("Selected save").to_owned()
                 } else {
-                    "Save"
+                    localized!("Save", "Сохранение", "存档")
                 },
                 metric(f, "bytes")
             ),
@@ -75,17 +82,17 @@ pub(super) fn page(vm: LiveVm, page: Page) -> impl IntoView {
     let selection = RwSignal::new(String::new());
     let icon = if mods { "PuzzlePiece" } else { "HardDrive" };
     let search = if mods {
-        "Search enabled mods"
+        tr("Search enabled mods")
     } else {
-        "Search archives"
+        tr("Search archives")
     };
     view! {
-        <div class="heading"><h1>{if mods{"Mod manager"}else{page.label()}}</h1>
+        <div class="heading"><h1>{if mods{tr("Mod manager")}else{page.label()}}</h1>
             {move ||vm.snapshot.with(|data|(!mods && data["worlds"].is_object()).then(||view!{
                 <div class="world-actions">
-                    {(data["worlds"]["primary"]==true).then(||view!{<button class="action" disabled=move ||vm.busy.get() on:click=move |_|vm.design(true)>"+ Create server"</button>})}
-                    <button class="action" disabled=move ||vm.busy.get() on:click=move |_|vm.design(false)>"+ New map"</button>
-                    <button class="action" disabled=move ||vm.busy.get() on:click=move |_|fresh.set(!fresh.get_untracked())>"Regenerate world"</button>
+                    {(data["worlds"]["primary"]==true).then(||view!{<button class="action" disabled=move ||vm.busy.get() on:click=move |_|vm.design(true)>{move ||tr("+ Create server")}</button>})}
+                    <button class="action" disabled=move ||vm.busy.get() on:click=move |_|vm.design(false)>{move ||tr("+ New map")}</button>
+                    <button class="action" disabled=move ||vm.busy.get() on:click=move |_|fresh.set(!fresh.get_untracked())>{move ||tr("Regenerate world")}</button>
                 </div>
             }))}
         </div>
@@ -95,7 +102,7 @@ pub(super) fn page(vm: LiveVm, page: Page) -> impl IntoView {
                 {(!mods).then(||view!{
                     {["saves","backups"].into_iter().map(|k|view!{
                         <button class="action" aria-pressed=move ||(k==kind.get()).to_string() on:click=move |_|{selection.set(String::new());kind.set(k)}>
-                            {move ||vm.snapshot.with(|d|format!("{} · {}",if k=="saves"{"Saves"}else{"Backups"},rows(&d["server"][k]).len()))}
+                            {move ||vm.snapshot.with(|d|format!("{} · {}",if k=="saves"{tr("Saves")}else{tr("Backups")},rows(&d["server"][k]).len()))}
                         </button>
                     }).collect_view()}
                 })}
@@ -113,7 +120,7 @@ pub(super) fn page(vm: LiveVm, page: Page) -> impl IntoView {
                 let current=selected.map(|e|e.name.clone());
                 let info=selected.map(|e|view!{
                     <section class="panel inspector">
-                        <h2><Icon name=icon/>{if mods{"Mod details"}else{"Archive details"}}</h2>
+                        <h2><Icon name=icon/>{if mods{tr("Mod details")}else{tr("Archive details")}}</h2>
                         <h3>{e.name.clone()}</h3>
                         <p>{e.detail.clone()}</p>
                         <p>{e.description.clone()}</p>
@@ -121,20 +128,20 @@ pub(super) fn page(vm: LiveVm, page: Page) -> impl IntoView {
                         {(kind.get()=="saves" && data["worlds"]["choices"].as_array().is_some_and(|a|a.iter().any(|v|v==&e.name))).then(||{
                             let name=e.name.clone();
                             if server["selected"]==name{
-                                view!{<p class="current-world">"Active world"</p>}.into_any()
+                                view!{<p class="current-world">{move ||tr("Active world")}</p>}.into_any()
                             }else{
                                 view!{<button class="action choose" disabled=move ||vm.busy.get() on:click=move |_|{
                                     vm.show(Screen::SwitchWorld);
                                     vm.panel.set(json!({"name":name}));
-                                }>"Switch world"</button>}.into_any()
+                                }>{move ||tr("Switch world")}</button>}.into_any()
                             }
                         })}
                     </section>
                 });
-                let empty=if total>0{"No matches"}else if mods && !server["mods"].is_object(){"Mod information unavailable"}else if mods{"No enabled mods"}else{"No archives in this category"};
+                let empty=if total>0{tr("No matches")}else if mods && !server["mods"].is_object(){tr("Mod information unavailable")}else if mods{tr("No enabled mods")}else{tr("No archives in this category")};
                 view!{
                     <section class="panel catalog">
-                        <h2>{if mods{"Enabled mods"}else{"Archives"}}<small>{format!("{} / {total}",items.len())}</small></h2>
+                        <h2>{if mods{tr("Enabled mods")}else{tr("Archives")}}<small>{format!("{} / {total}",items.len())}</small></h2>
                         {items.is_empty().then(||view!{<p>{empty}</p>})}
                         <ul>{items.into_iter().map(|e|{
                             let chosen=Some(&e.name)==current.as_ref();
@@ -166,21 +173,21 @@ fn regenerate(vm: LiveVm, open: RwSignal<bool>) -> impl IntoView {
     };
     view! {
         <section class="panel">
-            <h2>"Fresh world from the active save"</h2>
-            <p>{format!("Keep the map settings from {source} and the server's enabled mods. Buildings and player progress start over. The new save is separate.")}</p>
+            <h2>{move ||tr("Fresh world from the active save")}</h2>
+            <p>{localized!("Keep the map settings from {source} and the server's enabled mods. Buildings and player progress start over. The new save is separate.","Сохранятся настройки карты из {source} и включённые моды. Постройки и прогресс игроков будут сброшены в новом отдельном сохранении.","沿用 {source} 的地图设置和服务器已启用的模组。建筑和玩家进度将从头开始，新世界会另存为独立存档。")}</p>
             <div class="world-actions">
-                <label>"New world name"<input maxlength="60" required placeholder="New frontier"
+                <label>{move ||tr("New world name")}<input maxlength="60" required placeholder=move ||tr("New frontier")
                     on:input=move |e| name.set(event_target_value(&e)) /></label>
-                <label>"Map seed"<select on:change=move |e|same.set(event_target_value(&e)=="same")>
-                    <option value="new">"New random seed"</option>
-                    <option value="same">"Keep current seed"</option>
+                <label>{move ||tr("Map seed")}<select on:change=move |e|same.set(event_target_value(&e)=="same")>
+                    <option value="new">{move ||tr("New random seed")}</option>
+                    <option value="same">{move ||tr("Keep current seed")}</option>
                 </select></label>
-                <button class="action" disabled=move ||vm.busy.get() on:click=move |_|open.set(false)>"Cancel"</button>
+                <button class="action" disabled=move ||vm.busy.get() on:click=move |_|open.set(false)>{move ||tr("Cancel")}</button>
                 <button class="action" disabled=move ||unavailable()||name.with(|n|n.trim().is_empty())
                     on:click=move |_|vm.world("regenerate",json!({"previous":source,"name":name.get_untracked().trim(),
-                        "seed_mode":if same.get_untracked(){"same"}else{"new"}}))>"Create fresh world"</button>
+                        "seed_mode":if same.get_untracked(){"same"}else{"new"}}))>{move ||tr("Create fresh world")}</button>
             </div>
-            <p>"Use letters, numbers, spaces, hyphens or underscores. Save & stop before switching to the new world."</p>
+            <p>{move ||tr("Use letters, numbers, spaces, hyphens or underscores. Save & stop before switching to the new world.")}</p>
         </section>
     }
 }

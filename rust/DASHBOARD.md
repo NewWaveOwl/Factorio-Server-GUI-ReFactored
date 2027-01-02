@@ -2,6 +2,14 @@
 
 Use a disposable copy and private state directory. This opt-in build runs the Leptos UI, HTTP API and WebSocket service from one executable. The only persistent writes during use are to its own manager state. It cannot send game commands. The [static sample](crates/web/README.md) remains available separately.
 
+## Dashboard languages
+
+Choose **English**, **Русский** or **简体中文** in the header before signing in, or in the footer of the dashboard. The same built-in choices are available to VPN viewers. A browser remembers the selection for each dashboard origin. HTTP and HTTPS addresses have separate preferences. If browser storage is disabled, the selection works for the current page.
+
+The embedded dashboard uses the English interface text as keys in [dashboard.tsv](crates/web/locales/dashboard.tsv). The next two columns are Russian and Simplified Chinese. Keep the tabs and any spaces inside labels. Messages containing variables use the checked `localized!` format strings in the views. Server-specific dictionaries uploaded in Maintenance continue to customize navigation labels.
+
+[game.tsv](crates/web/locales/game.tsv) covers common game labels. The new-server wizard also reads scenario names and descriptions from the selected installation and mod pack, including archives. Missing scenario fields fall back to English, then to the scenario ID or a generic description. Unrecognized game identifiers, third-party content, server and player names, and file names keep their original values. Switching languages requires no change to the game or its mods.
+
 ## Joining a hosted game
 
 On an activated host, select the server and open **Overview**. The **Server address · UDP** panel above the metrics shows the selected game's IP and port to viewers and administrators. Use **Copy IP** and paste it into Factorio under **Multiplayer → Connect to address**. Rehearsals and preview catalogs omit this panel.

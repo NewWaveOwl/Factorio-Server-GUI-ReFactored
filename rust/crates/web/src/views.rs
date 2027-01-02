@@ -21,7 +21,7 @@ fn Sprite(#[prop(into)] name: String) -> impl IntoView {
 pub mod live;
 fn navigation(route: ReadSignal<Route>, server: Option<String>) -> impl IntoView {
     view! {
-        <nav aria-label="Dashboard">
+        <nav aria-label=move ||crate::i18n::tr("Dashboard")>
             {Page::ALL.into_iter().map(|page| {
                 let icon = match page {
                     Page::Overview => "GaugeHigh",
@@ -40,7 +40,7 @@ fn navigation(route: ReadSignal<Route>, server: Option<String>) -> impl IntoView
                         } else {
                             view! { <Icon name=icon/> }.into_any()
                         }}
-                        {page.label()}
+                        {move ||page.label()}
                     </a>
                 }
             }).collect_view()}

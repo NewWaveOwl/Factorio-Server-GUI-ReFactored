@@ -1,3 +1,5 @@
+#[macro_use]
+mod i18n;
 mod components;
 mod models;
 mod services;

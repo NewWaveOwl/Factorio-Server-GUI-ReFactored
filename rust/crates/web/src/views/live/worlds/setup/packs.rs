@@ -64,18 +64,18 @@ pub(super) fn collections(g: Generator) -> impl IntoView {
                 .set("Browser storage unavailable. Export the manifest instead.".into())
         }
     };
-    view! {<details class="setup-card"><summary>"Mod packs"</summary>
-        <p>"Save enabled versions and applied startup overrides in this browser. Manifests exclude mod files and credentials."</p>
-        <label>"Pack name"<input maxlength="80" on:input=move |e|label.set(event_target_value(&e)) /></label>
-        <button type="button" class="plate" on:click=move |_|update(label.get_untracked().trim().into(),Some(snapshot()))>"Save pack"</button>
+    view! {<details class="setup-card"><summary>{move ||tr("Mod packs")}</summary>
+        <p>{move ||tr("Save enabled versions and applied startup overrides in this browser. Manifests exclude mod files and credentials.")}</p>
+        <label>{move ||tr("Pack name")}<input maxlength="80" on:input=move |e|label.set(event_target_value(&e)) /></label>
+        <button type="button" class="plate" on:click=move |_|update(label.get_untracked().trim().into(),Some(snapshot()))>{move ||tr("Save pack")}</button>
         {move||list.with(|all|all.as_object().into_iter().flatten().map(|(name,value)|{
             let v=value.clone();let id=name.clone();
             view!{<div class="pack-tools"><b>{name.clone()}</b>
-                <button type="button" class="plate" on:click=move |_|load(g,v.clone())>"Load"</button>
-                <button type="button" class="plate" on:click=move |_|update(id.clone(),None)>"Remove"</button></div>}
+                <button type="button" class="plate" on:click=move |_|load(g,v.clone())>{move ||tr("Load")}</button>
+                <button type="button" class="plate" on:click=move |_|update(id.clone(),None)>{move ||tr("Remove")}</button></div>}
         }).collect_view())}
-        <textarea aria-label="Pack manifest" maxlength="64000" prop:value=move||raw.get() on:input=move |e|raw.set(event_target_value(&e))></textarea>
-        <button type="button" class="plate" on:click=move |_|raw.set(snapshot().to_string())>"Export pack"</button>
-        <button type="button" class="plate" on:click=move |_|load(g,serde_json::from_str(&raw.get_untracked()).unwrap_or_default())>"Import pack"</button>
+        <textarea aria-label=move ||tr("Pack manifest") maxlength="64000" prop:value=move||raw.get() on:input=move |e|raw.set(event_target_value(&e))></textarea>
+        <button type="button" class="plate" on:click=move |_|raw.set(snapshot().to_string())>{move ||tr("Export pack")}</button>
+        <button type="button" class="plate" on:click=move |_|load(g,serde_json::from_str(&raw.get_untracked()).unwrap_or_default())>{move ||tr("Import pack")}</button>
     </details>}
 }

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Factorio Server ReFactored · Sample overview</title>
+  <title>Factorio Server ReFactored</title>
   <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="components.css">
   <link rel="stylesheet" href="overview.css">
@@ -19,10 +19,20 @@
     } catch {
       const error = document.createElement("p");
       error.setAttribute("role", "alert");
-      error.textContent = "Unable to load the preview. Check the web build and reload.";
+      // The WebAssembly translation catalog is unavailable if startup fails.
+      const dashboard = document.documentElement.hasAttribute("data-manager");
+      let code = "en";
+      if (dashboard) {
+        try { code = localStorage.getItem("refactored.language"); } catch {}
+      }
+      document.documentElement.lang = code === "ru" ? "ru" : code === "zh" ? "zh-Hans" : "en";
+      error.textContent = code === "ru" ? "Не удалось загрузить панель. Проверьте сборку и обновите страницу."
+        : code === "zh" ? "无法加载控制台。请检查网页构建并刷新页面。"
+        : dashboard ? "Unable to load the dashboard. Check the web build and reload."
+        : "Unable to load the preview. Check the web build and reload.";
       document.body.replaceChildren(error);
     }
   </script>
 </head>
-<body><noscript>Enable JavaScript to load this WebAssembly preview.</noscript></body>
+<body><noscript>Enable JavaScript. <span lang="ru">Включите JavaScript.</span> <span lang="zh-Hans">请启用 JavaScript。</span></noscript></body>
 </html>

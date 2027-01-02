@@ -1,0 +1,619 @@
+Reading the latest save…	Чтение последнего сохранения…	正在读取最新存档…
+Could not verify the latest save report. Retrying automatically.	Не удалось проверить отчёт по последнему сохранению. Повторяем попытку автоматически.	无法验证最新存档报告，正在自动重试。
+No telemetry for this report. Waiting for a fresh game snapshot.	Нет данных для отчёта. Ожидаем новые данные из игры.	暂无遥测数据，正在等待新的游戏快照。
+Loading accounts…	Загрузка учётных записей…	正在加载账户…
+Change password	Изменить пароль	修改密码
+Your password	Ваш пароль	您的密码
+Server created	Сервер создан	服务器已创建
+The new server is stopped and private. VPN access requires approval on the server PC.	Новый сервер остановлен и доступен только локально. Доступ по VPN нужно разрешить на серверном компьютере.	新服务器已停止，仅限本机访问。请在服务器电脑上批准 VPN 访问。
+On that PC, open the local dashboard, select the new server and sign in with its owner account. Enable sharing under 	На этом компьютере откройте локальную панель, выберите новый сервер и войдите как владелец. Включите общий доступ в разделе 	在服务器电脑上打开本地控制台，选择新服务器，以所有者身份登录，然后开启共享。位置为
+Users & access	Пользователи и доступ	用户和权限
+Server unavailable	Сервер недоступен	服务器不可用
+Check your access or choose another server.	Проверьте права доступа или выберите другой сервер.	请检查访问权限或选择其他服务器。
+Opening read-only dashboard…	Открытие панели для просмотра…	正在打开只读控制台…
+Check your VPN connection and reload the page.	Проверьте подключение к VPN и обновите страницу.	请检查 VPN 连接并刷新页面。
+Checking session…	Проверка сеанса…	正在检查会话…
+VPN monitor	Мониторинг VPN	VPN 监控
+Display only. Reachability is unknown until a peer connects.	Только для справки. Доступность можно проверить после подключения другого участника.	仅供参考。其他用户连接后才能确定是否可访问。
+Choose an interface in the header.	Выберите интерфейс вверху страницы.	请在页眉选择网络接口。
+Local only. Configure a VPN listener to enable sharing.	Только локальный доступ. Чтобы открыть доступ по VPN, настройте прослушивание адреса VPN.	仅限本机。请配置 VPN 监听地址以启用共享。
+viewer link	ссылка для просмотра	查看链接
+HTTP admin link	ссылка администратора HTTP	HTTP 管理链接
+HTTPS admin link	ссылка администратора HTTPS	HTTPS 管理链接
+admin link	ссылка администратора	管理链接
+Admin sign-in is currently local only.	Вход администратора пока доступен только локально.	目前仅允许管理员从本机登录。
+Server access	Доступ к серверу	服务器访问权限
+Save access policy	Сохранить правила доступа	保存访问策略
+Sharing	Общий доступ	共享
+Keep current network	Оставить текущую сеть	保留当前网络
+Local only	Только локально	仅限本机
+Administrators only	Только администраторы	仅限管理员
+Share with viewers	Разрешить просмотр	允许查看
+VPN viewer · HTTP without certificates	Просмотр по VPN · HTTP без сертификатов	VPN 查看 · HTTP 免证书
+Trusted VPN · HTTP viewer and admin sign-in	Доверенная VPN · просмотр и вход администратора по HTTP	受信任的 VPN · HTTP 查看与管理员登录
+Sharing interface	Сетевой интерфейс	共享接口
+Allowed peer range	Разрешённый диапазон адресов	允许的对端地址范围
+HTTP shares reports and player positions with everyone in the allowed range. It has no password or HTTPS protection. Use only on a trusted VPN.	Отчёты и позиции игроков по HTTP доступны всем в указанном диапазоне без пароля и защиты HTTPS. Используйте только в доверенной VPN.	指定范围内的所有用户均可通过 HTTP 查看报告和玩家位置，无密码或 HTTPS 保护。请仅在受信任的 VPN 中使用。
+I accept that HTTP admin passwords and sessions rely on the VPN alone for protection.	Я понимаю, что пароли и сеансы администраторов по HTTP защищены только VPN.	我接受通过 HTTP 登录时管理员密码和会话仅受 VPN 保护。
+I verified this interface and peer range	Я проверил интерфейс и диапазон адресов	我已核对接口和地址范围
+Require authenticator for every account	Требовать код аутентификатора для всех учётных записей	所有账户均须使用身份验证器
+Viewer password enabled. Leave blank to keep it.	Пароль для просмотра задан. Чтобы оставить его, не заполняйте поле.	已设置查看密码。留空可保留原密码。
+Set an optional viewer password.	При желании задайте пароль для просмотра.	可设置查看密码。
+Remove viewer password	Удалить пароль для просмотра	移除查看密码
+Verify code	Проверить код	验证代码
+Private handoff code	Личный код подтверждения	私密交接码
+Submit decision	Отправить решение	提交决定
+Decision	Решение	决定
+Decline	Отклонить	拒绝
+Approve admin	Назначить администратором	批准管理员权限
+I confirmed the sender’s identity	Я проверил личность отправителя	我已核实申请人的身份
+Users	Пользователи	用户
+Server 2FA enabled	Двухфакторная проверка включена	服务器已开启双重验证
+Server 2FA disabled	Двухфакторная проверка отключена	服务器已关闭双重验证
+ · banned	 · заблокирован	 · 已封禁
+ · temporary	 · временный	 · 临时
+Refresh users and requests	Обновить список пользователей и запросов	刷新用户和申请
+Manage account	Управление учётной записью	管理账户
+Apply account change	Применить изменения	应用账户更改
+Action	Действие	操作
+Create with temporary password	Создать с временным паролем	使用临时密码创建
+Change role	Изменить роль	更改角色
+Reset temporary password	Сбросить временный пароль	重置临时密码
+Ban	Заблокировать	封禁
+Reinstate	Разблокировать	解除封禁
+Remove	Удалить	移除
+Role	Роль	角色
+Copied	Скопировано	已复制
+Select and copy manually	Выделите и скопируйте вручную	请手动选择并复制
+Game connection	Подключение к игре	游戏连接
+Server address · UDP	Адрес сервера · UDP	服务器地址 · UDP
+Active world	Активный мир	当前世界
+Copy IP	Копировать IP	复制 IP
+Copy invitation	Копировать приглашение	复制邀请
+Username	Имя пользователя	用户名
+New password	Новый пароль	新密码
+Confirm password	Подтвердите пароль	确认密码
+No servers available	Нет доступных серверов	没有可用的服务器
+Loading server list…	Загрузка списка серверов…	正在加载服务器列表…
+Create first owner	Создание первого владельца	创建首个所有者账户
+Create owner	Создать владельца	创建所有者
+Local setup key	Локальный ключ настройки	本地设置密钥
+Manager sign in	Вход в панель управления	登录管理控制台
+Trusted VPN · HTTP. Your password and session rely on the VPN for protection. Check the server address and your VPN connection before signing in.	Доверенная VPN · HTTP. Пароль и сеанс защищены только VPN. Перед входом проверьте адрес сервера и подключение к VPN.	受信任的 VPN · HTTP。密码和会话仅受 VPN 保护。登录前请检查服务器地址和 VPN 连接。
+Sign in	Войти	登录
+Password	Пароль	密码
+Add this key to your authenticator, then sign in again with its code.	Добавьте этот ключ в приложение-аутентификатор и войдите ещё раз с кодом из приложения.	请将此密钥添加到身份验证器，然后使用验证码重新登录。
+Authenticator code	Код аутентификатора	身份验证码
+Change the temporary password to continue.	Чтобы продолжить, смените временный пароль.	请先更改临时密码。
+Restart sign in	Начать вход заново	重新登录
+Read-only access	Только просмотр	只读访问
+Open viewer	Открыть для просмотра	打开只读控制台
+Viewer password	Пароль для просмотра	查看密码
+Browse this server or request administrator access.	Просмотрите сервер или запросите права администратора.	查看此服务器或申请管理员权限。
+Request admin access	Запросить права администратора	申请管理员权限
+Send request	Отправить запрос	提交申请
+Request status	Статус запроса	申请状态
+Privately give this code to an administrator within 15 minutes. It appears only once.	В течение 15 минут передайте код администратору в личном сообщении. Код показывается только один раз.	请在 15 分钟内私下将此代码交给管理员。代码仅显示一次。
+Check status	Проверить статус	检查状态
+After approval, sign out and sign in with your new account.	После одобрения выйдите и войдите с новой учётной записью.	批准后请退出并使用新账户登录。
+Enabled	Включено	已启用
+Unknown version	Версия неизвестна	未知版本
+Backup	Резервная копия	备份
+Selected save	Выбранное сохранение	选定的存档
+Save	Сохранить	保存
+Search enabled mods	Поиск включённых модов	搜索已启用的模组
+Search archives	Поиск архивов	搜索归档
+Mod manager	Управление модами	模组管理
++ Create server	+ Создать сервер	+ 创建服务器
++ New map	+ Новая карта	+ 新建地图
+Regenerate world	Создать мир заново	重新生成世界
+Saves	Сохранения	存档
+Backups	Резервные копии	备份
+Mod details	О моде	模组详情
+Archive details	Об архиве	归档详情
+Switch world	Сменить мир	切换世界
+No matches	Совпадений нет	没有匹配项
+Mod information unavailable	Информация о моде недоступна	模组信息不可用
+No enabled mods	Нет включённых модов	没有已启用的模组
+No archives in this category	В этой категории нет архивов	此分类中没有归档
+Enabled mods	Включённые моды	已启用的模组
+Archives	Архивы	归档
+Fresh world from the active save	Новый мир на основе активного сохранения	基于当前存档创建新世界
+New world name	Название нового мира	新世界名称
+New frontier	Новый рубеж	新边疆
+Map seed	Ключ генератора	地图种子
+New random seed	Новый случайный ключ	新随机种子
+Keep current seed	Оставить текущий ключ	保留当前种子
+Cancel	Отмена	取消
+Create fresh world	Создать новый мир	创建新世界
+Use letters, numbers, spaces, hyphens or underscores. Save & stop before switching to the new world.	Используйте буквы, цифры, пробелы, дефисы и подчёркивания. Перед сменой мира сохраните и остановите игру.	可使用字母、数字、空格、连字符或下划线。切换世界前请保存并停止游戏。
+Using the dashboard	Работа с панелью управления	使用控制台
+Choose a server first. Switching servers signs you out of the previous server. Your permissions and language choices belong to the selected server.	Сначала выберите сервер. При смене сервера сеанс на предыдущем завершается. Права и дополнительные языковые пакеты зависят от сервера.	请先选择服务器。切换服务器会退出之前的会话。权限和额外语言包取决于所选服务器。
+The overview lists the imported saves, backups and mods. Live health comes from the manager feed. Stale means a new reading has not arrived. Check the host before restarting a game.	В обзоре показаны импортированные сохранения, резервные копии и моды. Данные о состоянии поступают от менеджера. Если данные устарели, проверьте сервер перед перезапуском игры.	概览显示导入的存档、备份和模组。管理器提供实时状态。数据过期表示未收到新读数，请先检查主机再重启游戏。
+Missing live reports	Нет оперативных отчётов	缺少实时报告
+Map, research and production require the optional exporter and an active game. Pausing the game can expire these reports. Production rates count items or fluids per game minute.	Для карты, исследований и производства нужны мод экспорта данных и запущенная игра. На паузе данные могут устареть. Скорость производства измеряется за игровую минуту.	地图、研究和生产报告需要可选的数据导出模组和运行中的游戏。暂停可能导致数据过期。生产速率按每游戏分钟的物品或流体数量计算。
+For access problems, contact the owner with the server label and time. Keep passwords, setup keys and verification codes private.	Если не удаётся войти, сообщите владельцу название сервера и время. Никому не передавайте пароли, ключи настройки и коды проверки.	访问出现问题时，请向所有者提供服务器名称和时间。请勿泄露密码、设置密钥和验证码。
+Administrator tools	Инструменты администратора	管理员工具
+Manage accounts and requests in Users & access. Configure VPN sharing on the host. Check Maintenance for recent actions and the running build.	Управляйте учётными записями и запросами в разделе «Пользователи и доступ». Настройте VPN на сервере. Последние действия и версия доступны в разделе «Обслуживание».	在“用户和权限”中管理账户和申请。在主机上配置 VPN 共享。在“维护”中查看近期操作和当前版本。
+Game controls affect the selected game. Back up saves the world and makes a separate verified copy. Wait for completion before issuing another command.	Команды относятся к выбранной игре. При резервном копировании мир сохраняется и создаётся отдельная проверенная копия. Дождитесь завершения команды перед отправкой следующей.	游戏操作只影响所选游戏。备份会保存世界并创建一份经过验证的独立副本。请等操作完成后再执行下一条命令。
+Use the host commands for offline changes. The workshop verifies mods and versions in a disposable copy. The worlds command manages saves and backups. This preview cannot control a live game.	Для изменений вне игры используйте команды на сервере. workshop проверяет моды и версии на временной копии. worlds управляет сохранениями и копиями. В режиме просмотра управление игрой недоступно.	请在主机上使用离线命令。workshop 在临时副本中验证模组和版本。worlds 管理存档和备份。此预览无法控制正在运行的游戏。
+Game recovery	Восстановление игры	恢复游戏
+Use Save & stop and confirm the game has exited before stopping the manager. Keep a copy of the full host directory. Follow CUTOVER.md to test the newest world in isolation before rollback.	Нажмите «Сохранить и остановить» и дождитесь выхода из игры перед остановкой менеджера. Скопируйте всю папку сервера. Перед откатом проверьте последний мир отдельно по инструкции CUTOVER.md.	停止管理器前，请先保存并停止游戏，确认游戏已退出。复制完整的主机目录。回滚前请按照 CUTOVER.md 单独测试最新世界。
+Upgrade and recovery	Обновление и восстановление	升级与恢复
+Stop the dashboard. Keep the old executable and private state together. Run the new executable with the following arguments and check sign-in before switching over.	Остановите панель и сохраните старую программу вместе с её данными. Запустите новую программу со следующими аргументами и проверьте вход перед переключением.	停止控制台并一起保留旧程序和私有数据。用以下参数启动新程序，切换前请验证登录。
+To roll back, stop the new dashboard and restart the old executable on its original state. Keep any newer changes for review.	Для отката остановите новую панель и запустите старую программу с исходными данными. Сохраните новые изменения для проверки.	回滚时请停止新控制台，用原始数据重启旧程序，保留后续更改以供检查。
+Diagnostics	Диагностика	诊断
+Refresh diagnostics	Обновить диагностику	刷新诊断
+Language files	Языковые файлы	语言文件
+Download template	Скачать шаблон	下载模板
+Save a translated copy as fr.json or pt-br.json. Set _lang_name and translate the refactored navigation labels. Missing labels use English.	Сохраните перевод в файле fr.json или pt-br.json. Укажите _lang_name и переведите названия разделов в refactored. Для пропущенных строк используется английский.	将译文另存为 fr.json 或 pt-br.json。设置 _lang_name 并翻译 refactored 中的导航标签。缺失的翻译将使用英语。
+Uploading replaces this server’s file for that language. Built-in languages are protected. Limit 12 files, 64 KiB each.	Загрузка заменит файл этого языка на сервере. Встроенные языки защищены. До 12 файлов по 64 КиБ.	上传会替换此服务器上的同语言文件。内置语言受保护。最多 12 个文件，每个不超过 64 KiB。
+Language JSON	Языковой файл JSON	语言 JSON
+Upload language	Загрузить перевод	上传语言文件
+None recorded	Нет записей	暂无记录
+Load Latest	Загрузить последнее	加载最新存档
+Recovery review	Проверка восстановления	恢复检查
+Imported snapshot · confirm current files on the host before an upgrade.	Импортированный снимок · перед обновлением проверьте файлы на сервере.	导入的快照 · 升级前请检查主机上的当前文件。
+Unspecified	Не задано	未指定
+Newest save	Последнее сохранение	最新存档
+Newest backup	Последняя копия	最新备份
+Discovered prototypes	Обнаружено прототипов	已发现的原型
+The selected save is missing from this snapshot.	В снимке нет выбранного сохранения.	快照中缺少所选存档。
+No backup is listed. Ask the host operator to create a private backup and rehearse a restore.	Нет резервных копий. Попросите оператора сервера сделать закрытую копию и проверить восстановление.	没有备份。请让主机管理员创建私有备份并测试恢复。
+A listed backup still needs a restore test. Rehearse it with the same Factorio version, mods and startup settings.	Проверьте восстановление копии с той же версией Factorio, модами и настройками запуска.	请使用相同的 Factorio 版本、模组和启动设置测试备份恢复。
+Waiting for diagnostics…	Ожидание диагностики…	正在等待诊断…
+Build	Сборка	构建版本
+Platform	Платформа	平台
+Game feed	Данные игры	游戏数据源
+Telemetry	Телеметрия	遥测
+Receiving	Данные поступают	正在接收
+Unavailable	Недоступно	不可用
+Recent actions	Последние действия	近期操作
+Newest first · HTTP result codes for this server	Сначала новые · коды ответов HTTP этого сервера	最新在前 · 此服务器的 HTTP 状态码
+Mod Portal · Explore & updates	Портал модов · поиск и обновления	模组门户 · 浏览和更新
+Checking updates shares installed community mod names with mods.factorio.com. Downloads are staged for new servers only.	При проверке обновлений имена установленных сторонних модов передаются на mods.factorio.com. Загрузки доступны только для новых серверов.	检查更新会将已安装的社区模组名称发送到 mods.factorio.com。下载的模组仅供新服务器使用。
+Portal mod ID	ID мода на портале	门户模组 ID
+Exact mod ID or leave blank to browse	Точный ID мода или пустое поле для обзора	输入准确的模组 ID 或留空浏览
+Explore	Обзор портала	浏览
+Check updates	Проверить обновления	检查更新
+No compatible releases found.	Нет совместимых версий.	未找到兼容版本。
+Stage release	Подготовить версию	暂存此版本
+Factorio username	Имя пользователя Factorio	Factorio 用户名
+Portal token	Токен портала	门户令牌
+Trust & download	Доверять и скачать	信任并下载
+Dismiss	Закрыть	关闭
+Required	Обязательно	必需
+Disabled	Отключено	已禁用
+Conflict	Конфликт	冲突
+Recommended	Рекомендуется	推荐
+Optional	Необязательно	可选
+Bundled with Factorio	Входит в Factorio	Factorio 内置
+Community mod	Мод сообщества	社区模组
+Version	Версия	版本
+Mod version	Версия мода	模组版本
+Dependencies	Зависимости	依赖项
+None listed	Список пуст	暂无
+Review additional package changes	Проверить дополнительные изменения пакетов	检查额外的软件包更改
+Review dependency changes	Проверить изменения зависимостей	检查依赖项更改
+Keep selection	Оставить выбор	保留选择
+Apply to draft	Применить к черновику	应用到草稿
+Search installed mods	Поиск установленных модов	搜索已安装的模组
+Filter mods	Фильтр модов	筛选模组
+All installed	Все установленные	全部已安装
+Base & DLC	Основная игра и DLC	本体与 DLC
+Community mods	Моды сообщества	社区模组
+Reset	Сбросить	重置
+Enable all	Включить все	全部启用
+Disable all	Отключить все	全部禁用
+Apply to visible packages only	Применять только к видимым пакетам	仅应用于可见包
+No DLC available. The host can supply a matching expansion installation with --expansion when starting the dashboard.	DLC недоступны. При запуске панели укажите через --expansion установку дополнения той же версии.	暂无可用的 DLC。主机可在启动控制台时通过 --expansion 指定版本相同的扩展安装目录。
+Choose individual packages. Required dependencies will be shown for approval. Players need the expansion to join a game using its content.	Выберите пакеты. Подтвердите необходимые зависимости. Чтобы присоединиться к игре с дополнением, игрокам нужно это дополнение.	选择所需的包。系统会列出必要的依赖项供您确认。玩家须拥有相应的扩展包才能加入使用其内容的游戏。
+Installed mods	Установленные моды	已安装的模组
+Checking…	Проверка…	正在检查…
+Base game & installed DLC	Основная игра и установленные DLC	本体和已安装的 DLC
+Base game · No DLC installed	Основная игра · DLC не установлены	本体 · 未安装 DLC
+No matching packages	Подходящих пакетов нет	没有匹配的包
+Review the draft for the new server.	Проверьте черновик нового сервера.	检查新服务器草稿。
+Use this draft for a new server.	Используйте черновик для нового сервера.	将该草稿用于新服务器。
+Uncheck enabled mods to remove them from this server.	Снимите флажки с модов, которые нужно отключить на сервере.	取消勾选要从此服务器移除的模组。
+Confirm selection	Подтвердить выбор	确认选择
+Create server with these mods	Создать сервер с этими модами	使用这些模组创建服务器
+Active server	Активный сервер	当前服务器
+Review changes before starting the game.	Проверьте изменения перед запуском игры.	启动游戏前请检查更改。
+Use Save & stop before applying changes.	Перед применением изменений сохраните и остановите игру.	应用更改前请先保存并停止游戏。
+Review removals	Проверить отключение	检查待移除的模组
+Review previous mod list	Проверить предыдущий список модов	检查上一个模组列表
+To disable mods here, uncheck enabled mods without adding or upgrading packages.	Чтобы отключить моды, снимите флажки с включённых модов, не добавляя и не обновляя пакеты.	若要禁用模组，请仅取消勾选已启用的模组，不要添加或升级软件包。
+Restore the previous mod list?	Восстановить предыдущий список модов?	恢复之前的模组列表吗？
+Disable these mods?	Отключить эти моды?	禁用这些模组吗？
+Back up & restore mods	Сделать копию и восстановить моды	备份并恢复模组
+Back up & disable mods	Сделать копию и отключить моды	备份并禁用模组
+Resource usage	Использование ресурсов	资源使用情况
+Memory	Память	内存
+CPU	ЦП	处理器
+CPU load and memory relative to session window peak	Нагрузка на ЦП и память относительно пика за сеанс	CPU 负载和内存占会话峰值的比例
+Waiting for process readings	Ожидание данных процесса	正在等待进程数据
+10 min	10 мин	10 分钟
+8 min	8 мин	8 分钟
+6 min	6 мин	6 分钟
+4 min	4 мин	4 分钟
+2 min	2 мин	2 分钟
+Now	Сейчас	现在
+Server overview	Обзор сервера	服务器概览
+Players	Игроки	玩家
+Updates per second	Обновлений в секунду	每秒更新次数
+CPU load	Нагрузка на ЦП	CPU 负载
+MiB	МиБ	MiB
+Save size	Размер сохранения	存档大小
+Selected	Выбранное	已选择
+Latest	Последнее	最新
+No memory cap	Память не ограничена	内存无限制
+RCON online	RCON подключён	RCON 已连接
+Waiting for player count	Ожидание числа игроков	正在等待玩家人数
+UPS from live game ticks	UPS по тактам игры	根据实时游戏刻计算 UPS
+UPS needs two fresh telemetry readings	Для UPS нужны два свежих показания телеметрии	计算 UPS 需要两次最新遥测读数
+Waiting for process samples	Ожидание данных процесса	正在等待进程采样
+Recent activity	Последние события	近期活动
+View all	Показать все	查看全部
+No saves or backups in this snapshot	В снимке нет сохранений и резервных копий	快照中没有存档或备份
+Server details	Сведения о сервере	服务器详情
+Source	Источник	来源
+Reading age (seconds)	Возраст данных (с)	数据时长（秒）
+Game controls	Управление игрой	游戏控制
+Retry connection	Повторить подключение	重试连接
+Start	Запустить	启动
+Back up	Создать резервную копию	备份
+Save & restart	Сохранить и перезапустить	保存并重启
+Save & stop	Сохранить и остановить	保存并停止
+Admin sign in (HTTP)	Вход администратора (HTTP)	管理员登录 (HTTP)
+Verify the server certificate before signing in.	Перед входом проверьте сертификат сервера.	登录前请检查服务器证书。
+Admin sign in (HTTPS)	Вход администратора (HTTPS)	管理员登录 (HTTPS)
+VPN viewer · Read only	VPN · Только просмотр	VPN 查看 · 只读
+Trusted VPN · HTTP	Доверенная VPN · HTTP	受信任的 VPN · HTTP
+Monitor interface locally	Наблюдать за интерфейсом локально	在本机监控接口
+Up	Подключён	已连接
+Down	Отключён	已断开
+Settings	Настройки	设置
+Help	Помощь	帮助
+Maintenance	Обслуживание	维护
+Sign out	Выйти	退出
+Reading map settings…	Чтение настроек карты…	正在读取地图设置…
+Server	Сервер	服务器
+Dashboard	Панель управления	控制台
+Stale · Retrying in 5s	Данные устарели · Повтор через 5 с	数据已过期 · 5 秒后重试
+Refreshing…	Обновление…	正在刷新…
+Server unavailable. An administrator must check its files and process ownership before restarting the manager.	Сервер недоступен. Перед перезапуском менеджера администратор должен проверить файлы и принадлежность процесса.	服务器不可用。管理员须先检查文件和进程归属，再重启管理器。
+PRODUCTION	РАБОЧИЙ СЕРВЕР	生产环境
+REHEARSAL	РЕПЕТИЦИЯ	演练
+ISOLATED PREVIEW	ТЕСТОВЫЙ ПРОСМОТР	隔离预览
+MANAGER	МЕНЕДЖЕР	管理器
+Language	Язык	语言
+Refresh	Обновить	刷新
+Map	Карта	地图
+Player map	Карта игроков	玩家地图
+Open map	Открыть карту	打开地图
+Terrain unavailable	Ландшафт недоступен	地形不可用
+Online players	Игроки в сети	在线玩家
+Player details unavailable	Данные игроков недоступны	玩家详情不可用
+Saved terrain	Сохранённая карта	已保存的地形
+Charted terrain samples	Изученные участки карты	已探索的地形采样
+136 × 136 tiles around spawn	136 × 136 клеток вокруг точки появления	出生点周围 136 × 136 格
+Logistics	Логистика	物流
+Machines	Машины	机器
+Power	Энергия	电力
+136 × 136 tiles · sampled land and water	136 × 136 клеток · образцы суши и воды	136 × 136 格 · 陆地和水域采样
+Position grid · terrain unavailable	Сетка координат · ландшафт недоступен	坐标网格 · 地形不可用
+No charted terrain in this area	В этой области нет изученных участков	此区域没有已探索地形
+Player details unavailable in saved terrain	На сохранённой карте данные игроков недоступны	已保存的地形中没有玩家详情
+No players online	Нет игроков в сети	没有在线玩家
+ · outside grid	 · за пределами сетки	 · 网格外
+Research	Исследования	研究
+No active research	Нет активных исследований	没有进行中的研究
+Research progress	Ход исследования	研究进度
+Cumulative totals	Всего за всё время	累计总量
+No production or consumption recorded	Производство и потребление не зафиксированы	暂无生产或消耗记录
+Item or fluid	Предмет или жидкость	物品或流体
+Made	Произведено	已生产
+Used	Использовано	已消耗
+Production	Производство	生产
+Consumption	Потребление	消耗
+Rate history	История скорости	速率历史
+Per game minute	За игровую минуту	每游戏分钟
+Prototype	Прототип	原型
+Trend	Динамика	趋势
+Up to 10 game minutes · — needs two comparable readings	До 10 игровых минут · Прочерк означает, что нужны два сопоставимых замера	最多 10 游戏分钟 · 破折号表示需要两次可比较的读数
+All forces	Все стороны	所有阵营
+Remaining deposits	Оставшиеся залежи	剩余矿藏
+Resource amounts across generated terrain, including uncharted areas.	Ресурсы на всей созданной территории, включая неизученные участки.	已生成地形上的资源量，包括未探索区域。
+Items by quality	Предметы по качеству	按品质统计的物品
+Logistic network stock	Запасы логистических сетей	物流网络库存
+Excludes storage outside the logistic networks. Fluid stock is unavailable.	Без хранилищ за пределами логистических сетей. Данные о запасах жидкостей недоступны.	不包括物流网络外的存储。暂无流体库存数据。
+Quantities at the statistics tick. See 	Количество на момент замера. См. раздел «	统计时的数量。请查看“
+ for items and fluids made and used.	» для данных о выпуске и расходе предметов и жидкостей.	”了解物品和流体的生产与消耗。
+less than a minute ago	менее минуты назад	不到一分钟前
+Production statistics	Статистика производства	生产统计
+a whole number	целое число	整数
+a number	число	数值
+No adjustable controls in this category on this planet.	В этой категории на планете нет доступных настроек.	此星球的该分类没有可调整的选项。
+Frequency	Частота	频率
+Size	Размер	大小
+Richness	Богатство	丰富度
+ (min)	 (мин)	（分钟）
+Peaceful mode	Мирный режим	和平模式
+Starting area	Размер начальной области	初始区域大小
+Enemy expansion	Экспансия врагов	敌人扩张
+Evolution	Эволюция	进化
+Map dimensions	Размеры карты	地图尺寸
+Width	Ширина	宽度
+Height	Высота	高度
+Use 0 for unlimited dimensions or at least 64 tiles.	Введите 0 для неограниченного размера или не менее 64 клеток.	输入 0 表示无限制，其他值至少为 64 格。
+Technology	Технологии	科技
+Pollution	Загрязнение	污染
+Preset	Предустановка	预设
+Planet	Планета	星球
+Seed	Ключ генератора	种子
+Randomize	Случайно	随机
+Randomize seed	Случайный ключ	随机种子
+Space Exploration is installed. Choose its preset for the mod’s resource and enemy balance.	Установлен Space Exploration. Выберите его предустановку для баланса ресурсов и врагов этого мода.	已安装 Space Exploration。请选择该模组的预设以匹配其资源与敌人平衡。
+Generator settings	Настройки генератора	地图生成设置
+Resources	Ресурсы	资源
+Terrain	Ландшафт	地形
+Enemies	Враги	敌人
+Advanced	Продвинутые	高级
+Reset settings	Сбросить настройки	重置设置
+Reading game data…	Чтение данных игры…	正在读取游戏数据…
+Creating world…	Создание мира…	正在创建世界…
+Generating spawn preview…	Создание предпросмотра точки появления…	正在生成出生点预览…
+Discover map settings to continue.	Определите настройки карты, чтобы продолжить.	请先检测地图设置。
+Check the highlighted map values	Проверьте выделенные значения карты	请检查突出显示的地图参数
+Waiting for changes…	Ожидание изменений…	正在等待更改…
+Preview out of date	Предпросмотр устарел	预览已过期
+Spawn preview	Предпросмотр точки появления	出生点预览
+Auto-update	Автообновление	自动更新
+Discover settings	Определить настройки	检测设置
+Preview map	Предпросмотр карты	预览地图
+Refresh preview	Обновить предпросмотр	刷新预览
+Toggle map zoom	Изменить масштаб карты	切换地图缩放
+Generated terrain preview	Предпросмотр ландшафта	生成地形预览
+Map origin (0, 0)	Начало координат (0, 0)	地图原点 (0, 0)
+This planet supports preview only.	Для этой планеты доступен только предпросмотр.	该星球仅支持预览。
+Map origin · 0, 0	Начало координат · 0, 0	地图原点 · 0, 0
+Choose a valid pack for this Factorio version.	Выберите совместимый набор для этой версии Factorio.	请选择与此 Factorio 版本兼容的模组包。
+Choose a new pack name.	Выберите новое название набора.	请输入新的模组包名称。
+Mod packs updated in this browser.	Наборы модов обновлены в этом браузере.	此浏览器中的模组包已更新。
+Browser storage unavailable. Export the manifest instead.	Хранилище браузера недоступно. Экспортируйте манифест.	浏览器存储不可用。请导出清单。
+Mod packs	Наборы модов	模组包
+Save enabled versions and applied startup overrides in this browser. Manifests exclude mod files and credentials.	Сохраните версии включённых модов и применённые настройки запуска в браузере. Манифест не содержит файлов модов и данных для входа.	在浏览器中保存已启用的版本和已应用的启动设置。清单不包含模组文件或登录凭据。
+Pack name	Название набора	模组包名称
+Save pack	Сохранить набор	保存模组包
+Load	Загрузить	加载
+Pack manifest	Манифест набора	模组包清单
+Export pack	Экспорт набора	导出模组包
+Import pack	Импорт набора	导入模组包
+Main game	Основная игра	主游戏
+Freeplay	Свободная игра	自由游戏
+Scenarios	Сценарии	场景
+No declared multiplayer support	Поддержка сетевой игры не заявлена	未声明支持多人游戏
+Reading scenarios from the selected pack…	Чтение сценариев выбранного набора…	正在读取所选模组包的场景…
+Build a factory with your friends. Choose your mods, explore the terrain and set your own goals.	Постройте завод с друзьями. Выберите моды, исследуйте местность и определите свои цели.	与好友一起建设工厂。选择模组、探索地形并设定自己的目标。
+Scenarios follow the enabled packages. Return here after changing mods to see new game types.	Сценарии зависят от включённых пакетов. После смены модов вернитесь сюда, чтобы увидеть новые типы игры.	可用场景取决于已启用的包。更改模组后请返回此处查看新游戏类型。
+The scenario controls terrain and spawn locations. Set teams, starting conditions and other scripted options in Factorio after joining.	Сценарий задаёт ландшафт и точки появления. Настройте команды, начальные условия и другие параметры в Factorio после подключения.	场景决定地形和出生点。加入游戏后，请在 Factorio 中设置队伍、初始条件和其他脚本选项。
+Scenario save verified	Сохранение сценария проверено	场景存档已验证
+Preparing scenario…	Подготовка сценария…	正在准备场景…
+Scenario needs verification	Требуется проверка сценария	需要验证场景
+Verify scenario	Проверить сценарий	验证场景
+Freeplay · Imported exchange string	Свободная игра · Импортированная строка обмена	自由游戏 · 已导入地图交换字符串
+Zero means unlimited. The new server starts stopped with private dashboard access.	Ноль означает отсутствие ограничения. Сервер создаётся остановленным, доступ к панели закрыт для сети.	零表示无限制。新服务器初始为停止状态，控制台默认仅限本机访问。
+Enabled packages	Включённые пакеты	已启用的包
+Reviewed terrain	Проверенный ландшафт	已检查的地形
+Read only	Только просмотр	只读
+Replace the applied startup overrides with the selected pack’s settings?	Заменить изменённые настройки запуска настройками выбранного набора?	用所选模组包的设置替换已应用的启动设置吗？
+Incompatible startup overrides	Несовместимые настройки запуска	不兼容的启动设置
+Change the selection to keep these overrides or remove just the listed settings to continue.	Чтобы сохранить настройки, измените выбор. Иначе удалите только перечисленные настройки.	要保留这些设置，请更改选择。也可仅移除列出的设置以继续。
+Remove incompatible overrides	Удалить несовместимые настройки	移除不兼容的设置
+Startup settings	Настройки запуска	启动设置
+Apply startup settings	Применить настройки запуска	应用启动设置
+Apply startup settings to continue. Selecting another pack discards unapplied changes.	Для продолжения примените настройки запуска. При выборе другого набора несохранённые изменения будут потеряны.	请应用启动设置后继续。选择其他模组包会放弃尚未应用的更改。
+Retry discovery	Повторить проверку	重新检测
+Retry without startup overrides	Повторить без изменений настроек запуска	忽略启动设置更改并重试
+Map exchange string	Строка обмена карты	地图交换字符串
+Import replaces manual terrain and rule settings for preview and creation.	При импорте ручные настройки ландшафта и правил будут заменены для предпросмотра и создания карты.	导入后，预览和创建将使用导入的地形和规则设置代替手动设置。
+Paste a complete Factorio exchange string.	Вставьте полную строку обмена карты Factorio.	请粘贴完整的 Factorio 地图交换字符串。
+Import string	Импорт строки	导入字符串
+Imported terrain	Импортированный ландшафт	已导入的地形
+Export preview string	Экспорт строки предпросмотра	导出预览字符串
+Copy exchange string	Копировать строку обмена	复制交换字符串
+Server settings	Настройки сервера	服务器设置
+Game port	Игровой порт	游戏端口
+Max players	Максимум игроков	玩家上限
+Memory (MiB)	Память (МиБ)	内存 (MiB)
+Zero means unlimited. Memory limits require 512–1048576 MiB on 64-bit Windows. Use a different password for joining the game.	Ноль означает отсутствие ограничения. В 64-разрядной Windows допустимо 512–1048576 МиБ. Для входа в игру используйте другой пароль.	零表示无限制。64 位 Windows 上可设置 512–1048576 MiB。请为加入游戏设置不同的密码。
+Game password	Пароль игры	游戏密码
+Owner username	Имя владельца	所有者用户名
+Enter a name using letters, numbers, spaces, - or _ (up to 60 bytes).	Введите название из букв, цифр, пробелов, дефисов и подчёркиваний (до 60 байт).	名称限字母、数字、空格、连字符和下划线，最多 60 字节。
+Confirm the owner password and choose a different game password.	Подтвердите пароль владельца и выберите другой пароль для игры.	请确认所有者密码并选择不同的游戏密码。
+Use 0 for unlimited memory or 512–1048576 MiB.	Введите 0 без ограничения или 512–1048576 МиБ.	输入 0 表示内存无限制，或输入 512–1048576 MiB。
+Switch active world	Сменить активный мир	切换当前世界
+Current world · 	Текущий мир · 	当前世界 · 
+The manager will back up the current save before switching. Both worlds will remain available.	Перед переключением менеджер создаст копию текущего сохранения. Оба мира останутся доступны.	管理器将在切换前备份当前存档。两个世界均会保留。
+Use Save & stop in the toolbar first. Wait for the game to stop before switching.	Сначала нажмите «Сохранить и остановить» на панели и дождитесь остановки игры.	请先在工具栏中保存并停止游戏，等待游戏停止后再切换。
+Back up & switch	Сделать копию и сменить мир	备份并切换
+Expansion installation unavailable. You can still use the primary installation. Check the expansion folder and restart the manager to restore DLC options.	Дополнение недоступно. Можно использовать основную установку. Проверьте папку дополнения и перезапустите менеджер для доступа к DLC.	扩展安装不可用。仍可使用主安装。请检查扩展文件夹并重启管理器以恢复 DLC 选项。
+Installed content	Установленный контент	已安装的内容
+Mods & DLC	Моды и DLC	模组与 DLC
+Start with the current mods or the base game, then choose individual expansions.	Выберите текущие моды или базовую игру, затем нужные дополнения.	先选择当前模组或游戏本体，再选择所需扩展。
+Choose DLC	Выбрать DLC	选择 DLC
+Game content	Содержимое игры	游戏内容
+Mod pack	Набор модов	模组包
+Current mods and settings	Текущие моды и настройки	当前模组和设置
+Vanilla (base game)	Только основная игра	原版（仅本体）
+Custom selection	Свой набор	自定义选择
+Manage mods & DLC	Управление модами и DLC	管理模组与 DLC
+Only the base game will be enabled.	Будет включена только основная игра.	仅启用游戏本体。
+Custom selection with the current startup settings.	Свой набор с текущими настройками запуска.	自定义选择并使用当前启动设置。
+Copy the current mods and startup settings to a separate server.	Скопировать текущие моды и настройки запуска на отдельный сервер.	将当前模组和启动设置复制到独立服务器。
+Start a new game	Начать новую игру	开始新游戏
+Map generator	Генератор карты	地图生成器
+Review & create	Проверка и создание	检查并创建
+Scenario setup	Настройка сценария	场景设置
+Game	Игра	游戏
+Review	Проверка	检查
+Server name	Название сервера	服务器名称
+Map name	Название карты	地图名称
+Enter a name	Введите название	输入名称
+Reading the installed game and mods…	Чтение данных игры и модов…	正在读取游戏和模组…
+Map settings unavailable.	Настройки карты недоступны.	地图设置不可用。
+Preparing map settings	Подготовка настроек карты	正在准备地图设置
+Next will unlock when the map settings are ready.	Кнопка «Далее» станет доступна, когда настройки карты будут готовы.	地图设置就绪后即可点击“下一步”。
+Back	Назад	返回
+Close preview	Закрыть предпросмотр	关闭预览
+Show preview	Открыть предпросмотр	显示预览
+Continue	Продолжить	继续
+Next	Далее	下一步
+Create server	Создать сервер	创建服务器
+Create map	Создать карту	创建地图
+Creating and verifying your world…	Создание и проверка мира…	正在创建并验证世界…
+Creates a stopped, private server with its own owner account.	Будет создан остановленный частный сервер с отдельной учётной записью владельца.	创建停止状态的私有服务器，并设置独立的所有者账户。
+Adds a save without changing the active world.	Добавляет сохранение без смены активного мира.	添加存档，保留当前世界。
+Unable to refresh this server.	Не удалось обновить данные сервера.	无法刷新此服务器。
+Viewer access ended. Checking network permissions…	Просмотр завершён. Проверка сетевых разрешений…	查看权限已失效。正在检查网络权限…
+Access ended. Sign in again.	Доступ завершён. Войдите снова.	访问已结束，请重新登录。
+Choose a language JSON file up to 64 KiB.	Выберите языковой файл JSON до 64 КиБ.	请选择不超过 64 KiB 的语言 JSON 文件。
+Could not read a JSON dictionary.	Не удалось прочитать словарь JSON.	无法读取 JSON 词典。
+Save backed up and mod list updated. Press Start when ready.	Копия создана, список модов обновлён. Когда будете готовы, нажмите «Запустить».	存档已备份，模组列表已更新。准备好后请点击“启动”。
+Game port already in use. Go back and choose another port. Your preview is still available.	Игровой порт занят. Вернитесь и выберите другой. Предпросмотр ещё доступен.	游戏端口已被占用。请返回并选择其他端口。预览仍然有效。
+Backup verified. World selected. Press Start when ready.	Копия проверена. Мир выбран. Нажмите «Запустить», когда будете готовы.	备份已验证，世界已选定。准备好后请点击“启动”。
+Session closed. Sign in to continue.	Сеанс завершён. Войдите снова.	会话已结束，请重新登录。
+Enter the current authenticator code.	Введите текущий код аутентификатора.	请输入当前身份验证码。
+Save and stop the game, then reload Mods and review the current selection again.	Сохраните и остановите игру, затем обновите раздел «Моды» и снова проверьте выбор.	请保存并停止游戏，重新加载模组页面并再次检查当前选择。
+Could not verify the backup, selected mods or save. Check dependencies and the game log.	Не удалось проверить копию, выбранные моды или сохранение. Проверьте зависимости и журнал игры.	无法验证备份、所选模组或存档。请检查依赖项和游戏日志。
+Check the new name and whether Factorio can read the active save's map settings.	Проверьте новое название и доступность настроек карты в активном сохранении для Factorio.	请检查新名称以及 Factorio 能否读取当前存档的地图设置。
+Check the current save, choose an unused name and retry once the game is running or stopped.	Проверьте текущее сохранение, выберите свободное название и повторите попытку, когда игра запущена или остановлена.	请检查当前存档，选择未使用的名称，并在游戏运行或停止后重试。
+The game or mod selection changed. Retry discovery with your current selection.	Игра или набор модов изменились. Повторите проверку с текущим набором.	游戏或模组选择已改变。请使用当前选择重新检测。
+Factorio could not load these settings. Check the selected mods, DLC and startup settings.	Factorio не удалось загрузить настройки. Проверьте моды, DLC и настройки запуска.	Factorio 无法加载这些设置。请检查所选模组、DLC 和启动设置。
+Lost contact while reading map settings. Wait for the server to finish, then retry.	Соединение прервано при чтении настроек карты. Дождитесь завершения операции на сервере и повторите попытку.	读取地图设置时连接中断。请等待服务器完成后重试。
+Game or selection changed, name or port already in use, or preview expired. Check the selection and rediscover map settings.	Игра или набор изменились, имя или порт заняты либо предпросмотр устарел. Проверьте выбор и заново определите настройки.	游戏或选择已改变，名称或端口被占用，或预览已过期。请检查选择并重新检测地图设置。
+Only administrators can manage worlds. Check your session.	Только администраторы могут управлять мирами. Проверьте сеанс.	仅管理员可管理世界。请检查会话。
+Check the world settings, memory limit, name, passwords and game installation.	Проверьте настройки мира, память, название, пароли и установку игры.	请检查世界设置、内存限制、名称、密码和游戏安装。
+Too many custom control settings for one request.	Слишком много изменённых параметров для одного запроса.	单次请求中的自定义参数过多。
+Game job could not be confirmed. Check the server and save lists before retrying.	Не удалось подтвердить операцию. Проверьте списки серверов и сохранений перед повтором.	无法确认游戏任务。请先检查服务器与存档列表再重试。
+Connection retry declined. Check the current game status.	Повторное подключение отклонено. Проверьте состояние игры.	重连被拒绝。请检查当前游戏状态。
+Language saved. Choose it in the language menu.	Перевод сохранён. Выберите его в меню языка.	语言文件已保存。请在语言菜单中选择。
+No request available for this session.	Для этого сеанса запросов нет.	此会话没有可用申请。
+Access denied. Check your credentials, verification code and role.	Нет доступа. Проверьте имя, пароль, код подтверждения и роль.	拒绝访问。请检查凭据、验证码和角色。
+Check the VPN interface, allowed range and confirmations. HTTP viewing requires removing the viewer password.	Проверьте интерфейс VPN, диапазон адресов и подтверждения. Для просмотра по HTTP удалите пароль просмотра.	请检查 VPN 接口、允许的地址范围和确认项。HTTP 查看需要移除查看密码。
+Check your inputs, password confirmation and server policy.	Проверьте введённые данные, подтверждение пароля и правила сервера.	请检查输入、密码确认和服务器策略。
+Too many attempts. Try again in a minute.	Слишком много попыток. Повторите через минуту.	尝试次数过多，请一分钟后重试。
+Request failed. Refresh before retrying.	Запрос не выполнен. Обновите страницу перед повтором.	请求失败。请刷新后重试。
+Viewer access is disabled or unavailable on this network.	Просмотр отключён или недоступен в этой сети.	此网络已禁用查看或无法查看。
+Trusted VPN admin access is disabled or unavailable on this network.	Вход администратора через доверенную VPN отключён или недоступен в этой сети.	此网络已禁用或不支持受信任的 VPN 管理员访问。
+Server list unavailable	Список серверов недоступен	服务器列表不可用
+Server created. Sign in with its new owner account to start it.	Сервер создан. Для запуска войдите с новой учётной записью владельца.	服务器已创建。请使用新所有者账户登录以启动它。
+Server list unavailable. Retrying in five seconds.	Список серверов недоступен. Повтор через пять секунд.	服务器列表不可用。五秒后重试。
+Some terrain options are unavailable with this pack. Review the updated settings.	Некоторые настройки ландшафта недоступны с этим набором. Проверьте обновлённые настройки.	此模组包不支持部分地形选项。请检查更新后的设置。
+Selected scenario unavailable with this pack. Choose a game type again.	Сценарий недоступен с этим набором. Выберите тип игры заново.	此模组包不支持所选场景。请重新选择游戏类型。
+Waiting to check your latest selection	Ожидание проверки нового выбора	正在等待检查最新选择
+Enter a valid seed and dimensions of zero or at least 64 tiles.	Введите допустимый ключ и размеры карты (0 или от 64 клеток).	请输入有效种子和地图尺寸（0 或至少 64 格）。
+Cannot read or validate this mod selection. Check installed packages and retry.	Не удалось прочитать или проверить набор модов. Проверьте установленные пакеты и повторите попытку.	无法读取或验证所选模组。请检查已安装的包并重试。
+Contacting the Factorio Mod Portal…	Подключение к порталу модов Factorio…	正在连接 Factorio 模组门户…
+Download verified. Select the package or version in the draft below.	Загрузка проверена. Выберите пакет или версию в черновике ниже.	下载已验证。请在下方草稿中选择包或版本。
+Portal request failed. Check the mod ID, account, version and server connectivity.	Ошибка запроса к порталу. Проверьте ID мода, учётную запись, версию и подключение сервера.	门户请求失败。请检查模组 ID、账户、版本和服务器连接。
+Disable	Отключить	禁用
+Enable	Включить	启用
+Overview	Обзор	概览
+Mods	Моды	模组
+Saves & Backups	Сохранения и копии	存档与备份
+Choose a server	Выберите сервер	选择服务器
+Default	По умолчанию	默认
+Use manual settings	Настроить вручную	使用手动设置
+running	Работает	运行中
+starting	Запускается	正在启动
+stopped	Остановлен	已停止
+stopping	Останавливается	正在停止
+failed	Ошибка	失败
+unknown	Неизвестно	未知
+offline	Не в сети	离线
+online	В сети	在线
+owner	Владелец	所有者
+admin	Администратор	管理员
+viewer	Наблюдатель	查看者
+pending	Ожидает решения	待处理
+approved	Одобрено	已批准
+denied	Отказано	已拒绝
+declined	Отклонено	已拒绝
+expired	Срок истёк	已过期
+private	Локальный	仅本机
+everyone	Все	所有人
+admins	Администраторы	管理员
+trusted-vpn	Доверенная VPN	受信任的 VPN
+host	Сервер	主机
+runtime	Игровой процесс	游戏进程
+Checking server files	Проверка файлов сервера	正在检查服务器文件
+Checking installed game files	Проверка файлов игры	正在检查游戏文件
+Preparing isolated game files	Подготовка отдельной копии игры	正在准备独立的游戏文件
+Preparing mods and DLC	Подготовка модов и DLC	正在准备模组与 DLC
+Reading Factorio map settings	Чтение настроек карты Factorio	正在读取 Factorio 地图设置
+Completed	Готово	已完成
+Failed	Ошибка	失败
+start	Запуск	启动
+stop	Остановка	停止
+restart	Перезапуск	重启
+backup	Резервное копирование	备份
+save	Сохранение	保存
+discover	Проверка настроек	检测设置
+preview	Предпросмотр	预览
+create	Создание	创建
+regenerate	Создание нового мира	重新生成世界
+switch	Смена мира	切换世界
+retry	Повторное подключение	重新连接
+disable	Отключение	禁用
+restore	Восстановление	恢复
+mods	Моды	模组
+mod	Мод	模组
+saves	Сохранения	存档
+backups	Резервные копии	备份
+login	Вход	登录
+logout	Выход	退出
+setup	Настройка	设置
+password	Пароль	密码
+member	Участник	成员
+policy	Правила доступа	访问策略
+request	Запрос	申请
+locale	Язык	语言
+verify	Проверка	验证
+decide	Решение	决定
+view	Просмотр	查看
+track	Статус	状态
+control	Управление	控制
+scenario	Сценарий	场景
+Elevated Rails	Надземные рельсы	高架铁路
+Quality	Качество	品质
+Base mod	Базовый мод	基础模组
+Base game	Основная игра	游戏本体
+Scenario rules and starting conditions are managed in game.	Правила и начальные условия сценария задаются в игре.	场景规则和初始条件在游戏中设置。
+verified	Подтверждено	已验证
+rejected	Отклонено	已拒绝
+vpn-viewer	Просмотр по VPN	VPN 查看
+disable-mods	Отключение модов	禁用模组
+restore-mods	Восстановление модов	恢复模组
+item	Предмет	物品
+fluid	Жидкость	流体
+normal	Обычное	普通
+uncommon	Необычное	优秀
+rare	Редкое	精良
+epic	Эпическое	史诗
+legendary	Легендарное	传说
+frequency	Частота	频率
+size	Размер	大小
+richness	Богатство	丰富度
+saving	Сохранение	正在保存
+stale	Данные устарели	数据已过期
+unavailable	Недоступно	不可用
+locked	Заблокировано	已锁定
+none	Нет	无
+go-preview	Данные Go	Go 预览
+rust-runtime	Среда Rust	Rust 运行时
+invalid manifest	Неверный манифест	清单无效
+enable the pinned base game	Включите закреплённую версию основной игры	请启用指定版本的游戏本体
+core is reserved	Имя core зарезервировано	core 为保留名称
+dependency cycle	Циклическая зависимость	循环依赖

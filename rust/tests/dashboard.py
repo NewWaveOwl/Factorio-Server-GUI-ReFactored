@@ -20,6 +20,7 @@ from playwright.sync_api import sync_playwright
 import dashboard_preview
 import dashboard_worlds
 import dashboard_content
+import dashboard_locales
 import dashboard_dlc
 import dashboard_host
 import dashboard_recovery
@@ -42,7 +43,7 @@ def otp(key):
     return f"{number % 1000000:06}"
 
 
-class Dashboard(dashboard_content.Content, dashboard_dlc.Expansion, dashboard_worlds.ManagedWorlds,
+class Dashboard(dashboard_locales.Locales, dashboard_content.Content, dashboard_dlc.Expansion, dashboard_worlds.ManagedWorlds,
                 dashboard_host.HostedGame, dashboard_preview.PreviewMods, unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()

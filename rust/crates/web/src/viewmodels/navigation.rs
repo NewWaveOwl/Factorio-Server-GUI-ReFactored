@@ -44,7 +44,7 @@ impl Page {
     }
 
     pub fn label(self) -> &'static str {
-        match self {
+        crate::i18n::tr(match self {
             Self::Overview => "Overview",
             Self::Map => "Player map",
             Self::Production => "Production",
@@ -52,7 +52,7 @@ impl Page {
             Self::Research => "Research",
             Self::Mods => "Mods",
             Self::Saves => "Saves & Backups",
-        }
+        })
     }
 }
 
@@ -82,24 +82,27 @@ impl Route {
     }
 
     fn current() -> Self {
-        let route = Self::parse(&window().location().hash().unwrap_or_default());
+        Self::parse(&window().location().hash().unwrap_or_default())
+    }
+
+    fn title(&self) {
         document().set_title(&format!(
             "{} · Factorio Server ReFactored · {}",
-            route.page.label(),
+            self.page.label(),
             if document()
                 .document_element()
                 .is_some_and(|el| el.has_attribute("data-manager"))
             {
-                "Dashboard"
+                crate::i18n::tr("Dashboard")
             } else {
                 "Sample"
             }
         ));
-        route
     }
 
     pub fn observe() -> ReadSignal<Self> {
         let (route, set_route) = signal(Self::current());
+        Effect::new(move |_| route.with(Self::title));
         let listener = window_event_listener(ev::hashchange, move |_| {
             set_route.set(Self::current());
             window().scroll_to_with_x_and_y(0., 0.);

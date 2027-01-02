@@ -11,7 +11,8 @@ mod worlds;
 
 use super::{Brand, Page, Route, navigation};
 use crate::components::{Icon, Metric};
-use crate::viewmodels::live::{LiveVm, Refresh, Screen};
+use crate::i18n::tr;
+use crate::viewmodels::live::{LiveVm, Notice, Refresh, Screen};
 use leptos::prelude::*;
 use serde_json::{Value, json};
 
@@ -36,11 +37,11 @@ fn details(page: Page, data: &Value, status: &Value) -> impl IntoView + use<> {
         return telemetry::report(page, saved, data, Some(age));
     }
     let empty = match &status["save_reader"] {
-        v if v == "loading" => "Reading the latest save…",
+        v if v == "loading" => tr("Reading the latest save…"),
         v if v == "unavailable" => {
-            "Could not verify the latest save report. Retrying automatically."
+            tr("Could not verify the latest save report. Retrying automatically.")
         }
-        _ => "No telemetry for this report. Waiting for a fresh game snapshot.",
+        _ => tr("No telemetry for this report. Waiting for a fresh game snapshot."),
     };
     view! {<section class="panel"><h2>{page.label()}</h2><p>{empty}</p></section>}.into_any()
 }
@@ -70,7 +71,7 @@ fn signed_in(vm: LiveVm, route: ReadSignal<Route>, role: &str) -> impl IntoView 
     view! {
         {move ||match vm.screen.get(){
             Screen::Users if elevated=>view!{<div class="panels">{move ||if vm.panel.get().is_null(){
-                view!{<p>"Loading accounts…"</p>}.into_any()
+                view!{<p>{move ||tr("Loading accounts…")}</p>}.into_any()
             }else{admin::users(vm).into_any()}}</div>}.into_any(),
             Screen::NewServer|Screen::MapDesigner=>worlds::designer(vm).into_any(),
             Screen::SwitchWorld=>worlds::switch(vm).into_any(),
@@ -79,7 +80,7 @@ fn signed_in(vm: LiveVm, route: ReadSignal<Route>, role: &str) -> impl IntoView 
             Screen::Dashboard | Screen::Users | Screen::Maintenance=>reports(vm,route).into_any(),
             Screen::Request=>view!{<div class="panels">{move ||forms::request(vm)}</div>}.into_any(),
             Screen::Password=>view!{<div class="panels"><section class="panel">
-                <h2>"Change password"</h2>
+                <h2>{move ||tr("Change password")}</h2>
                 <forms::Form vm=vm action="password" label="Change password">
                     {forms::password("current_password","Your password")}{forms::credentials(false)}
                 </forms::Form>
@@ -90,6 +91,7 @@ fn signed_in(vm: LiveVm, route: ReadSignal<Route>, role: &str) -> impl IntoView 
 
 pub fn dashboard() -> impl IntoView {
     let vm = LiveVm::new();
+    crate::i18n::install(vm.language);
     let route = Route::observe();
     // Remount forms even when a new session has the same role and username.
     // Catalog and interface updates within one session keep existing drafts.
@@ -108,6 +110,7 @@ pub fn dashboard() -> impl IntoView {
     view! {
         <div class="live">
             <header><Brand/>
+            {move ||identity.get().is_none().then(||shell::languages(vm,&Value::Null))}
             {if vm.viewer_only {
                 shell::viewer_header(vm).into_any()
             }else{
@@ -123,17 +126,17 @@ pub fn dashboard() -> impl IntoView {
                 Some((_,_,_,role))=>signed_in(vm,route,&role).into_any(),
                 None if vm.unavailable() && vm.just_created.get()=>view!{
                     <section class="empty" role="status">
-                        <h2>"Server created"</h2>
-                        <p>"The new server is stopped and private. VPN access requires approval on the server PC."</p>
-                        <p>"On that PC, open the local dashboard, select the new server and sign in with its owner account. Enable sharing under "<strong>"Users & access"</strong>"."</p>
+                        <h2>{move ||tr("Server created")}</h2>
+                        <p>{move ||tr("The new server is stopped and private. VPN access requires approval on the server PC.")}</p>
+                        <p>{move ||tr("On that PC, open the local dashboard, select the new server and sign in with its owner account. Enable sharing under ")}<strong>{move ||tr("Users & access")}</strong>"."</p>
                     </section>
                 }.into_any(),
-                None if vm.unavailable()=>view!{<section class="empty"><h2>"Server unavailable"</h2><p>"Check your access or choose another server."</p></section>}.into_any(),
-                None if vm.viewer_only=>view!{<p class="empty">{move ||if vm.notice.with(String::is_empty){"Opening read-only dashboard…"}else{"Check your VPN connection and reload the page."}}</p>}.into_any(),
+                None if vm.unavailable()=>view!{<section class="empty"><h2>{move ||tr("Server unavailable")}</h2><p>{move ||tr("Check your access or choose another server.")}</p></section>}.into_any(),
+                None if vm.viewer_only=>view!{<p class="empty">{move ||if vm.notice.with(Notice::is_empty){tr("Opening read-only dashboard…")}else{tr("Check your VPN connection and reload the page.")}}</p>}.into_any(),
                 None=>view!{<div class="panels">{move ||if vm.refresh.get()==Refresh::Idle {
                     forms::login(vm).into_any()
                 } else {
-                    view!{<p>"Checking session…"</p>}.into_any()
+                    view!{<p>{move ||tr("Checking session…")}</p>}.into_any()
                 }}</div>}.into_any()
             }}</main>
             {move ||identity.get().is_some().then(||vm.snapshot.with(|data|shell::footer(vm,data)))}

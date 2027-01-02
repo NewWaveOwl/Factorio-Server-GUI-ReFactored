@@ -1,6 +1,18 @@
 //! Ephemeral draft scoped to this editor and the session that opened it.
 use super::*;
+use crate::i18n::tr;
 use std::collections::BTreeMap;
+
+pub fn title(row: &Value) -> &str {
+    let label = row["title"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| row["name"].as_str().unwrap_or_default());
+    match row["name"].as_str() {
+        Some("base" | "quality" | "elevated-rails") => tr(label),
+        _ => label,
+    }
+}
 
 #[derive(Clone, Copy)]
 pub struct Pack {
@@ -196,10 +208,11 @@ impl Pack {
                     };
                     show && (name.to_lowercase().contains(&search)
                         || items[*name].iter().any(|r| {
-                            ["title", "author"].iter().any(|k| {
-                                r[k].as_str()
-                                    .is_some_and(|s| s.to_lowercase().contains(&search))
-                            })
+                            title(r).to_lowercase().contains(&search)
+                                || ["title", "author"].iter().any(|k| {
+                                    r[k].as_str()
+                                        .is_some_and(|s| s.to_lowercase().contains(&search))
+                                })
                         }))
                 })
                 .cloned()
@@ -218,7 +231,10 @@ impl Pack {
 
 pub fn changes(before: &Value, after: &Value) -> Vec<String> {
     let mut list = Vec::new();
-    for (pins, other, label) in [(before, after, "Disable"), (after, before, "Enable")] {
+    for (pins, other, label) in [
+        (before, after, tr("Disable")),
+        (after, before, tr("Enable")),
+    ] {
         for (name, v) in pins.as_object().into_iter().flatten() {
             if other[name] != *v {
                 list.push(format!("{label} {name} {}", v.as_str().unwrap_or_default()))

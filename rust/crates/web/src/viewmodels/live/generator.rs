@@ -1,6 +1,13 @@
 use super::*;
 use std::collections::BTreeMap;
 
+pub struct InvalidNumber {
+    pub raw: String,
+    pub whole: bool,
+    pub min: f64,
+    pub max: f64,
+}
+
 #[derive(Clone, Copy)]
 pub struct Generator {
     pub vm: LiveVm,
@@ -19,7 +26,7 @@ pub struct Generator {
     requested: RwSignal<Value>,
     pub fresh: Memo<bool>,
     // Incomplete text must not enter a request or leave an older preview usable.
-    pub invalid_numbers: RwSignal<BTreeMap<String, (String, String)>>,
+    pub invalid_numbers: RwSignal<BTreeMap<String, InvalidNumber>>,
 }
 
 fn initial(planet: &str, seed: u32, vanilla: bool) -> Value {

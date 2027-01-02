@@ -133,13 +133,17 @@
 .live .inspector strong { color:var(--green); font-family:var(--mono); }
 
 @media (min-width:1321px) {
-    .live .toolbar { flex-wrap:nowrap; }
-    .live .toolbar nav { min-width:0; }
+    /* Longer translations get their own row instead of overlapping the game controls. */
+    .live .toolbar nav { flex-basis:max-content; min-width:0; }
     .live .toolbar nav a { flex:1 1 auto; padding-inline:3px; gap:4px; }
     .live .toolbar:has(.commands) .server-picker select { width:168px; min-width:0; }
     .live .commands { flex-shrink:0; }
     .live .status { flex-shrink:0; }
 }
+html:lang(ru) .live .toolbar:has(.commands) nav { flex-basis:100%; order:1; }
+.live .language { max-width:100%; width:auto; }
+html:lang(ru) .live .toolbar nav a { white-space:normal; text-align:center; }
+html:lang(ru) .live .action { white-space:normal; height:auto; min-height:36px; }
 @media (max-width:1320px) {
     .live .toolbar nav { flex-basis:100%; order:1; }
     .live .toolbar nav a { font-size:17px; }
@@ -157,6 +161,7 @@
     .live .account .action { padding-inline:9px; font-size:15px; gap:5px; flex:auto; }
     .live .commands { margin-inline:auto; }
     .live .toolbar nav { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
+    html:lang(ru) .live .toolbar nav { grid-template-columns:repeat(2,minmax(0,1fr)); }
     .live .toolbar nav a:last-child { grid-column:1/-1; }
     .live .toolbar nav a { font-size:14px; white-space:normal; text-align:center; }
     .live .reports, .live .overview, .live .map-layout, .live .library { grid-template-columns:minmax(0,1fr); }

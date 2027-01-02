@@ -50,9 +50,9 @@ pub(super) fn copy_button(label: String, value: String) -> impl IntoView {
     view! {
         <button type="button" class="action" on:click=copy>{label}</button>
         {move ||feedback.get().map(|ok|if ok {
-            view!{<small role="status">"Copied"</small>}.into_any()
+            view!{<small role="status">{move ||tr("Copied")}</small>}.into_any()
         } else {
-            view!{<label class="copy-manually">"Select and copy manually"
+            view!{<label class="copy-manually">{move ||tr("Select and copy manually")}
                 <textarea readonly prop:value=value.clone() on:click=move |e|{event_target::<HtmlTextAreaElement>(&e).select()}></textarea>
             </label>}.into_any()
         })}
@@ -67,27 +67,43 @@ pub(super) fn panel(data: &Value) -> Option<impl IntoView + use<>> {
     let network = text(data, "network");
     let mut lines = vec![format!("{name} · Factorio {version}")];
     if !network.is_empty() {
-        lines.push(format!("Network: {network}"));
+        lines.push(localized!(
+            "Network: {network}",
+            "Сеть · {network}",
+            "网络 · {network}"
+        ));
     }
-    lines.push(format!("Multiplayer → Connect to address → {address}"));
+    lines.push(localized!(
+        "Multiplayer → Connect to address → {address}",
+        "Сетевая игра → Подключиться по адресу → {address}",
+        "多人游戏 → 通过地址连接 → {address}"
+    ));
     let count = server["mods"]
         .as_object()
         .map(|mods| mods.keys().filter(|n| *n != "base").count());
     if let Some(n) = count {
-        lines.push(format!("Enabled mods: {n}"))
+        lines.push(localized!(
+            "Enabled mods: {n}",
+            "Включено модов · {n}",
+            "已启用模组 · {n}"
+        ))
     }
     if let Some(viewer) = data["viewer_link"].as_str() {
-        lines.push(format!("Dashboard: {viewer}"))
+        lines.push(localized!(
+            "Dashboard: {viewer}",
+            "Панель · {viewer}",
+            "控制台 · {viewer}"
+        ))
     }
     Some(view! {
-        <section class="join-panel" aria-label="Game connection">
+        <section class="join-panel" aria-label=move ||tr("Game connection")>
             <Icon name="NetworkWired"/>
-            <div><small>"Server address · UDP"</small><strong>{address.clone()}</strong></div>
+            <div><small>{move ||tr("Server address · UDP")}</small><strong>{address.clone()}</strong></div>
             <div class="join-name"><b>{name}</b><small>{if network.is_empty(){format!("Factorio {version}")}else{format!("Factorio {version} · {network}")}}</small></div>
-            <div class="join-world"><small>"Active world"</small><b>{text(server,"selected")}</b></div>
+            <div class="join-world"><small>{move ||tr("Active world")}</small><b>{text(server,"selected")}</b></div>
             <div class="copy-tools">
-                {copy_button("Copy IP".into(),address)}
-                {copy_button("Copy invitation".into(),lines.join("\n"))}
+                {copy_button(tr("Copy IP").into(),address)}
+                {copy_button(tr("Copy invitation").into(),lines.join("\n"))}
             </div>
         </section>
     })

@@ -1,0 +1,61 @@
+Iron ore	Железная руда	铁矿石
+Copper ore	Медная руда	铜矿石
+Coal	Уголь	煤炭
+Stone	Камень	石矿
+Uranium ore	Урановая руда	铀矿石
+Crude oil	Сырая нефть	原油
+Kr rare metal ore	Руда редких металлов	稀有金属矿
+Kr mineral water	Минеральная вода	矿泉水
+Water	Вода	水
+Nauvis	Наувис	新地星
+Trees	Деревья	树木
+Rocks	Камни	岩石
+Cliffs	Скалы	悬崖
+Enemy base	Вражеские базы	敌人基地
+Enemy bases	Вражеские базы	敌人基地
+Moisture	Влажность	湿度
+Terrain segmentation	Тип местности	地形分割
+Very rich resources	Богатые ресурсы	极丰富资源
+Rich resources	Богатые ресурсы	丰富资源
+Rail world	Железнодорожный мир	铁路世界
+Death world	Мир смерти	死亡世界
+Death world marathon	Марафон в мире смерти	死亡世界马拉松
+Marathon	Марафон	马拉松
+Island	Остров	岛屿
+Ribbon world	Мир-лента	条带世界
+Min expansion distance	Минимальная дистанция экспансии	最小扩张距离
+Max expansion distance	Максимальная дистанция экспансии	最大扩张距离
+Evolution group size factor	Фактор размера группы	进化群体规模系数
+Min expansion cooldown	Минимальный интервал экспансии	最短扩张间隔
+Max expansion cooldown	Максимальный интервал экспансии	最长扩张间隔
+Time factor	Фактор времени	时间因素
+Destroy factor	Фактор истребления	摧毁因素
+Pollution factor	Фактор загрязнения	污染因素
+Technology price multiplier	Множитель стоимости	科技花费倍率
+Ageing	Модификатор поглощения	吸收倍率
+Enemy attack pollution consumption modifier	Модификатор стоимости атаки	攻击消耗倍率
+Min pollution to damage trees	Минимум для повреждения деревьев	树木受损的最低污染值
+Pollution per tree damage	Поглощение за повреждение дерева	树木每次受损吸收的污染
+Diffusion ratio	Степень распространения	扩散率
+Iron plate	Железная плита	铁板
+Copper plate	Медная плита	铜板
+Steel plate	Стальная балка	钢材
+Iron gear wheel	Железная шестерня	铁齿轮
+Copper cable	Медный кабель	铜线
+Electronic circuit	Электросхема	电子电路
+Advanced circuit	Улучшенная электросхема	高级电路
+Processing unit	Процессор	处理器
+Transport belt	Конвейер	传送带
+Automation	Автоматизация	自动化
+Logistics	Логистика	物流
+Automation science pack	Автоматизационный исследовательский пакет	自动化科技包
+Logistic science pack	Логистический исследовательский пакет	物流科技包
+Military science pack	Военный исследовательский пакет	军备科技包
+Chemical science pack	Химический исследовательский пакет	化工科技包
+Production science pack	Производственный исследовательский пакет	生产科技包
+Utility science pack	Вспомогательный исследовательский пакет	效能科技包
+Space science pack	Космический исследовательский пакет	太空科技包
+Vulcanus	Вулкан	火神星
+Fulgora	Фульгора	雷神星
+Gleba	Глеба	句芒星
+Aquilo	Аквило	玄冥星
