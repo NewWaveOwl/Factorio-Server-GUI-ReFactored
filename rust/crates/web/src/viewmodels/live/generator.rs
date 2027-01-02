@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::BTreeMap;
 
 #[derive(Clone, Copy)]
 pub struct Generator {
@@ -17,6 +18,8 @@ pub struct Generator {
     pub planet: Memo<String>,
     requested: RwSignal<Value>,
     pub fresh: Memo<bool>,
+    // Incomplete text must not enter a request or leave an older preview usable.
+    pub invalid_numbers: RwSignal<BTreeMap<String, (String, String)>>,
 }
 
 fn initial(planet: &str, seed: u32, vanilla: bool) -> Value {
@@ -87,10 +90,12 @@ impl Generator {
         let input = RwSignal::new(Value::Null);
         let requested = RwSignal::new(Value::Null);
         let queued = RwSignal::new(true);
+        let invalid_numbers = RwSignal::new(BTreeMap::new());
         let this = Self {
             vm,
             input,
             requested,
+            invalid_numbers,
             vanilla: RwSignal::new(false),
             editing: RwSignal::new(None),
             dirty: RwSignal::new(false),
@@ -112,6 +117,7 @@ impl Generator {
             fresh: Memo::new(move |_| {
                 !vm.busy.get()
                     && !queued.get()
+                    && invalid_numbers.with(BTreeMap::is_empty)
                     && vm.panel.with(|v| v["preview"].is_string())
                     && input.with(|v| requested.with(|r| v == r))
             }),
@@ -141,6 +147,7 @@ impl Generator {
                         this.step.set(0);
                     }
                 }
+                invalid_numbers.update(BTreeMap::clear);
                 requested.set(Value::Null);
                 input.set(value);
             }
@@ -160,6 +167,7 @@ impl Generator {
         Effect::new(move |_| {
             if this.step.get() != 2
                 || !this.auto.get()
+                || !invalid_numbers.with(BTreeMap::is_empty)
                 || this.editing.get().is_some()
                 || queued.get()
                 || vm.busy.get()
@@ -173,7 +181,9 @@ impl Generator {
             }
             spawn_local_scoped_with_cancellation(async move {
                 TimeoutFuture::new(650).await;
-                this.preview();
+                if input.with_untracked(|current| *current == draft) {
+                    this.preview();
+                }
             });
         });
         this
@@ -221,7 +231,8 @@ impl Generator {
     }
 
     pub fn preview(self) {
-        if self.editing.get_untracked().is_some()
+        if !self.invalid_numbers.with_untracked(BTreeMap::is_empty)
+            || self.editing.get_untracked().is_some()
             || self.queued.get_untracked()
             || self.vm.busy.get_untracked()
             || self.vm.map_catalog.with_untracked(Value::is_null)
@@ -292,6 +303,7 @@ impl Generator {
                 }
             });
         }
+        self.invalid_numbers.update(BTreeMap::clear);
         self.input.set(data);
     }
 }
