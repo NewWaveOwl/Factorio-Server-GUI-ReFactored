@@ -632,3 +632,6 @@ Some archives could not be deleted. Check the refreshed list.	Не удалос�
 Deletion could not be confirmed. Check the refreshed list and game status before retrying.	Удаление не подтверждено. Перед повтором проверьте обновлённый список и состояние игры.	无法确认删除结果。请先检查刷新后的列表和游戏状态，再重试。
 delete-saves	Удаление сохранений	删除存档
 delete-backups	Удаление резервных копий	删除备份
+Recent seeds	Недавние ключи	最近的种子
+Next seed	Следующий ключ	下一个种子
+Try the next seed in this batch	Попробовать следующий ключ в этой серии	尝试这批中的下一个种子

@@ -12,6 +12,24 @@ fn argument(key: &str) -> String {
     env::args().skip_while(|a| a != key).nth(1).unwrap()
 }
 
+fn preview(source: &Path) -> io::Result<()> {
+    let dest = argument("--generate-map-preview");
+    if env::args().any(|arg| arg == "--map-gen-seed-max") {
+        let first: u32 = argument("--map-gen-seed").parse().unwrap();
+        let last: u32 = argument("--map-gen-seed-max").parse().unwrap();
+        assert_eq!(first.checked_add(6), Some(last));
+        for seed in (first..=last).step_by(2) {
+            fs::copy(source, Path::new(&dest).join(format!("{seed}.png")))?;
+            if seed == first && Path::new("mods/slow-batch").is_file() {
+                std::thread::sleep(Duration::from_millis(750));
+            }
+        }
+    } else {
+        fs::copy(source, dest)?;
+    }
+    Ok(())
+}
+
 fn receive(s: &mut TcpStream) -> io::Result<(i32, i32, String)> {
     let mut buf = [0; 4];
     s.read_exact(&mut buf)?;
@@ -158,7 +176,7 @@ fn main() -> io::Result<()> {
                 return Ok(());
             }
             if env::args().any(|a| a == "--generate-map-preview") {
-                fs::copy(base.join("preview.png"), argument("--generate-map-preview"))?;
+                preview(&base.join("preview.png"))?;
                 return Ok(());
             }
         }
@@ -222,7 +240,7 @@ fn main() -> io::Result<()> {
                     std::thread::sleep(Duration::from_millis(25));
                 }
             }
-            fs::copy("mods/preview.png", argument("--generate-map-preview"))?;
+            preview(Path::new("mods/preview.png"))?;
             return Ok(());
         }
         if env::args().any(|a| a == "--exchange-string") {

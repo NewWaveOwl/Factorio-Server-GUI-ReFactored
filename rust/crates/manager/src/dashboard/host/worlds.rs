@@ -13,7 +13,10 @@ mod options;
 mod prepare;
 mod regenerate;
 mod slot;
+mod terrain;
+mod worker;
 mod working;
+pub(super) use worker::{Cancellation, Worker};
 
 pub(super) use slot::reserve as reserve_job;
 
@@ -186,6 +189,13 @@ impl Host {
     }
 
     pub fn world_job(&self, data: &Value) -> Result<Job> {
+        self.run_world(data, None)
+    }
+
+    fn run_world(&self, data: &Value, reply: Option<&mut worker::Reply>) -> Result<Job> {
+        if reply.as_ref().is_some_and(|r| r.cancelled()) {
+            return Ok(Job::Done(json!({"cancelled":true})));
+        }
         let op = data["operation"].as_str().ok_or(Error::DENIED)?;
         let receipt: Value = files::json(&self.root, "host.json", INVALID)?;
         let current = if matches!(op, "discover" | "preview") {
@@ -261,7 +271,7 @@ impl Host {
         }
         // Validate even on hits. The PNG can be shared within the instance,
         // but every request gets its own session-bound, expiring preview token.
-        let image_key = json!([
+        let inputs_key = json!([
             plan.identity,
             draft,
             data["preset"],
@@ -270,12 +280,13 @@ impl Host {
             scenario,
             code
         ]);
-        let binding = json!([data["session_id"], image_key]);
-        let images = map_cache::Entry::new(self, "preview", &image_key);
+        let binding = json!([data["session_id"], inputs_key]);
+        let terrain = terrain::Terrain::new(&plan, &config, &draft, code)?;
+        let images = terrain.entry(draft.settings.seed);
         if op == "preview" {
             generator.preview = None;
             if scenario.is_none()
-                && let Some(image) = images.load::<String>()
+                && let Some(image) = images.image()
             {
                 let mut hit =
                     generator.issue(binding, name, &draft, scenario, Value::String(image), None);
@@ -303,19 +314,32 @@ impl Host {
         let run = tmp.join("run");
         let engine = plan.engine(&mods, &run, &fingerprint, generator.working.take())?;
         if op == "preview" {
-            let image = render(&engine, &run, scenario, code, &draft, &config)?;
-            plan.verify()?;
-            let converted = scenario
-                .map(|_| retain_scenario(&engine, &self.root))
-                .transpose()?;
-            if let Some(png) = image.as_str() {
-                drop(engine);
-                generator.working = working::retain(self, &run);
-                images.save(&png);
+            if let Some(id) = scenario {
+                engine
+                    .convert_scenario(id)
+                    .map_err(|_| Error::invalid("Scenario conversion failed"))?;
+                plan.verify()?;
+                let converted = retain_scenario(&engine, &self.root)?;
+                return Ok(Job::Done(generator.issue(
+                    binding,
+                    name,
+                    &draft,
+                    scenario,
+                    Value::Null,
+                    Some(converted),
+                )));
             }
-            return Ok(Job::Done(
-                generator.issue(binding, name, &draft, scenario, image, converted),
-            ));
+            let reply = reply.ok_or(Error::INTERNAL)?;
+            let result = terrain.render(&engine, &run, reply, |png| {
+                plan.verify()?;
+                images.save(&png);
+                Ok(generator.issue(binding, name, &draft, None, png.into(), None))
+            });
+            drop(engine);
+            if !run.join(".runtime-owner").try_exists()? && (result.is_ok() || reply.cancelled()) {
+                generator.working = working::retain(self, &run);
+            }
+            return result.map(Job::Done);
         }
         let install = plan.install;
         let version = plan.version;
@@ -464,38 +488,6 @@ impl Generator {
 
         Ok(())
     }
-}
-
-fn render(
-    engine: &Instance,
-    run: &Path,
-    scenario: Option<&str>,
-    code: Option<&str>,
-    draft: &Draft,
-    config: &options::Config,
-) -> Result<Value> {
-    Ok(if let Some(id) = scenario {
-        engine
-            .convert_scenario(id)
-            .map_err(|_| Error::invalid("Scenario conversion failed"))?;
-        Value::Null
-    } else {
-        if let Some(code) = code {
-            engine
-                .generate_exchange(code, Some(&draft.planet))
-                .map_err(|_| Error::invalid("Invalid exchange string"))?;
-        } else {
-            engine
-                .generate_configured(
-                    Some(&config.settings),
-                    Some(&draft.planet),
-                    config.rules.as_deref(),
-                )
-                .map_err(|_| Error::invalid("Preview failed"))?;
-        }
-        let png = map::image(run)?;
-        json!(format!("data:image/png;base64,{}", STANDARD.encode(png)))
-    })
 }
 
 fn retain_scenario(engine: &Instance, root: &Path) -> Result<(tempfile::NamedTempFile, String)> {

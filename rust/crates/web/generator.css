@@ -142,6 +142,8 @@
 .generator .render-state span { padding:10px 14px; background:var(--track); color:var(--title); box-shadow:var(--bevel); }
 .generator .working::before { content:""; display:inline-block; width:12px; height:12px; margin-right:8px; border:2px solid #645441; border-top-color:var(--gold); border-radius:50%; animation:gen-spin .8s linear infinite; }
 @keyframes gen-spin { to{transform:rotate(360deg)} }
+.generator .seed-tools:not([hidden]) { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.generator .seed-tools :is(select,.plate) { font-size:14px; height:30px; }
 .generator .map-caption { color:var(--muted); font-size:14px; justify-content:space-between; }
 .generator .collapsed .spawn-view,.generator .collapsed .map-caption,.generator .collapsed .render-state { display:none; }
 .generator .freeplay { display:grid; grid-template-columns:30% 1fr; gap:8px; min-height:380px; }

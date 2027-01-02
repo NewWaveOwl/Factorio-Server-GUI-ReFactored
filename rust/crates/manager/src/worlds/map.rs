@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     fs::{self, File},
-    io::BufReader,
+    io::{Cursor, Read},
     path::Path,
 };
 
@@ -25,7 +25,7 @@ pub struct Draft {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
-    seed: u32,
+    pub(crate) seed: u32,
     width: u32,
     height: u32,
     starting_area: f64,
@@ -119,19 +119,29 @@ impl Catalog {
 }
 
 pub(crate) fn image(dir: &Path) -> Check<Vec<u8>> {
-    let file = files::file(dir, "preview.png", MISSING)?;
-    if file.metadata().disk()?.len() > 8 * 1024 * 1024 {
+    preview_image(dir, "preview.png")
+}
+
+pub(crate) fn preview_image(dir: &Path, name: &str) -> Check<Vec<u8>> {
+    let file = files::file(dir, name, MISSING)?;
+    // A warm renderer may still be writing. Publish exactly the bytes
+    // decoded here, never a second read of a changing path.
+    let mut bytes = Vec::new();
+    File::open(file)
+        .disk()?
+        .take(8 * 1024 * 1024 + 1)
+        .read_to_end(&mut bytes)
+        .disk()?;
+    if bytes.len() > 8 * 1024 * 1024 {
         return Err("preview too large");
     }
-    let mut png = png::Decoder::new(BufReader::new(File::open(&file).disk()?))
-        .read_info()
-        .disk()?;
+    let mut png = png::Decoder::new(Cursor::new(&bytes)).read_info().disk()?;
     if png.info().size() != (512, 512) {
         return Err("unexpected preview dimensions");
     }
     png.next_frame(&mut vec![0; 512 * 512 * 8]).disk()?;
     png.finish().disk()?;
-    fs::read(file).disk()
+    Ok(bytes)
 }
 
 impl Lab {

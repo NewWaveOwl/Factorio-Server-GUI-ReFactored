@@ -554,6 +554,10 @@ impl LiveVm {
     }
 
     fn world_result(self, value: Value) {
+        if value["cancelled"] == true {
+            self.panel.set(Value::Null);
+            return;
+        }
         if value["deleted"].is_u64() {
             self.notice.set(
                 if value["deleted"] == value["requested"] {

@@ -190,7 +190,7 @@ impl Instance {
         rules: Option<&[u8]>,
     ) -> io::Result<()> {
         let lease = Lease::reserve(self, "generate")?;
-        let result = self.map_command(settings, preview, rules);
+        let result = self.map_command(settings, preview, rules, false);
         let mut cmd = match result {
             Ok(cmd) => cmd,
             Err(e) => {
@@ -210,6 +210,7 @@ impl Instance {
         settings: Option<&[u8]>,
         preview: Option<&str>,
         rules: Option<&[u8]>,
+        directory: bool,
     ) -> io::Result<Command> {
         let output = if preview.is_some() {
             self.root.join("preview.png")
@@ -233,7 +234,14 @@ impl Instance {
             cmd.arg("--map-gen-settings").arg(path);
         }
         if let Some(planet) = preview {
-            cmd.arg("--generate-map-preview").arg(output).args([
+            // A native trailing separator selects Factorio's <seed>.png output.
+            // With a file path each member of a range overwrites the last.
+            let destination = if directory {
+                self.root.join("")
+            } else {
+                output
+            };
+            cmd.arg("--generate-map-preview").arg(destination).args([
                 "--map-preview-size",
                 "512",
                 "--map-preview-planet",
@@ -243,6 +251,43 @@ impl Instance {
             cmd.arg("--create").arg(output);
         }
         Ok(cmd)
+    }
+
+    /// A single capped, offline Factorio process renders a requested seed
+    /// and optionally up to three neighbours with the same loaded prototypes.
+    pub fn preview(
+        &self,
+        settings: &[u8],
+        rules: Option<&[u8]>,
+        planet: &str,
+        exchange: Option<&str>,
+        batch_start: Option<u32>,
+        mut cancel: impl FnMut() -> bool,
+    ) -> io::Result<()> {
+        let mut cmd = if let Some(code) = exchange {
+            let mut cmd = self.map_command(None, Some(planet), None, false)?;
+            cmd.arg("--exchange-string").arg(code);
+            cmd
+        } else {
+            self.map_command(Some(settings), Some(planet), rules, batch_start.is_some())?
+        };
+        if let Some(seed) = batch_start {
+            if exchange.is_some() || seed > u32::MAX - 8 {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
+            cmd.arg("--map-gen-seed")
+                .arg(seed.to_string())
+                .arg("--map-gen-seed-max")
+                .arg((seed + 6).to_string());
+        }
+        if cancel() {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        self.run_until(
+            Lease::reserve(self, "preview")?,
+            &mut cmd,
+            Some(&mut cancel),
+        )
     }
 
     pub fn dump_prototypes(&self) -> io::Result<()> {
@@ -285,7 +330,7 @@ impl Instance {
         preview: Option<&str>,
         seed: Option<u32>,
     ) -> io::Result<()> {
-        let mut cmd = self.map_command(None, preview, None)?;
+        let mut cmd = self.map_command(None, preview, None, false)?;
         cmd.arg("--exchange-string").arg(code);
         if let Some(seed) = seed {
             cmd.arg("--map-gen-seed").arg(seed.to_string());
@@ -314,6 +359,15 @@ impl Instance {
     }
 
     fn run_generator(&self, lease: Lease, cmd: &mut Command) -> io::Result<()> {
+        self.run_until(lease, cmd, None)
+    }
+
+    fn run_until(
+        &self,
+        lease: Lease,
+        cmd: &mut Command,
+        mut cancel: Option<&mut dyn FnMut() -> bool>,
+    ) -> io::Result<()> {
         let (mut lease, mut process) = lease.spawn(cmd, self.cap_mib)?;
         lease.record("generating", process.child.id())?;
         let deadline = Instant::now() + Duration::from_secs(240);
@@ -325,10 +379,29 @@ impl Instance {
                 }
                 return Ok(());
             }
-            if Instant::now() >= deadline {
+            let expired = Instant::now() >= deadline;
+            if let Some(stop) = cancel.as_mut() {
+                if expired || stop() {
+                    // Kill only the owned offline renderer. Keep the lease
+                    // on any ambiguous exit so recovery won't remove its files.
+                    if process.child.kill().is_err() && process.poll()?.is_none() {
+                        return Err(io::Error::other("preview still owned"));
+                    }
+                    process.child.wait()?;
+                    lease.release()?;
+                    return Err(if expired {
+                        io::ErrorKind::TimedOut
+                    } else {
+                        io::ErrorKind::Interrupted
+                    }
+                    .into());
+                }
+                thread::sleep(Duration::from_millis(25));
+            } else if expired {
                 return Err(io::Error::other("generator still owned, inspect the lease"));
+            } else {
+                thread::sleep(Duration::from_millis(100));
             }
-            thread::sleep(Duration::from_millis(100));
         }
     }
 }
