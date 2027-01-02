@@ -1,51 +1,75 @@
 use super::*;
-use crate::{dashboard::icons, workshop::installed::Installed};
+use crate::{
+    dashboard::icons,
+    workshop::installed::{Installed, archives},
+};
 
 pub(super) struct CatalogCache {
-    external: bool,
+    version: String,
+    inputs: Vec<(PathBuf, map_cache::Watch)>,
     installed: Arc<Installed>,
 }
 
+impl CatalogCache {
+    fn current(&self, version: &str, paths: &[PathBuf]) -> bool {
+        self.version == version
+            && self.inputs.len() == paths.len()
+            && self
+                .inputs
+                .iter()
+                .zip(paths)
+                .all(|((old, watch), path)| old == path && watch.unchanged(path))
+    }
+}
+
 impl Host {
-    // One immutable catalog per hosted installation. Never cache a failed scan.
     fn inventory(&self) -> Result<Arc<Installed>> {
         let mut cache = self.content.lock().unwrap();
-        // Recheck the external source even on a cache hit. A previous
-        // expansion catalog must never be served as the primary catalog.
-        let external = self.expansion.catalog();
-        if let Some(cached) = cache.as_ref()
-            && cached.external == external.is_some()
-        {
-            return Ok(cached.installed.clone());
-        }
         let receipt: Value = files::json(&self.root, "host.json", INVALID)?;
-        let mods = files::directory(&self.root, "game/mods")?;
         let version = receipt["version"].as_str().ok_or(Error::invalid(INVALID))?;
+        let mods = files::directory(&self.root, "game/mods")?;
         let portal = self.cache()?;
-        let scan = |install: &Path| {
-            Installed::scan(
+        let mut scan = |install: &Path| -> Result<Arc<Installed>> {
+            let mut paths = vec![files::directory(install, "data")?, mods.clone()];
+            paths.extend(portal.iter().cloned());
+            if let Some(cached) = cache.as_ref()
+                && cached.current(version, &paths)
+            {
+                return Ok(cached.installed.clone());
+            }
+            // Arm before reading metadata. If notifications are unavailable or
+            // the scan was interrupted, never keep the result for the next click.
+            *cache = None;
+            let inputs = paths
+                .iter()
+                .map(|path| Some((path.clone(), map_cache::Watch::start(path)?)))
+                .collect::<Option<Vec<_>>>();
+            let installed = Arc::new(Installed::scan(
                 install,
                 &mods,
                 version,
-                portal.as_deref(),
+                &archives(portal.as_deref(), None)?,
                 Some(icons::mod_thumbnail),
-            )
-        };
-        let (external, installed) =
-            if let Some(available) = external.and_then(|path| scan(path).ok()) {
-                (true, available)
-            } else {
-                if external.is_some() {
-                    self.expansion.disable();
+            )?);
+            if let Some(inputs) = inputs {
+                let next = CatalogCache {
+                    version: version.to_owned(),
+                    inputs,
+                    installed: installed.clone(),
+                };
+                if next.current(version, &paths) {
+                    *cache = Some(next);
                 }
-                (false, scan(&files::directory(&self.root, "install")?)?)
-            };
-        let installed = Arc::new(installed);
-        *cache = Some(CatalogCache {
-            external,
-            installed: installed.clone(),
-        });
-        Ok(installed)
+            }
+            Ok(installed)
+        };
+        if let Some(path) = self.expansion.catalog() {
+            if let Ok(available) = scan(path) {
+                return Ok(available);
+            }
+            self.expansion.disable();
+        }
+        scan(&files::directory(&self.root, "install")?)
     }
 
     pub(super) fn cache(&self) -> Result<Option<PathBuf>> {
@@ -108,6 +132,7 @@ impl Host {
         install: &Path,
         path: &Path,
         receipt: &Value,
+        staged: &BTreeMap<String, PathBuf>,
     ) -> Result<()> {
         let source = files::directory(&self.root, "game/mods")?;
         let expected = receipt["inputs"]["mods"]
@@ -128,8 +153,7 @@ impl Host {
             }
             source_tree.copy_into_empty(&source, path)?;
             let original = files::json(path, "mod-list.json", INVALID)?;
-            let installed =
-                Installed::scan(install, path, version, self.cache()?.as_deref(), None)?;
+            let installed = Installed::scan(install, path, version, staged, None)?;
             let list = installed.list(pins, original)?;
             installed.copy_staged(pins, path)?;
             list

@@ -1,5 +1,6 @@
 """Installed packages, new-server drafts and per-instance game invitations."""
 import json
+import shutil
 import time
 import zipfile
 
@@ -227,6 +228,57 @@ class Content:
             self.assertEqual(len(tokens), 2)
             self.assertEqual(tokens[0], tokens[1])
             browser.close()
+
+    def test_unrelated_portal_download_keeps_preview(self):
+        self.stage_host(content=installed)
+        admin = self.launch_host()
+        session = self.post(admin, "snapshot")["session_id"]
+        cache = self.state / "portal-cache"
+        pack = dict(base="2.1.28", library="2.0.0")
+        request = self.child_request(admin, pack=pack)
+
+        def versions():
+            response = self.post(admin, "pack", operation="current", inventory=True, session_id=session)
+            return {row["version"] for row in response["items"] if row["name"] == "library"}
+
+        self.assertNotIn("3.0.0", versions())
+        cache.mkdir()
+        for name in ("library", "unused"):
+            with zipfile.ZipFile(cache / f"{name}_3.0.0.zip", "w") as out:
+                out.writestr(f"{name}_3.0.0/info.json", json.dumps(dict(name=name, version="3.0.0")))
+        self.assertIn("3.0.0", versions())
+        # Force regeneration from source, including the disabled mod list.
+        shutil.rmtree(self.state / ".selected-mods-v1/selected-mods")
+        child = self.world(admin, "create", **request)["instance"]
+        mods = self.state / "servers" / child / "game/mods"
+        self.assertFalse(list(mods.glob("*_3.0.0.zip")))
+        self.assertNotIn("unused", (mods / "mod-list.json").read_text())
+        self.assertTrue(self.world(admin, "discover", new_server=True, pack=pack)["cached"])
+        self.assertTrue(self.world(admin, "preview", new_server=True, pack=pack, **self.draft())["cached"])
+
+    def test_selected_portal_version_controls_preview(self):
+        self.stage_host(content=installed)
+        admin = self.launch_host()
+        cache = self.state / "portal-cache"
+        cache.mkdir()
+        pack = dict(base="2.1.28", library="3.0.0")
+
+        def stage(version, payload):
+            with zipfile.ZipFile(cache / f"library_{version}.zip", "w") as out:
+                out.writestr(f"library_{version}/info.json", json.dumps(dict(name="library", version=version)))
+                out.writestr(f"library_{version}/data.lua", payload)
+
+        stage("3.0.0", "old")
+        req = self.child_request(admin, pack=pack)
+        stage("4.0.0", "unused")
+        self.assertTrue(self.world(admin, "preview", new_server=True, pack=pack, **self.draft())["cached"])
+        req = self.child_request(admin, pack=pack)
+        stage("3.0.0", "new")
+        self.world(admin, "create", 409, **req)
+        self.assertFalse(self.world(admin, "discover", new_server=True, pack=pack).get("cached"))
+        req = self.child_request(admin, pack=pack)
+        (cache / "library_3.0.0.zip").unlink()
+        self.world(admin, "create", 409, **req)
 
     def test_staged_portal_version(self):
         self.stage_host(content=installed)

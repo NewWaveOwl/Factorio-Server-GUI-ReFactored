@@ -12,7 +12,13 @@ struct Baseline {
     hash: String,
 }
 
+struct ArchiveBaseline {
+    watch: Watch,
+    digests: BTreeMap<String, String>,
+}
+
 pub(super) struct Cache {
+    archives: Mutex<Option<ArchiveBaseline>>,
     pub key: crypto::Key,
     trees: Mutex<BTreeMap<PathBuf, Baseline>>,
 }
@@ -22,7 +28,43 @@ impl Cache {
         Self {
             key,
             trees: Mutex::default(),
+            archives: Mutex::default(),
         }
+    }
+
+    // A portal write may require rechecking the selected archives, but a
+    // different mod/version must never change a job's identity. Retain one
+    // verified selection and skip hashing unrelated or incomplete downloads.
+    pub fn archive_hashes(
+        &self,
+        dir: &Path,
+        files: &BTreeMap<String, PathBuf>,
+    ) -> Result<BTreeMap<String, String>> {
+        if files.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let mut baseline = self.archives.lock().unwrap();
+        if let Some(old) = baseline.as_ref()
+            && old.digests.keys().eq(files.keys())
+            && old.watch.unchanged(dir)
+        {
+            return Ok(old.digests.clone());
+        }
+        *baseline = None;
+        let watch = Watch::start(dir);
+        let mut digests = BTreeMap::new();
+        for (name, path) in files {
+            digests.insert(name.clone(), digest(path)?);
+        }
+        if let Some(watch) = watch
+            && watch.unchanged(dir)
+        {
+            *baseline = Some(ArchiveBaseline {
+                watch,
+                digests: digests.clone(),
+            });
+        }
+        Ok(digests)
     }
 
     // Arm before hashing. A change during the scan, a lost watcher or an

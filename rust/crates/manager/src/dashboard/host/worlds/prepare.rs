@@ -12,6 +12,7 @@ pub(super) struct Plan<'a> {
     pub memory: u32,
     pub identity: String,
     pub game: String,
+    staged: BTreeMap<String, PathBuf>,
 }
 
 impl<'a> Plan<'a> {
@@ -36,13 +37,14 @@ impl<'a> Plan<'a> {
         let install = host.job_install(data)?;
         host.discovery_stage("Checking installed game files");
         let game = host.checked_game(&install)?;
-        let portal = if data["pack"].is_object() {
-            host.cache()?
-                .map(|path| host.maps.tree(&path))
-                .transpose()?
-        } else {
-            None
-        };
+        let mut staged = BTreeMap::new();
+        let mut portal = BTreeMap::new();
+        if data["pack"].is_object()
+            && let Some(dir) = host.cache()?
+        {
+            staged = crate::workshop::installed::archives(Some(&dir), Some(&data["pack"]))?;
+            portal = host.maps.archive_hashes(&dir, &staged)?;
+        }
         let identity = crypto::digest(
             &json!([
                 host.id,
@@ -67,6 +69,7 @@ impl<'a> Plan<'a> {
             memory,
             identity,
             game,
+            staged,
         })
     }
 
@@ -130,7 +133,7 @@ impl<'a> Plan<'a> {
             None => path,
         };
         self.host
-            .job_mods(data, &self.install, &mods, self.receipt)?;
+            .job_mods(data, &self.install, &mods, self.receipt, &self.staged)?;
         if !data["startup"].is_null() {
             let discover = data["operation"] == "discover";
             let declared = if discover {

@@ -1,5 +1,6 @@
 """DLC drafts with a base-only primary and an optional trusted second install."""
 import json
+import os
 import shutil
 import time
 
@@ -41,6 +42,33 @@ class Expansion:
         self.assertTrue(self.post(admin, "snapshot")["worlds"]["expansion_unavailable"])
         self.world(admin, "discover", 400, new_server=True,
                    pack={"base": VERSION, "elevated-rails": VERSION})
+
+    def test_dlc_inventory_refreshes_dependencies(self):
+        install = self.stage_expansion()
+        admin = self.launch_host()
+        session = self.post(admin, "snapshot")["session_id"]
+
+        def rails():
+            return self.post(admin, "pack", operation="enable", name="elevated-rails",
+                             version=VERSION, pack={"base": VERSION}, session_id=session)
+
+        original = rails()["pack"]
+        self.assertEqual(original, {"base": VERSION, "elevated-rails": VERSION})
+        path = install / "data/elevated-rails/info.json"
+        info = json.loads(path.read_bytes())
+        info["dependencies"] = ["base", "recycler"]
+        write_json(path, info)
+        updated = rails()
+        self.assertFalse(updated["issues"])
+        self.assertEqual(updated["pack"], dict(original, recycler=VERSION))
+        self.world(admin, "discover", new_server=True, pack=updated["pack"])
+
+        # Equal-length edits with restored mtime must also invalidate the catalog.
+        stat = path.stat()
+        path.write_bytes(path.read_bytes().replace(b"recycler", b"absentee"))
+        os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        self.assertTrue(rails()["issues"])
+        self.world(admin, "discover", 400, new_server=True, pack=original)
 
     def test_dlc_folder_removed(self):
         install = self.stage_expansion()
