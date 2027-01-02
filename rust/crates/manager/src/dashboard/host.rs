@@ -6,6 +6,7 @@ mod edition;
 mod exchange;
 mod maintenance;
 mod map_cache;
+mod memory;
 mod monitor;
 mod saved;
 mod scenarios;

@@ -152,7 +152,12 @@ impl Host {
                 .iter()
                 .filter_map(|f| f["name"].as_str().filter(|s| managed(s)))
                 .collect();
-            snapshot["worlds"] = json!({"choices":names,"primary":self.primary,"expansion_unavailable":self.expansion.unavailable(),"address":self.address,"next_port":self.next_port()});
+            snapshot["worlds"] = json!({
+                "choices":names, "primary":self.primary,
+                "expansion_unavailable":self.expansion.unavailable(),
+                "address":self.address, "next_port":self.next_port(),
+                "memory":self.primary.then(memory::Limits::current),
+            });
         }
         snapshot["storage_errors"] = json!(errors);
     }

@@ -155,7 +155,17 @@
 .generator .pack-list div { font-size:14px; border-bottom:1px solid #242222; background:var(--panel); padding:5px 8px; }
 .generator .connection { display:grid; gap:12px; background:var(--panel); }
 .generator .connection h2 { display:flex; gap:8px; }
-.generator .dimensions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+.generator .dimensions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.generator .ram-limit { background:var(--track); box-shadow:var(--recess); display:grid; gap:10px; padding:12px; }
+.generator .ram-title,.generator .ram-options,.generator .ram-options [role=group] {
+    display:flex; align-items:center; flex-wrap:wrap; gap:8px;
+}
+.generator .ram-title,.generator .ram-options { justify-content:space-between; }
+.generator .ram-title span { color:var(--title); font-size:15px; }
+.generator .ram-options [role=group] { flex:1 1 400px; }
+.generator .ram-options label { grid-template-columns:auto minmax(86px,118px); }
+.generator .ram-limit button[aria-pressed=true] { background:var(--gold); box-shadow:var(--recess); }
+.generator .ram-limit p.invalid { color:#ffad86; }
 .generator .plate.next { min-width:22%; background:#62b760; clip-path:polygon(0 0,calc(100% - 10px) 0,100% 50%,calc(100% - 10px) 100%,0 100%,10px 50%); padding-inline:22px; }
 .generator .plate.next:disabled { background:#918e8b; color:#504d4d; }
 .generator .outcome { color:var(--muted); font-size:14px; text-align:right; }

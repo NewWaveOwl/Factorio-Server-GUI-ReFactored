@@ -1,4 +1,5 @@
 mod controls;
+mod memory;
 mod preview;
 mod setup;
 use super::*;
@@ -23,9 +24,9 @@ fn server_settings(vm: LiveVm) -> impl IntoView {
             <div class="dimensions">
                 <label>{move ||tr("Game port")}<input type="number" name="port" min="1024" max="65535" required value=next/></label>
                 <label>{move ||tr("Max players")}<input type="number" name="players" min="0" max="65535" required value="12"/></label>
-                <label>{move ||tr("Memory (MiB)")}<input type="number" name="memory" min="0" required value="0"/></label>
             </div>
-            <p>{move ||tr("Zero means unlimited. Memory limits require 512–1048576 MiB on 64-bit Windows. Use a different password for joining the game.")}</p>
+            {memory::editor(vm)}
+            <p>{move ||tr("Use a different password for joining the game.")}</p>
             <label>{move ||tr("Game password")}<input name="game_password" type="password" minlength="8" maxlength="128" autocomplete="new-password" required/></label>
             <label>{move ||tr("Owner username")}<input name="username" required maxlength="128" autocomplete="off"/></label>
             {super::forms::credentials(false)}
@@ -74,9 +75,9 @@ fn validated(g: Generator, fields: FormData) -> Option<Value> {
                 .and_then(|s| s.parse::<u32>().ok())
                 .into();
         }
-        if !matches!(data["memory"].as_u64(), Some(0 | 512..=1_048_576)) {
+        if data["memory"].is_null() {
             vm.notice
-                .set("Use 0 for unlimited memory or 512–1048576 MiB.".into());
+                .set("Check the memory limit for this host.".into());
             return None;
         }
     }

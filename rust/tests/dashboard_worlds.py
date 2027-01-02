@@ -1,5 +1,6 @@
 """Exercise managed worlds through a private dashboard with a scripted engine."""
 import base64
+import json
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -450,16 +451,48 @@ class ManagedWorlds:
             label("Game password").fill("rail-player-secret")
             label("New password").fill(SECRET)
             label("Confirm password").fill(SECRET)
-            label("Memory (MiB)").fill("256")
-            button("Review").click()
-            page.get_by_text("Use 0 for unlimited memory", exact=False).wait_for()
-            self.assertTrue(button("Review").is_enabled())
-            label("Memory (MiB)").fill("0")
+            memory = label("Memory (MiB)")
+            custom = 0
+            if memory.count():
+                maximum = int(memory.get_attribute("max"))
+                for lang, title, last in (("ru", "Память сервера", "Макс."), ("zh", "服务器内存", "最大"), ("en", "Server memory", "Max")):
+                    page.locator("select.language").select_option(lang)
+                    expect(page.locator(".ram-title h3")).to_have_text(title)
+                    expect(page.locator(".ram-options button").last).to_have_text(last)
+                    expect(page.locator("input[name=memory]")).to_have_value(str(maximum))
+                expect(memory).to_have_value(str(maximum))
+                for preset in label("Memory presets").get_by_role("button").all():
+                    if preset.inner_text() != "Max":
+                        self.assertLess(int(preset.inner_text().split()[0]) * 1024, maximum)
+                if maximum > 1024:
+                    button("1 GiB").click()
+                    expect(memory).to_have_value("1024")
+                    expect(button("1 GiB")).to_have_attribute("aria-pressed", "true")
+                button("Max").click()
+                expect(memory).to_have_value(str(maximum))
+                for invalid in (256, maximum + 1):
+                    memory.fill(str(invalid))
+                    button("Review").click()
+                    expect(memory).to_have_attribute("aria-invalid", "true")
+                    expect(button("Review")).to_be_visible()
+                custom = 1537 if maximum > 1537 else 512
+                memory.fill(str(custom))
+                if custom != maximum:
+                    expect(label("Memory presets").locator('[aria-pressed=true]')).to_have_count(0)
+                button("Review").click()
+                expect(page.locator(".review")).to_contain_text(f"Memory {custom} MiB")
+                button("Back").click()
+                expect(memory).to_have_value(str(custom))
+            else:
+                expect(memory).to_have_count(0)
+                expect(page.get_by_text("Memory is unlimited", exact=False)).to_be_visible()
             button("Review").click()
             expect(page.locator(".review")).to_contain_text("Northern Rail")
             self.assertNotIn(SECRET, page.locator(".review").inner_text())
             button("Create server").click()
             page.get_by_text("Server created.", exact=False).wait_for()
+            receipt, = (self.state / "servers").glob("*/host.json")
+            self.assertEqual(json.loads(receipt.read_text())["memory"], custom)
             label("Username").fill("railowner")
             label("Password").fill(SECRET)
             button("Sign in").click()
@@ -574,11 +607,20 @@ class ManagedWorlds:
         admin = self.launch_host()
         req = self.child_request(admin)
         info = self.post(admin, "snapshot")["worlds"]
+        limits = info["memory"]
+        if limits["supported"]:
+            self.assertGreater(limits["total_mib"], limits["max_mib"])
+            self.assertGreaterEqual(limits["max_mib"], 512)
+            self.world(admin, "create", 400, **dict(req, memory=limits["max_mib"] + 1))
+        else:
+            self.world(admin, "create", 400, **dict(req, memory=512))
         self.world(admin, "create", 400, **dict(req, memory=256))
         self.world(admin, "create", 400, **dict(req, memory=1048577))
         self.world(admin, "create", 400, **dict(req, port=int(info["address"].rsplit(":", 1)[1])))
         self.assertFalse((self.state / "servers").exists())
         new = self.world(admin, "create", **req)["instance"]
+        receipt = json.loads((self.state / "servers" / new / "host.json").read_text())
+        self.assertEqual(receipt["memory"], limits["max_mib"])
         self.assertNotEqual(self.post(admin, "snapshot")["worlds"]["next_port"], req["port"])
         duplicate = self.world(admin, "preview", **self.draft("Another"), new_server=True)
         self.world(admin, "create", 409, **dict(req, preview=duplicate["preview"]))
