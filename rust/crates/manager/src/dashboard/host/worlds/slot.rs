@@ -2,8 +2,10 @@
 //! physical directory IDs, including across manager restarts.
 use super::*;
 use std::io::Write;
+mod job;
+pub(super) use job::reserve;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Kind(&'static str, &'static str);
 pub(super) const ENGINE: Kind = Kind(".preview-mods-v1", "mods");
 pub(super) const SELECTION: Kind = Kind(".selected-mods-v1", "selected-mods");
@@ -54,9 +56,17 @@ fn scope(host: &str, kind: Kind) -> String {
 impl Slot {
     // Leave the source in the job directory when retention is unavailable.
     pub(super) fn store(host: &Host, kind: Kind, source: &Path) -> Option<Self> {
+        Self::create(host, kind, Some(source))
+    }
+
+    fn create(host: &Host, kind: Kind, source: Option<&Path>) -> Option<Self> {
         let dir = host.root.join(kind.0);
-        let payload = identity(source)?;
         fs::create_dir(&dir).ok()?;
+        let empty = dir.join(kind.1);
+        if source.is_none() {
+            fs::create_dir(&empty).ok()?;
+        }
+        let payload = identity(source.unwrap_or(&empty))?;
         let ids = (identity(&dir)?, payload);
         let marker = crypto::seal(
             &host.maps.key,
@@ -74,11 +84,13 @@ impl Slot {
             ids,
             marker,
         };
-        let root = slot.root()?;
-        if files::resolve(&root, kind.1).ok()?.is_some() {
-            return None;
+        if let Some(source) = source {
+            let root = slot.root()?;
+            if files::resolve(&root, kind.1).ok()?.is_some() {
+                return None;
+            }
+            fs::rename(source, root.join(kind.1)).ok()?;
         }
-        fs::rename(source, root.join(kind.1)).ok()?;
         Some(slot)
     }
 
@@ -89,9 +101,9 @@ impl Slot {
         .then_some(root)
     }
 
-    pub(super) fn mods(&self) -> Option<PathBuf> {
-        let mods = files::directory(&self.root()?, self.kind.1).ok()?;
-        (identity(&mods)? == self.ids.1).then_some(mods)
+    pub(super) fn directory(&self) -> Option<PathBuf> {
+        let path = files::directory(&self.root()?, self.kind.1).ok()?;
+        (identity(&path)? == self.ids.1).then_some(path)
     }
 
     fn retire(&self) -> Option<()> {
@@ -99,15 +111,20 @@ impl Slot {
         // Detach first and recheck before recursive cleanup. Only remove
         // the outer directory if empty. Never let TempDir own a cache path.
         if files::resolve(&root, self.kind.1).ok()?.is_some() {
-            let mods = self.mods()?;
+            let payload = self.directory()?;
+            if job::SLOTS.contains(&self.kind) && !job::idle(&payload)? {
+                return None;
+            }
             if files::resolve(&root, "retired").ok()?.is_some() {
                 return None;
             }
-            fs::rename(mods, root.join("retired")).ok()?;
+            fs::rename(payload, root.join("retired")).ok()?;
         }
         if files::resolve(&self.root()?, "retired").ok()?.is_some() {
             let old = files::directory(&root, "retired").ok()?;
-            if identity(&old)? != self.ids.1 {
+            if identity(&old)? != self.ids.1
+                || (job::SLOTS.contains(&self.kind) && !job::idle(&old)?)
+            {
                 return None;
             }
             fs::remove_dir_all(old).ok()?;
@@ -125,19 +142,24 @@ impl Drop for Slot {
 
 // Under the dashboard lease, retire interrupted copies without scanning temp.
 pub(super) fn recover(host: &Host) {
-    for kind in [ENGINE, SELECTION] {
+    for kind in [ENGINE, SELECTION].into_iter().chain(job::SLOTS) {
         if let Ok(root) = files::directory(&host.root, kind.0)
             && let Ok(marker) = files::json_bytes(&root, "owner", INVALID)
             && let Ok(marker) = String::from_utf8(marker)
             && let Ok(bytes) = crypto::unseal(&host.maps.key, &scope(&host.id, kind), &marker)
             && let Ok(ids) = serde_json::from_slice(&bytes)
         {
-            drop(Slot {
+            let slot = Slot {
                 host: host.root.clone(),
                 kind,
                 ids,
                 marker,
-            });
+            };
+            if job::SLOTS.contains(&kind)
+                && slot.directory().as_deref().and_then(job::idle) == Some(false)
+            {
+                job::wait_for_exit(slot);
+            }
         }
     }
 }

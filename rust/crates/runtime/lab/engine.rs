@@ -201,6 +201,15 @@ fn main() -> io::Result<()> {
             } else {
                 assert!(Path::new(&argument("--map-gen-settings")).is_file());
             }
+            if Path::new("mods/hold-preview").is_file() {
+                fs::write("preview-started", b"")?;
+                for _ in 0..1200 {
+                    if Path::new("finish-preview").exists() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+            }
             fs::copy("mods/preview.png", argument("--generate-map-preview"))?;
             return Ok(());
         }

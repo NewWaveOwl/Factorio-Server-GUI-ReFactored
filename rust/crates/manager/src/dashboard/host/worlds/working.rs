@@ -9,7 +9,7 @@ pub(super) fn retain(host: &Host, run: &Path) -> Option<slot::Slot> {
 // Factorio rewrites these files even for a preview. Replace (never truncate)
 // them and verify the entire directory before allowing another invocation.
 pub(super) fn reset(dir: &slot::Slot, source: &Path) -> Result<String> {
-    let mods = dir.mods().ok_or(MOD_CONFLICT)?;
+    let mods = dir.directory().ok_or(MOD_CONFLICT)?;
     for name in ["mod-list.json", "mod-settings.dat"] {
         if let Some(file) = files::resolve(&mods, name)? {
             fs::remove_file(file)?;

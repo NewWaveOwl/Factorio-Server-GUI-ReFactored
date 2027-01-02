@@ -1,7 +1,11 @@
 """Exercise private mod reuse on cache misses with the scripted game."""
 import os
 import shutil
+import time
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
+
+import requests
 
 from compatibility import fingerprint
 from dashboard_content import configured
@@ -164,3 +168,72 @@ class PreviewMods:
             if seed == 1:
                 # Simulate interruption after detaching but before deleting.
                 (slot / "selected-mods").rename(slot / "retired")
+
+    def test_preview_uses_spare_when_job_path_is_foreign(self):
+        self.stage_host()
+        foreign = self.state / ".map-job-v1"
+        (foreign / "work/run/mods").mkdir(parents=True)
+        (foreign / "work/run/mods/private").write_bytes(b"unrelated")
+        before = fingerprint(foreign)
+        admin = self.launch_host()
+        self.world(admin, "discover")
+        self.world(admin, "preview", **self.draft())
+        self.assertEqual(before, fingerprint(foreign))
+        self.assertFalse((self.state / ".map-job-v1-spare").exists())
+
+    def test_preview_recovers_interrupted_jobs(self):
+        def slow(game, mods):
+            (mods / "hold-preview").touch()
+            (mods / "payload.bin").write_bytes(bytes(1024 * 1024))
+
+        self.stage_host(content=slow)
+        admin = self.launch_host()
+        original = fingerprint(self.state / "game/mods")
+        slot = self.state / ".map-job-v1"
+        run = slot / "work/run"
+
+        def wait_for(predicate):
+            deadline = time.monotonic() + 12
+            while not predicate():
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(0.05)
+
+        for seed in (801, 802):
+            self.world(admin, "discover")
+            req = self.draft()
+            req["draft"]["settings"]["seed"] = seed
+            with ThreadPoolExecutor(1) as pool:
+                response = pool.submit(self.world, admin, "preview", **req)
+                try:
+                    wait_for(lambda: (run / "preview-started").exists() and
+                             b" generating" in (run / ".runtime-owner").read_bytes())
+                    # A surviving Windows child can keep pipe handles open.
+                    # Wait for the manager itself, without waiting for pipe EOF.
+                    self.proc.terminate()
+                    self.proc.wait(timeout=5)
+                    self.proc.stdout.close()
+                    self.proc.stderr.close()
+                    self.proc = None
+                    if seed == 801:
+                        # Keep the child alive across startup. Even a valid copy
+                        # of the signed marker cannot authorize a different slot.
+                        spare = self.state / ".map-job-v1-spare"
+                        spare.mkdir()
+                        shutil.copy2(slot / "owner", spare / "owner")
+                        (spare / "work").mkdir()
+                        (spare / "work/private").write_bytes(b"unrelated")
+                        before = fingerprint(spare)
+                        admin = self.launch_host()
+                        self.assertEqual(before, fingerprint(spare))
+                        self.assertTrue((run / "mods/payload.bin").exists())
+                finally:
+                    if run.is_dir():
+                        (run / "finish-preview").touch()
+                with self.assertRaises(requests.RequestException):
+                    response.result(timeout=5)
+            if seed == 802:
+                wait_for(lambda: (run / "preview.png").exists())
+                admin = self.launch_host()
+            wait_for(lambda: not slot.exists())
+            self.assertEqual(before, fingerprint(spare))
+            self.assertEqual(original, fingerprint(self.state / "game/mods"))

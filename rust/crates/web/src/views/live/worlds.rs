@@ -199,14 +199,14 @@ pub(super) fn designer(vm: LiveVm) -> impl IntoView {
                         <fieldset disabled=move||step.get()<3 hidden=move||step.get()!=3>{server_settings(vm)}</fieldset>
                         <div hidden=move||step.get()!=4>{move||setup::summary(g,review.get())}</div>
                     })}
-                    <div class="gen-map" hidden=move||!map()>
+                    <fieldset class="gen-map" hidden=move||!map() disabled=move||!map()>
                         {setup::exchange(g)}
                         <div hidden=move||g.input.with(|v|v["exchange"].is_string())>
                             {move||if g.planet.get().is_empty()||vm.map_catalog.with(Value::is_null){
                                 view!{<p>{move||if vm.busy.get(){"Reading the installed game and mods…"}else{"Map settings unavailable."}}</p>}.into_any()
                             }else{controls::editor(g).into_any()}}
                         </div>
-                    </div>
+                    </fieldset>
                 </div>
                 <div hidden=move||!map()||!g.visible.get()>{preview::pane(g)}</div>
             </fieldset>

@@ -285,14 +285,12 @@ impl Host {
                 return Err(Error(409, "Preview is stale"));
             }
         }
-        let tmp = tempfile::Builder::new()
-            .prefix(".map-job-")
-            .tempdir_in(&self.root)?;
-        let (mods, fingerprint) = match plan.prepare(&mut generator, tmp.path())? {
+        let (_job, tmp) = slot::reserve(self)?;
+        let (mods, fingerprint) = match plan.prepare(&mut generator, &tmp)? {
             prepare::Prepared::Ready(mods, fp) => (mods, fp),
             prepare::Prepared::Review(_) => return Err(Error::invalid(INVALID)),
         };
-        let run = tmp.path().join("run");
+        let run = tmp.join("run");
         let engine = plan.engine(&mods, &run, &fingerprint, generator.working.take())?;
         if op == "preview" {
             let image = render(&engine, &run, scenario, code, &draft, &config)?;
@@ -382,14 +380,12 @@ impl Generator {
             return Ok(Job::Done(response));
         }
         *self = Self::default();
-        let tmp = tempfile::Builder::new()
-            .prefix(".map-job-")
-            .tempdir_in(&plan.host.root)?;
-        let (mods, fingerprint) = match plan.prepare(self, tmp.path())? {
+        let (_job, tmp) = slot::reserve(plan.host)?;
+        let (mods, fingerprint) = match plan.prepare(self, &tmp)? {
             prepare::Prepared::Ready(mods, fp) => (mods, fp),
             prepare::Prepared::Review(response) => return Ok(Job::Done(response)),
         };
-        let run = tmp.path().join("run");
+        let run = tmp.join("run");
         let engine = plan.engine(&mods, &run, &fingerprint, None)?;
         plan.host.discovery_stage("Reading Factorio map settings");
         engine

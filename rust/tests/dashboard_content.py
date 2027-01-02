@@ -356,6 +356,69 @@ class Content:
         self.assertEqual(server["join_address"], f"127.0.0.1:{req['port']}")
         self.assertEqual(server["mods"], pins)
 
+    def test_scenario_after_invalid_freeplay(self):
+        self.stage_host(content=configured)
+        self.launch_host()
+        with sync_playwright() as p, p.chromium.launch() as browser:
+            page = browser.new_page()
+            page.set_default_timeout(12000)
+            page.goto(self.base + "/play")
+            sign_in(page)
+            label = lambda name: page.get_by_label(name, exact=True)
+            label("Server").select_option("create-server")
+            label("Server name").fill("Scenario Rail")
+            button(page, "Continue").click()
+            button(page, "Next").click()
+            label("coal richness value").fill("8")
+            expect(button(page, "Next")).to_be_disabled()
+            button(page, "Back").click()
+            button(page, "Back").click()
+            button(page, "versus").click()
+            button(page, "Continue").click()
+            button(page, "Next").click()
+            page.get_by_text("Scenario save verified").wait_for()
+            button(page, "Verify scenario").click()
+            button(page, "Next").click()
+            label("Owner username").fill("railowner")
+            label("Game password").fill("rail-player-secret")
+            label("New password").fill(SECRET)
+            label("Confirm password").fill(SECRET)
+            button(page, "Review").click()
+            button(page, "Create server").click()
+            page.get_by_text("Server created.", exact=False).wait_for()
+
+    def test_mod_preset_native_validation(self):
+        def extra(game, mods):
+            catalog = json.loads((mods / "catalog.json").read_bytes())
+            preset = catalog["map-gen-presets"]["default"]["trial"]
+            preset["basic_settings"]["autoplace_controls"]["coal"]["richness"] = 6.6666667
+            write_json(mods / "catalog.json", catalog)
+
+        self.stage_host(content=extra)
+        self.launch_host()
+        with sync_playwright() as p:
+            for engine in (p.chromium, p.webkit):
+                with self.subTest(engine=engine.name), engine.launch() as browser:
+                    page = browser.new_page()
+                    page.set_default_timeout(12000)
+                    page.goto(self.base + "/play")
+                    sign_in(page)
+                    page.get_by_role("link", name="Saves & Backups", exact=True).click()
+                    button(page, "+ New map").click()
+                    name = "Rich " + engine.name
+                    page.get_by_label("Map name", exact=True).fill(name)
+                    page.get_by_label("Preset", exact=True).select_option("trial")
+                    value = page.get_by_label("coal richness value", exact=True)
+                    expect(value).to_have_value("6.6666667")
+                    self.assertTrue(value.evaluate("el => el.checkValidity()"))
+                    with page.expect_request(lambda req: req.url.endswith("/world") and
+                                             req.post_data_json["operation"] == "create") as sent:
+                        button(page, "Create map").click()
+                    body = sent.value.post_data_json
+                    self.assertEqual(body["preset"], "trial")
+                    self.assertEqual(body["draft"]["settings"]["autoplace_controls"], {})
+                    page.get_by_role("button", name=f"Map-{name}.zip", exact=False).wait_for()
+
     def test_content_browser(self):
         self.stage_host(content=configured)
         self.host.extend(["--activate", "127.0.0.1:34197"])

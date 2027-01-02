@@ -86,7 +86,7 @@ impl<'a> Plan<'a> {
         {
             return Ok(Instance::create_from_prepared(
                 &self.install,
-                &dir.mods().ok_or(MOD_CONFLICT)?,
+                &dir.directory().ok_or(MOD_CONFLICT)?,
                 run,
                 self.memory,
             )?);
@@ -129,7 +129,7 @@ impl<'a> Plan<'a> {
         // Reserve before copying so even a partially written pack is recoverable.
         let slot = slot::Slot::store(self.host, slot::SELECTION, &path);
         let mods = match &slot {
-            Some(dir) => dir.mods().ok_or(MOD_CONFLICT)?,
+            Some(dir) => dir.directory().ok_or(MOD_CONFLICT)?,
             None => path,
         };
         self.host
@@ -186,7 +186,7 @@ pub(super) struct Selection {
 
 impl Selection {
     fn verified(&mut self, expected: &str) -> Option<PathBuf> {
-        let mods = self.dir.mods()?;
+        let mods = self.dir.directory()?;
         let root = mods.parent()?;
         if !self.watch.as_ref().is_some_and(|w| w.unchanged(root)) {
             self.watch = map_cache::Watch::start(root);

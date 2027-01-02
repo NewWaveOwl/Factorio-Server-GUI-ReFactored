@@ -230,6 +230,35 @@ impl Generator {
         elapsed
     }
 
+    fn invalid_dimensions(data: &Value) -> bool {
+        let settings = &data["draft"]["settings"];
+        settings["seed"].as_u64().is_none()
+            || ["width", "height"].iter().any(|k| {
+                (!data["preset"].is_string() || data["custom"][k] == true)
+                    && !matches!(settings[k].as_u64(), Some(0 | 64..=2_000_000))
+            })
+    }
+
+    pub fn select_game(self, id: String) {
+        if !id.is_empty() {
+            // A scenario supplies its own terrain. Keep valid Freeplay edits
+            // but discard unfinished text from the now hidden map controls.
+            if self.planet.get_untracked() != "nauvis"
+                || self.input.with_untracked(Self::invalid_dimensions)
+            {
+                self.reset("nauvis", "");
+            }
+            self.invalid_numbers.update(BTreeMap::clear);
+        }
+        self.scenario.set(id.clone());
+        self.input.update(|v| {
+            if let Some(o) = v.as_object_mut() {
+                o.remove("exchange");
+                o.insert("scenario".into(), id.into());
+            }
+        });
+    }
+
     pub fn preview(self) {
         if !self.invalid_numbers.with_untracked(BTreeMap::is_empty)
             || self.editing.get_untracked().is_some()
@@ -240,13 +269,7 @@ impl Generator {
             return;
         }
         let data = self.input.get_untracked();
-        let settings = &data["draft"]["settings"];
-        if settings["seed"].as_u64().is_none()
-            || ["width", "height"].iter().any(|k| {
-                (!data["preset"].is_string() || data["custom"][k] == true)
-                    && !matches!(settings[k].as_u64(), Some(0 | 64..=2_000_000))
-            })
-        {
+        if Self::invalid_dimensions(&data) {
             self.vm
                 .notice
                 .set("Enter a valid seed and dimensions of zero or at least 64 tiles.".into());

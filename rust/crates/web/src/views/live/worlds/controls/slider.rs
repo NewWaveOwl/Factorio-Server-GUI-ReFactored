@@ -30,10 +30,13 @@ pub(super) fn bar(
             return raw;
         }
         let n = read();
-        if typed.get() == Some(n) {
+        // A mod can supply a value outside the editable range. Its precise
+        // value extends the native input bound, but a rounded value may not fit.
+        let rounded = (n * 1000.).round() / 1000.;
+        if typed.get() == Some(n) || !(min..=max).contains(&n) || !(min..=max).contains(&rounded) {
             n.to_string()
         } else {
-            ((n * 1000.).round() / 1000.).to_string()
+            rounded.to_string()
         }
     });
     let change = move |raw: String, from_number: bool| {

@@ -5,28 +5,16 @@ pub(super) fn game(g: Generator) -> impl IntoView {
     let version =
         g.vm.snapshot
             .with_untracked(|s| text(&s["server"], "version"));
-    let select = move |id: String| {
-        if !id.is_empty() && g.planet.get_untracked() != "nauvis" {
-            g.reset("nauvis", "")
-        }
-        g.scenario.set(id.clone());
-        g.input.update(|v| {
-            if let Some(o) = v.as_object_mut() {
-                o.remove("exchange");
-                o.insert("scenario".into(), id.into());
-            }
-        });
-    };
     view! {
         <div class="mode-select"><aside>
             <h3>"Main game"</h3>
-            <button type="button" class:chosen=move||g.scenario.with(String::is_empty) on:click=move |_|select(String::new())>"Freeplay"</button>
+            <button type="button" class:chosen=move||g.scenario.with(String::is_empty) on:click=move |_|g.select_game(String::new())>"Freeplay"</button>
             <h3>"Scenarios"</h3>
             {move||g.vm.map_catalog.with(|v|v["scenarios"].as_array().into_iter().flatten().map(|r|{
                 let id=text(r,"id");let key=id.clone();
                 view!{<button type="button" class:chosen=move||g.scenario.get()==key disabled=r["multiplayer"]!=true
                     title=if r["multiplayer"]==true{id.clone()}else{"No declared multiplayer support".into()}
-                    on:click=move |_|select(id.clone())>{text(r,"title")}</button>}
+                    on:click=move |_|g.select_game(id.clone())>{text(r,"title")}</button>}
             }).collect_view())}
             {move||g.vm.map_catalog.with(Value::is_null).then(||view!{<p>"Reading scenarios from the selected pack…"</p>})}
         </aside><section>
