@@ -2,6 +2,37 @@
 //! binding still covers the session, all rules, raw edits and selected pack.
 use super::*;
 
+// Compare queued requests without waiting for the generator mutex. This
+// scheduling hint never authorizes cache hits or world creation. The resolved
+// settings and verified game inputs below still decide those independently.
+pub(super) fn batch_key(data: &Value) -> String {
+    let mut draft = data["draft"].clone();
+    if let Some(settings) = draft.get_mut("settings").and_then(Value::as_object_mut) {
+        settings.remove("seed");
+        settings.remove("peaceful_mode");
+    }
+    let mut custom = data["custom"].clone();
+    if let Some(fields) = custom.as_object_mut() {
+        fields.remove("peaceful_mode");
+        if fields.is_empty() {
+            custom = Value::Null;
+        }
+    }
+    crypto::digest(
+        &json!([
+            draft,
+            custom,
+            data["preset"],
+            data["exchange"],
+            data["new_server"],
+            data["vanilla"],
+            data["pack"],
+            data["startup"]
+        ])
+        .to_string(),
+    )
+}
+
 pub(super) struct Terrain<'a> {
     plan: &'a prepare::Plan<'a>,
     config: &'a options::Config,
@@ -71,7 +102,7 @@ impl<'a> Terrain<'a> {
                 }
                 if let Some(start) = sent {
                     // Bound background work, including when a mod hangs after the first seed.
-                    return self.plan.host.superseded(seed)
+                    return self.plan.host.superseded(seed, &reply.terrain)
                         || Instant::now().duration_since(start) >= Duration::from_secs(3);
                 }
                 if batch
@@ -96,6 +127,16 @@ impl<'a> Terrain<'a> {
         );
         if let Some(err) = failure {
             return Err(err);
+        }
+        // Stopping speculative work after delivery is a successful foreground
+        // render. The runtime reaped the child and released its lease. Keep
+        // the working mods for verification on reuse, never the partial batch.
+        if sent.is_some()
+            && result
+                .as_ref()
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::Interrupted)
+        {
+            return Ok(Value::Null);
         }
         result.map_err(|_| {
             Error::invalid(if self.code.is_some() {

@@ -21,10 +21,12 @@ pub(in crate::dashboard::host) struct Cancellation {
     session: String,
     seed: Option<u32>,
     request: String,
+    terrain: String,
     stop: Arc<AtomicBool>,
 }
 
 pub(super) struct Reply {
+    pub terrain: String,
     pending: Option<(ticket::Ticket, oneshot::Sender<Result<Value>>)>,
     stop: Arc<AtomicBool>,
 }
@@ -66,20 +68,36 @@ impl Host {
         session: String,
         data: Value,
     ) -> Result<oneshot::Receiver<Result<Value>>> {
-        let stop = Arc::new(AtomicBool::new(false));
-        self.activity.lock().unwrap().preview = Some(Cancellation {
-            session,
-            request: data["render_id"].as_str().unwrap_or_default().to_owned(),
-            seed: data["draft"]["settings"]["seed"]
-                .as_u64()
-                .and_then(|s| s.try_into().ok()),
-            stop: stop.clone(),
-        });
         let (tx, rx) = oneshot::channel();
+        let request = data["render_id"].as_str().unwrap_or_default().to_owned();
+        let terrain = terrain::batch_key(&data);
+        let stop = Arc::new(AtomicBool::new(false));
+        {
+            let mut activity = self.activity.lock().unwrap();
+            if activity
+                .cancelled_previews
+                .contains(&(session.clone(), request.clone()))
+            {
+                drop(activity);
+                drop(ticket);
+                let _ = tx.send(Ok(json!({"cancelled":true})));
+                return Ok(rx);
+            }
+            activity.preview = Some(Cancellation {
+                session,
+                request,
+                terrain: terrain.clone(),
+                seed: data["draft"]["settings"]["seed"]
+                    .as_u64()
+                    .and_then(|s| s.try_into().ok()),
+                stop: stop.clone(),
+            });
+        }
         let task = Task {
             host: self.clone(),
             data,
             reply: Reply {
+                terrain,
                 pending: Some((ticket, tx)),
                 stop,
             },
@@ -105,12 +123,13 @@ impl Host {
     }
 
     // A newly queued operation should not wait for unrelated speculative work.
-    pub(super) fn superseded(&self, seed: u32) -> bool {
+    pub(super) fn superseded(&self, seed: u32, terrain: &str) -> bool {
         let state = self.activity.lock().unwrap();
         match state.pending.as_deref() {
             None => false,
             Some("preview") => state.preview.as_ref().is_some_and(|next| {
                 next.stop.load(Ordering::Acquire)
+                    || next.terrain != terrain
                     || !next
                         .seed
                         .is_some_and(|s| [seed, seed + 2, seed + 4, seed + 6].contains(&s))
@@ -120,15 +139,29 @@ impl Host {
     }
 
     pub fn cancel_preview(&self, session: &str, revision: &str, request: &str) -> Result<Value> {
-        let activity = self.activity.lock().unwrap();
-        let job = activity
-            .preview
-            .as_ref()
-            .filter(|j| {
-                j.session == session && activity.revision == revision && j.request == request
-            })
-            .ok_or(Error(409, "Preview no longer active"))?;
-        job.stop.store(true, Ordering::Release);
+        let mut activity = self.activity.lock().unwrap();
+        let stale = Error(409, "Preview no longer active");
+        if activity.revision != revision {
+            return Err(stale);
+        }
+        if let Some(job) = &activity.preview {
+            if job.session != session || job.request != request {
+                return Err(stale);
+            }
+            job.stop.store(true, Ordering::Release);
+        } else {
+            // Different HTTP connections may deliver cancel before preview.
+            // Store only bounded, identified requests until this revision ends.
+            if activity.pending.is_some() || !(1..=128).contains(&request.len()) {
+                return Err(stale);
+            }
+            let key = (session.to_owned(), request.to_owned());
+            let early = &mut activity.cancelled_previews;
+            if early.len() >= 32 && !early.contains(&key) {
+                return Err(stale);
+            }
+            early.insert(key);
+        }
         Ok(json!({"cancelled":true}))
     }
 }

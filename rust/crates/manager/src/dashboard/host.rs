@@ -153,6 +153,7 @@ struct Activity {
     pending: Option<String>,
     discovery: Option<discovery::Discovery>,
     preview: Option<worlds::Cancellation>,
+    cancelled_previews: std::collections::BTreeSet<(String, String)>,
     last: String,
     backup: Option<u64>,
 }
@@ -385,6 +386,7 @@ impl Host {
                 pending: None,
                 discovery: None,
                 preview: None,
+                cancelled_previews: Default::default(),
                 last: String::new(),
                 backup: None,
             }),

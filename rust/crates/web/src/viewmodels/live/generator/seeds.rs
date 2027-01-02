@@ -30,7 +30,11 @@ impl Generator {
             }
             if self.step.get() == 2
                 && !self.queued.get()
-                && self.invalid_numbers.with(BTreeMap::is_empty)
+                // Empty rule fields block approval, but the current terrain
+                // remains usable while the operator finishes typing.
+                && self.invalid_numbers.with(|errors| {
+                    !errors.keys().any(|key| key.starts_with("basic/") || key.starts_with("autoplace/"))
+                })
                 && terrain(self.requested.get()) == terrain(self.input.get())
             {
                 return;
